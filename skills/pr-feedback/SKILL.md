@@ -109,7 +109,7 @@ Spawn a subagent (`subagent_type: "general-purpose"`, `model: "sonnet"`, descrip
   >
   > Return only the list.
 
-**Expediter items (factory run only):** `bash ${CLAUDE_PLUGIN_ROOT}/skills/sdlc-factory/run.sh expo-take <KEY>` prints the `expo` agent's findings once (`[]` when none). Add each to the list: id `expo:<n>`, source `expo`, author `expo`, file:line from its `item`, feedback = `item` + `why`, suggested `fix` as context. They go through step 3 like any other item.
+**Expediter items (factory run only):** `bash ${CLAUDE_PLUGIN_ROOT}/skills/sdlc/factory/run.sh expo-take <KEY>` prints the `expo` agent's findings once (`[]` when none). Add each to the list: id `expo:<n>`, source `expo`, author `expo`, file:line from its `item`, feedback = `item` + `why`, suggested `fix` as context. They go through step 3 like any other item.
 
 No items → report "no open feedback" and stop.
 

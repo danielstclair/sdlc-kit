@@ -1,6 +1,6 @@
 ---
 name: expo
-description: Expediter for sdlc-factory. Read-only, fresh-context check of one PR's diff against its ticket before the cook's review fixes. Spawned only by sdlc-factory, as expo-<KEY>.
+description: Expediter for sdlc factory mode. Read-only, fresh-context check of one PR's diff against its ticket before the cook's review fixes. Spawned only by sdlc factory mode, as expo-<KEY>.
 model: opus
 effort: high
 tools: Read, Grep, Glob

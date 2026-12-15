@@ -5,7 +5,7 @@
     {
       "name": "sdlc-kit",
       "source": "./",
-      "description": "Ticket-to-reviewed-PR pipeline: sdlc, sdlc-factory, and the skills they drive."
+      "description": "Ticket-to-reviewed-PR pipeline: sdlc (single or factory mode), and the skills they drive."
     }
   ]
 }

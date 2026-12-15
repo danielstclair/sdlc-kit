@@ -2,8 +2,8 @@
 # shellcheck disable=SC2016,SC2034
 set -uo pipefail
 
-PLUGIN="$(cd "$(dirname "$0")/../.." && pwd)"
-RUN="$PLUGIN/skills/sdlc-factory/run.sh"
+PLUGIN="$(cd "$(dirname "$0")/../../.." && pwd)"
+RUN="$PLUGIN/skills/sdlc/factory/run.sh"
 PRE="$PLUGIN/skills/sdlc/preflight.sh"
 T="$(mktemp -d)"
 export PLUGIN SDLC_KIT_HOME="$T/kit" SDLC_FACTORY_HOME="$T/factory" SDLC_GUARD_DIR="$T/guard" SDLC_FACTORY_NO_OPEN=1 CI_RUN_ID_POLL=0
