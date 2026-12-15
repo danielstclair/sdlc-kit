@@ -2,6 +2,8 @@
 
 Plugin for Claude Code and Codex that takes a feature from Jira, Linear, GitHub issue or Sous ticket to reviewed PR. Works with any stack: test/lint/build commands are discovered from `AGENTS.md`/`CLAUDE.md`, CI workflows, then manifests (package.json + lockfile, Makefile, pyproject, Cargo, go.mod, Gradle/Maven, …).
 
+Tour of the pipeline, skills and guardrails: **[danielstclair.github.io/sdlc-kit](https://danielstclair.github.io/sdlc-kit/)**
+
 ## Which skill?
 
 | You have | Run |
