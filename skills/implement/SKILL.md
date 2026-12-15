@@ -177,7 +177,7 @@ Only after the full suite is green:
 
 ## Unattended
 
-Unattended = inside an `sdlc` or `stc-mode` run past its gate (`/sdlc` itself, a factory run: `/tmp/sdlc-guard/<KEY>.unattended` exists, or `/stc-mode`: `/tmp/sdlc-guard/stc-mode-<slug>.run` exists). Inside such a run every gate above has one fixed answer; never ask:
+Unattended = inside an [unattended run](../sdlc/SKILL.md#unattended-runs) past its gate. Inside such a run every gate above has one fixed answer; never ask:
 - Step 4.2 and W1.2: base branch = `origin/HEAD`.
 - W3: run the setup list as built.
 - Step 5: plan from the ticket's ACs, `T#`s and `## Interface`; derive `Seams:` from the ticket's `## Interface`; no ExitPlanMode, no clarifying questions.

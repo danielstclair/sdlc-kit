@@ -7,4 +7,4 @@ disable-model-invocation: true
 
 # sdlc-factory (alias)
 
-Factory mode now lives in `sdlc`. Print `/sdlc-factory is now /sdlc <KEY> <KEY>… (status, retry, cancel, clear, resume work the same).` Then Read [`../sdlc/factory.md`](../sdlc/factory.md) and follow it with `$ARGUMENTS`; no arguments means `resume`.
+Factory mode now lives in `sdlc`. Print `/sdlc-factory is now /sdlc <KEY> <KEY>… (status, retry, cancel, clear, resume work the same).` No arguments means `resume`. Otherwise the arguments must be one of the exact forms in [`sdlc`'s Dispatch](../sdlc/SKILL.md#dispatch) (a lone `status`, `clear` or `resume`, `retry <KEY>`, `cancel <KEY>`, or `MAX=n` and ticket items); anything else → print the argument hint and stop. Then Read [`../sdlc/factory.md`](../sdlc/factory.md) and follow it with those arguments.

@@ -1,6 +1,6 @@
 # SDLC factory mode — one machine-wide queue of `sdlc` runs
 
-Read only from `sdlc`'s **Dispatch**, when the user typed `/sdlc` with several tickets or a factory subcommand. Cooks never read this file.
+Read only from `sdlc`'s **Dispatch**, when the user typed `/sdlc` with several tickets or a factory subcommand. Cooks read only its **Codex dispatch** section, and only on Codex.
 
 On Codex, follow the [Codex runtime notes](../codex.md) for tool calls and skill paths.
 

@@ -309,4 +309,4 @@ If `acli` exits non-zero, show its stderr and offer retry or cancel.
 
 ## Unattended
 
-Never reached unattended: `sdlc` (single and factory mode) and `stc-mode` run the preview as their human gate before anything runs autonomously. In a factory run, `sdlc` loads the ticket and skips this skill entirely.
+Never reached unattended: `sdlc` (single and factory mode) runs the preview as its human gate before anything runs autonomously, and `stc-mode` hands a ticket task to this skill before its own gate, attended. In a factory run, `sdlc` loads the ticket and skips this skill entirely.

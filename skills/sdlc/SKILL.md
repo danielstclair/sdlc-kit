@@ -17,7 +17,13 @@ On Codex, follow the [Codex runtime notes](../codex.md) for tool calls and skill
 
 Factory mode runs several tickets as background cooks. It starts only from a command the user typed, never from your own reading of a request:
 
-- The user's own message starts with `/sdlc` (or `/sdlc-kit:sdlc`, the `sdlc-factory` alias, or `/stc-mode` whose approved gate listed this factory step) **and** its arguments hold two or more tickets, a `MAX=n`, a `KEY@path`, or one of `status`, `retry KEY`, `cancel KEY`, `clear`, `resume` → Read [`factory.md`](factory.md) and follow it with those arguments. Stop reading here.
+- The user's own message is `/sdlc`, `/sdlc-kit:sdlc` or the `/sdlc-factory` alias, and its arguments are exactly one of these, with nothing else:
+  - `status`, `clear` or `resume` alone, or `retry <KEY>` or `cancel <KEY>`;
+  - an optional `MAX=n` and items, each a bare ticket key, a `KEY@/abs/path` or a separately quoted description, where there are two or more items, or the one item is a `KEY@/abs/path`, or `MAX=n` is given;
+
+  → Read [`factory.md`](factory.md) and follow it with those arguments. Stop reading here.
+- The user's own message is `/stc-mode` or `/sdlc-kit:stc-mode`, and stc-mode handed this skill two or more tickets → the same. stc-mode hands off before its own gate, so factory's gate phase is the only approval.
+- Anything else, such as one bare key or a description that mentions ticket keys or starts with a subcommand word, → the single-ticket run below.
 - You reached this skill any other way and the request names several tickets → do not start factory mode and do not read `factory.md`. Print `Several tickets run in parallel only when you type it: /sdlc <KEY> <KEY>…` and stop.
 - A factory worker prompt (`Factory run. Cook <KEY> in repo <dir>.`) → the single-ticket run below, as a factory run.
 - Otherwise → the single-ticket run below.
@@ -59,7 +65,16 @@ Each rule keeps permission prompts few and readable for the human who answers th
 
 ## Autonomous mode
 
-After the gate, every sibling skill applies the answers under its `## Unattended` heading instead of asking: tell each one it runs inside an `sdlc` run past its gate. No AskUserQuestion, no ExitPlanMode. Permission prompts are not gates: they still go to the human. `MAX_FIX_ATTEMPTS` (`deliver`'s red local-check restarts) and `MAX_REVIEW_ROUNDS` here bound the siblings' retries; CI fixes follow `check-pr`'s own three-tier ladder, whose failure signatures carry across rounds.
+After the gate, every sibling skill applies the answers under its `## Unattended` heading instead of asking: tell each one it runs inside an unattended run past its gate. No AskUserQuestion, no ExitPlanMode. Permission prompts are not gates: they still go to the human. `MAX_FIX_ATTEMPTS` (`deliver`'s red local-check restarts) and `MAX_REVIEW_ROUNDS` here bound the siblings' retries; CI fixes follow `check-pr`'s own three-tier ladder, whose failure signatures carry across rounds.
+
+### Unattended runs
+
+A run is unattended once it is past its gate in any of these forms:
+- `/sdlc` after its phase 1 gate.
+- A factory run: `/tmp/sdlc-guard/<KEY>.unattended` exists.
+- `/stc-mode` after its gate: `/tmp/sdlc-guard/stc-mode-<slug>.run` exists.
+
+Inside one, every sibling skill applies its `## Unattended` section and asks nothing. When the run has no ticket key (a ticketless stc-mode chain), skip a sibling's `stage.sh <stage> <KEY>` calls and treat its `patch-id.sh … check <KEY>` as `changed`.
 
 **Stages** (for the factory dashboard and the Sous route map): run `bash ${CLAUDE_PLUGIN_ROOT}/skills/sdlc/stage.sh <stage> <KEY>` on entering each one. It always writes the run state to `${SDLC_KIT_HOME:-$HOME/.claude/sdlc-kit}/runs/<run_id>.json`, and in a factory run also records the stage for the dashboard.
 

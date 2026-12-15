@@ -1,5 +1,5 @@
 # shellcheck shell=bash
-# Shared by guard.sh, on-pr-create.sh and preflight.sh. Source it; it defines functions only.
+# Shared by guard.sh, on-pr-create.sh, preflight.sh, agent-team/away.sh and stc-mode/run.sh. Source it; it defines functions only.
 
 # Directory a tool call acts on. In-session sdlc-factory workers share the parent session's cwd,
 # so the repo comes from a tool's dir flag (`git -C`, `npm --prefix`, `yarn --cwd`, `cargo --manifest-path`, …),
@@ -44,4 +44,26 @@ segments() {
     s/^(git|pnpm|make|go) +-C +[^ ]+/\1/; s/^pnpm +--dir +[^ ]+/pnpm/; s/^npm +--prefix +[^ ]+/npm/
     s/^(yarn|bun) +--cwd +[^ ]+/\1/; s/^uv +--directory +[^ ]+/uv/
     s/^((\.\/)?gradlew) +-p +[^ ]+/\1/; s/^((\.\/)?mvnw?) +-f +[^ ]+/\1/' <<<"$s"
+}
+
+repo_marker() {
+  local common
+  common="$(git -C "$1" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)"
+  [ -n "$common" ] || return 0
+  # shellcheck disable=SC2086
+  grep -lxF "$common" "${SDLC_GUARD_DIR:-/tmp/sdlc-guard}"/$2 2>/dev/null | head -1
+}
+
+arm_marker() {
+  local g="${SDLC_GUARD_DIR:-/tmp/sdlc-guard}" common
+  common="$(git -C "$2" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || { echo "$2 is not a git repo" >&2; return 1; }
+  mkdir -p "$g"
+  echo "$common" > "$g/$1"
+  echo "$g/$1"
+}
+
+disarm_marker() {
+  local base="${SDLC_GUARD_DIR:-/tmp/sdlc-guard}/${1%.*}"
+  [ -f "$base.denied" ] && cat "$base.denied"
+  rm -f "${SDLC_GUARD_DIR:-/tmp/sdlc-guard}/$1" "$base.denied" "$base.allow-workflows"
 }

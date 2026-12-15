@@ -91,7 +91,7 @@ Show the reported findings as a numbered table (`# │ axis │ file:line │ se
 
 ## Unattended
 
-Unattended = inside an `sdlc` or `stc-mode` run past its gate (`/tmp/sdlc-guard/<KEY>.unattended` or `/tmp/sdlc-guard/stc-mode-<slug>.run` exists) or `SDLC_UNATTENDED=1`. Step 7 prints the table and applies the defaults without waiting.
+Unattended = inside an [unattended run](../sdlc/SKILL.md#unattended-runs) past its gate or `SDLC_UNATTENDED=1`. Step 7 prints the table and applies the defaults without waiting.
 
 ## Report line
 

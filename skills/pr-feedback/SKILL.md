@@ -179,4 +179,4 @@ Return (and print):
 
 ## Unattended
 
-Unattended = inside an `sdlc` or `stc-mode` run past its gate (`/sdlc` itself, a factory run: `/tmp/sdlc-guard/<KEY>.unattended` exists, or `/stc-mode`: `/tmp/sdlc-guard/stc-mode-<slug>.run` exists). Step 4 prints the table and does not wait: apply `valid`/`partial`, skip `invalid`/`needs-human` (both still get replies in step 6). Step 1d's dirty-tree or wrong-branch stop stays a hard stop.
+Unattended = inside an [unattended run](../sdlc/SKILL.md#unattended-runs) past its gate. Step 4 prints the table and does not wait: apply `valid`/`partial`, skip `invalid`/`needs-human` (both still get replies in step 6). Step 1d's dirty-tree or wrong-branch stop stays a hard stop.

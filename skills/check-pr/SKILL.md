@@ -36,8 +36,8 @@ The plugin hook `on-pr-create.sh` (a `PostToolUse` Bash hook in the plugin's `ho
 
 ## Unattended
 
-Inside an `sdlc` or `stc-mode` run past its gate (`/sdlc` itself, a factory run: `/tmp/sdlc-guard/<KEY>.unattended` exists, or `/stc-mode`: `/tmp/sdlc-guard/stc-mode-<slug>.run` exists) nothing here asks: steps run as written, and `pr-feedback` applies its own unattended rule at its gate. Also:
-- After step 2, when `REPO_DIR` is set and `gh pr view <PR> --repo <REPO> --json mergeStateStatus --jq .mergeStateStatus` is `BEHIND` or `DIRTY`: `git -C <REPO_DIR> fetch origin`, `git -C <REPO_DIR> merge --no-edit origin/<base>`, `bash ${CLAUDE_PLUGIN_ROOT}/skills/sdlc/patch-id.sh <REPO_DIR> <base> check <KEY>` (`changed` → re-run `implement` step 9.5 as `deliver` step 2 does; `same`/`none` → skip it), `git -C <REPO_DIR> push`, then re-run step 1's `gh pr view` for the new `HEAD_SHA`. Never rebase or force-push. Conflicts → `git -C <REPO_DIR> merge --abort` and hard stop naming the files.
+Inside an [unattended run](../sdlc/SKILL.md#unattended-runs) past its gate nothing here asks: steps run as written, and `pr-feedback` applies its own unattended rule at its gate. Also:
+- After step 2, when `REPO_DIR` is set and `gh pr view <PR> --repo <REPO> --json mergeStateStatus --jq .mergeStateStatus` is `BEHIND` or `DIRTY`: `git -C <REPO_DIR> fetch origin`, `git -C <REPO_DIR> merge --no-edit origin/<base>`, `bash ${CLAUDE_PLUGIN_ROOT}/skills/sdlc/patch-id.sh <REPO_DIR> <base> check <KEY>`, skipped as `changed` when there is no ticket key (`changed` → re-run `implement` step 9.5 as `deliver` step 2 does; `same`/`none` → skip it), `git -C <REPO_DIR> push`, then re-run step 1's `gh pr view` for the new `HEAD_SHA`. Never rebase or force-push. Conflicts → `git -C <REPO_DIR> merge --abort` and hard stop naming the files.
 - Before each `ci.sh wait` (steps 3, 8): `bash ${CLAUDE_PLUGIN_ROOT}/skills/sdlc/stage.sh ci <KEY>`. Before step 7: `bash ${CLAUDE_PLUGIN_ROOT}/skills/sdlc/stage.sh fixing-review <KEY>`.
 
 ## Steps

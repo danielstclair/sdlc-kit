@@ -63,25 +63,21 @@ decide() {
 deny() { decide deny "$1" "Unattended runs never do this: hard-stop and name it under 'Needs you' in the report."; }
 
 if [ ! -f "$mark.unattended" ]; then
-  common="$(git -C "$dir" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)"
-  [ -n "$common" ] || exit 0
-  stc_run="$(grep -lxF "$common" "$G"/stc-mode-*.run 2>/dev/null | head -1)"
-fi
-if [ -n "${stc_run:-}" ]; then
+  away="$(repo_marker "$dir" 'team-*.away')"
+  stc_run="$(repo_marker "$dir" 'stc-mode-*.run')"
+  [ -n "$away$stc_run" ] || exit 0
+  if [ -n "$away" ] && [ "$tool" = Bash ]; then
+    mark="${away%.away}"
+    slug="${mark##*/team-}"
+    away_sh="$(cd "$(dirname "$0")/../agent-team" && pwd)/away.sh"
+    away_deny() { [ -z "$stc_run" ] || echo "guard: $1" >> "${stc_run%.run}.denied"; decide deny "$1" "Away mode never does this: stop, list it under 'Parked for you', and disarm with: bash $away_sh off $slug"; }
+    grep -qE 'gh +pr +merge' <<<"$cmd" && away_deny "merging a PR"
+    grep -qE 'gh +api\b.*pulls/[0-9]+/merge' <<<"$cmd" && away_deny "merging a PR via the API"
+    grep -qE 'gh +pr +create' <<<"$cmd" && away_deny "opening a PR"
+    grep -qE 'git( +-[^ ;&|]+( +[^- ;&|][^ ;&|]*)?)* +push([[:space:]]|$)' <<<"$cmd" && away_deny "pushing"
+  fi
+  [ -n "$stc_run" ] || exit 0
   mark="${stc_run%.run}"
-elif [ ! -f "$mark.unattended" ]; then
-  away="$(grep -lxF "$common" "$G"/team-*.away 2>/dev/null | head -1)"
-  [ -n "$away" ] || exit 0
-  mark="${away%.away}"
-  slug="${mark##*/team-}"
-  away_sh="$(cd "$(dirname "$0")/../agent-team" && pwd)/away.sh"
-  away_deny() { decide deny "$1" "Away mode never does this: stop, list it under 'Parked for you', and disarm with: bash $away_sh off $slug"; }
-  [ "$tool" = Bash ] || exit 0
-  grep -qE 'gh +pr +merge' <<<"$cmd" && away_deny "merging a PR"
-  grep -qE 'gh +api\b.*pulls/[0-9]+/merge' <<<"$cmd" && away_deny "merging a PR via the API"
-  grep -qE 'gh +pr +create' <<<"$cmd" && away_deny "opening a PR"
-  grep -qE 'git( +-[^ ;&|]+( +[^- ;&|][^ ;&|]*)?)* +push([[:space:]]|$)' <<<"$cmd" && away_deny "pushing"
-  exit 0
 fi
 
 case "$tool" in
