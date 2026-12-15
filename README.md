@@ -6,8 +6,9 @@ Plugin for Claude Code and Codex that takes a feature from Jira, Linear, GitHub 
 
 | You have | Run |
 |---|---|
+| a task, and you don't want to pick the skill | `/sdlc-kit:stc-mode <task>` |
 | an idea or a ticket, and want a PR | `/sdlc-kit:sdlc` |
-| several tickets, maybe across repos | `/sdlc-kit:sdlc-factory` |
+| several tickets, maybe across repos | `/sdlc-kit:sdlc KEY KEY…` (factory mode) |
 | a task with no ticket, or research | `/sdlc-kit:agent-team` |
 | a ticket to write up for someone else | `/sdlc-kit:create-ticket` |
 | a ticket you want to code yourself, step by step | `/sdlc-kit:implement` then `/sdlc-kit:deliver` |
@@ -28,9 +29,10 @@ Copy, fill the angle brackets, run from inside the target repo.
 /sdlc-kit:sdlc "Bug: <action> gives <actual> instead of <expected>. Repro: <steps>."
 /sdlc-kit:sdlc @ticket.md                      # a filled-in copy of skills/create-ticket/template.md
 /sdlc-kit:sdlc PROJ-123                        # existing ticket: checked against the template, then built
-/sdlc-kit:sdlc-factory MAX=2 PROJ-1 PROJ-2 OTHER-7@/abs/path/to/other-repo
+/sdlc-kit:sdlc MAX=2 PROJ-1 PROJ-2 OTHER-7@/abs/path/to/other-repo
 /sdlc-kit:implement PROJ-123 --worktree        # your plan gate and commit gate, in an isolated worktree
 /sdlc-kit:review deep --focus performance      # current branch against its base
+/sdlc-kit:stc-mode "Address the review on PR 42, then get CI green."
 /sdlc-kit:agent-team --away "Find why <symptom> happens in <area> and propose a fix with a failing test."
 ```
 
@@ -41,10 +43,11 @@ A good description names the behavior, how you'd see it's done, and what's out o
 | Skill | What it does |
 |---|---|
 | `sdlc [KEY \| "description"]` | create/check ticket → implement in worktree → PR → CI + review fixes → ticket In Review; say pause to stop with a handoff note, and `/sdlc KEY` again resumes at the next stage |
-| `sdlc-factory [MAX=n] KEY[@path]…` / `status` / `retry` / `cancel` / `clear` | one machine-wide queue of `ready-for-agent` tickets across repos, `sdlc` as N background cooks in your session, an expediter check per PR, live stage dashboard. Typed only: the model never starts it on its own |
+| `sdlc [MAX=n] KEY KEY[@path]…` / `status` / `retry` / `cancel` / `clear` / `resume` (factory mode) | one machine-wide queue of `ready-for-agent` tickets across repos, `sdlc` as N background cooks in your session, an expediter check per PR, live stage dashboard. Typed only: the model never starts it on its own. `/sdlc-factory` is a deprecated alias for one release |
 | `create-ticket`, `fetch-ticket` | write / read agent-ready Jira, Linear, GitHub issue or Sous tickets (GitHub keys are `GH-<n>`); readiness pre-checks (already built? rejected before? bug reproduces?) label each `ready-for-agent` or `ready-for-human`. The description follows [`template.md`](skills/create-ticket/template.md) |
 | `implement [KEY] [--worktree]` | TDD implementation of a ticket, optionally in a fresh worktree with deps and env files set up: tests at seams agreed in the plan, then an evidence-backed Spec + Standards self-review pinned to the diff's patch-id |
 | `deliver`, `check-pr`, `pr-feedback` | local checks → PR → CI watchdog (any GitHub repo, stack, or CI provider; CI fixes climb Sonnet → Sonnet → Opus, skipping tiers for failure signatures already seen) → review-comment fixes |
+| `stc-mode <task>` | Skip The Chatter: one task in plain words. Hands off to `sdlc`, `agent-team` or `create-ticket` when one fits whole; otherwise chains skills, forks leaf skills to the cheapest capable model ([`routing.md`](skills/stc-mode/routing.md)), asks once, then runs unattended under the guard. Each step's tokens are measured from the session transcript into `~/.claude/sdlc-kit/stc-mode-runs.jsonl`: `skills/stc-mode/run.sh report` totals runs, `run.sh usage <transcript.jsonl>` totals any session (e.g. an `/sdlc` run) to compare. Typed only |
 | `agent-team [--away] <task>` | ticketless or exploratory work: you're the chef; implementer, tester, verifier, consultant and scout cook; check-ins at findings/plan/scope/done, or unattended in away mode |
 | `daily-triage` | what to work on now: at most 3 picks from review requests, your PRs, `sdlc-factory` runs, Sous tasks and an optional planning dir; read-only and unattended, ending in a `DAILY-TRIAGE:` JSON line the Sous app parses |
 | `pre-review` | headless first pass over a pull request for Sous: reads it through Sous MCP only (no local reads, since it runs unattended on others' code), drafts line comments, and writes a review brief (summary, risk, Focus / Skim / Skip per file), ending in a `PRE-REVIEW:` JSON line; never submits; suggests `review deep` on high risk. The Sous app bundles an identical copy, kept in sync by Sous's `tools/sync-pre-review.sh` and CI |
@@ -52,8 +55,8 @@ A good description names the behavior, how you'd see it's done, and what's out o
 | `release [PR]` | merge (queue or squash) → watch post-merge CI/CD → watch the app in Grafana → ticket (Jira, Linear or GitHub issue) to its done status; per-repo settings in the target repo's `.claude/release.json`. Typed only: the model never merges on its own |
 | `commit-messages` | the commit format the above use (planning and TDD use `superpowers:writing-plans` and `mattpocock-skills:tdd`) |
 
-Agents (`agents/`, used by `sdlc-factory`), a kitchen brigade:
-- **Chef**: the session running `/sdlc-factory`. Queue, throttle, gates, judgment calls.
+Agents (`agents/`, used by `sdlc` factory mode), a kitchen brigade:
+- **Chef**: the session running `/sdlc KEY KEY…`. Queue, throttle, gates, judgment calls.
 - `cook` (Sonnet): one per ticket (`cook-<KEY>`), runs `sdlc` end to end.
 - `expo` (Opus; Read/Grep/Glob only): the expediter (`expo-<KEY>`). Once per run, after the first PR, checks the diff against the ticket with no view of the cook's reasoning; each finding carries a repro. A PR whose diff changes after that check is flagged `expo-stale`. Its findings reach the cook's `pr-feedback` as items to verify, never as orders, and are counted in the handoff's `expo` block.
 
@@ -65,10 +68,10 @@ agent-team brigade (`agents/`, used by `/agent-team`; the session running it is 
 - `scout` (Haiku): read-only `file:line` lookups.
 
 Hooks (auto-registered):
-- `PreToolUse` `sdlc/guard.sh` — in `agent-team` away mode (`agent-team/away.sh on`) blocks push, PR create and merge in that repo and its worktrees; during `sdlc-factory` runs blocks merges, rebases, force pushes, pushes to `main`/`master`/`dev`, `.env*` edits, and CI workflow edits, and applies the target repo's own `.claude/settings.json` Bash `deny`/`ask` rules (workers run under the parent session's settings); logs each denial to `/tmp/sdlc-guard/<KEY>.denied`.
-- `PostToolUse` `check-pr/on-pr-create.sh` — after `gh pr create`, offers to run `check-pr` (silent in `sdlc-factory` runs).
+- `PreToolUse` `sdlc/guard.sh` — in `agent-team` away mode (`agent-team/away.sh on`) blocks push, PR create and merge in that repo and its worktrees; during `sdlc` factory runs blocks merges, rebases, force pushes, pushes to `main`/`master`/`dev`, `.env*` edits, and CI workflow edits, and applies the target repo's own `.claude/settings.json` Bash `deny`/`ask` rules (workers run under the parent session's settings); logs each denial to `/tmp/sdlc-guard/<KEY>.denied`.
+- `PostToolUse` `check-pr/on-pr-create.sh` — after `gh pr create`, offers to run `check-pr` (silent in factory runs).
 
-Autonomous runs (`/sdlc` after its gate, and every `sdlc-factory` worker): every gated skill those runs drive has an `## Unattended` section with the fixed answer to each of its gates (`commit-messages` has no gates); permission prompts still go to you. `agent-team --away` follows its own `## Away mode`; `daily-triage` and `pre-review` always run unattended; `release` and the `sdlc-factory` gate phase are attended. Scripts (`sdlc/preflight.sh`, `sdlc/patch-id.sh`, `check-pr/ci.sh`, `implement/setup-deps.sh`, `fetch-ticket/adf.jq`) hold the shell logic so each Bash call is one plain command. Commands name their dir (`git -C`, `--prefix`), since a subagent's cwd resets. Runs never rebase (they merge `origin/<base>`). Each run ends with an `SDLC-HANDOFF` JSON line the factory turns into `ready` / `needs-you`; state lives in `~/.claude/sdlc-factory/`.
+Autonomous runs (`/sdlc` after its gate, and every factory-mode worker): every gated skill those runs drive has an `## Unattended` section with the fixed answer to each of its gates (`commit-messages` has no gates); permission prompts still go to you. `agent-team --away` follows its own `## Away mode`; `daily-triage` and `pre-review` always run unattended; `release` and the factory-mode gate phase are attended. Scripts (`sdlc/preflight.sh`, `sdlc/patch-id.sh`, `check-pr/ci.sh`, `implement/setup-deps.sh`, `fetch-ticket/adf.jq`) hold the shell logic so each Bash call is one plain command. Commands name their dir (`git -C`, `--prefix`), since a subagent's cwd resets. Runs never rebase (they merge `origin/<base>`). Each run ends with an `SDLC-HANDOFF` JSON line the factory turns into `ready` / `needs-you`; state lives in `~/.claude/sdlc-factory/`.
 
 ## Install in Claude Code
 
@@ -90,7 +93,7 @@ Start a new Codex chat and select **sdlc** from the `$` skill picker, then suppl
 
 Codex supports the single-ticket pipeline, its individual skills, and attended `agent-team` when subagents are available. `agent-team --away` is a Claude Code workflow.
 
-For **sdlc-factory**, use a local interactive Codex chat on macOS and trust the sdlc-kit guard in Settings > Hooks or CLI `/hooks`. Select **sdlc-factory** from the `$` skill picker and provide the same ticket arguments as in Claude Code. Ticket previews are approved in chat. A repository Bash `ask` rule opens a macOS **SDLC Factory command approval** dialog with **Run Once** and **Deny**. Closing the prompt, timing out, or failing to display it blocks the command. Codex's own sandbox and tool approvals still follow its configured approval flow.
+For **sdlc** factory mode, use a local interactive Codex chat on macOS and trust the sdlc-kit guard in Settings > Hooks or CLI `/hooks`. Select **sdlc** from the `$` skill picker and provide the same ticket arguments as in Claude Code. Ticket previews are approved in chat. A repository Bash `ask` rule opens a macOS **SDLC Factory command approval** dialog with **Run Once** and **Deny**. Closing the prompt, timing out, or failing to display it blocks the command. Codex's own sandbox and tool approvals still follow its configured approval flow.
 
 The queue and dashboard are shared between the two clients. Codex runs without a tracked owner process use the stage timeout to recover orphaned tickets (two hours by default).
 
@@ -102,7 +105,7 @@ The queue and dashboard are shared between the two clients. Codex runs without a
 - Sous tickets: the `sous` CLI (on PATH or in `Sous.app`) and its MCP (`sous mcp`) connected. A key that `sous show` finds in a local Sous project is a Sous ticket in any repo, so `/sdlc WEB-12` works without config; Jira-mirrored Sous projects stay Jira
 - Grafana MCP (for `release`'s prod watch; without it `release` stops at CI)
 - Optional for `daily-triage`: the Sous app's `sous` CLI (on PATH or in `Sous.app`); without it, `daily-triage` ranks from `sdlc-factory`, sessions and planning files only
-- macOS + `python3` (`sdlc-factory` serves its dashboard on `127.0.0.1:7433` with `python3 -m http.server` and opens it with `open`)
+- macOS + `python3` (`sdlc` factory mode serves its dashboard on `127.0.0.1:7433` with `python3 -m http.server` and opens it with `open`)
 - Run from inside the target repo; `sdlc` preflight (`skills/sdlc/preflight.sh`) checks auth, warns on `defaultMode: plan`, and lists the repo's Bash `ask`/`deny` rules
 
 ## Optional config
@@ -133,7 +136,7 @@ Repo config, in the target repo's `.claude/sdlc.json` (every key optional; `sdlc
 
 ## Tests
 
-Shell logic: `bash skills/<name>/test.sh` for each skill that has one. Skill routing (does a plain-English request reach the right skill, and do `release` and `sdlc-factory` stay typed-only): `claude plugin eval . --ablation none --runs 3`, cases in `evals/`.
+Shell logic: `bash skills/<name>/test.sh` for each skill that has one, plus `bash skills/sdlc/factory/test.sh`. Skill routing (does a plain-English request reach the right skill, and do `release`, `stc-mode` and `sdlc` factory mode stay typed-only): `claude plugin eval . --ablation none --runs 3`, cases in `evals/`.
 
 ## Updating
 

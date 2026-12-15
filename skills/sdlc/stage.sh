@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-#   stage.sh <stage> <ITEM> [--recipe sdlc|agent-team] [--round N] [--note TEXT]
+#   stage.sh <stage> <ITEM> [--recipe sdlc|agent-team|stc-mode] [--round N] [--note TEXT]
 #   Writes run state to $SDLC_KIT_HOME/runs/<run_id>.json; in a factory run also records the stage for sdlc-factory. Never fails.
 [ -n "${2:-}" ] || exit 0
 G="${SDLC_GUARD_DIR:-/tmp/sdlc-guard}"
@@ -42,7 +42,7 @@ if round_ is not None:
 else:
     round_ = previous.get("round")
 
-marker = f"team-{item}.away" if recipe == "agent-team" else f"{item}.unattended"
+marker = {"agent-team": f"team-{item}.away", "stc-mode": f"stc-mode-{item}.run"}.get(recipe, f"{item}.unattended")
 state = {
     "run_id": run_id,
     "recipe": recipe,

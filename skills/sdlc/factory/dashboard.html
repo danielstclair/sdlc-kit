@@ -193,7 +193,7 @@ function needsPanel(t) {
     (t.handoff?.findings || []).filter(f => f.result === 'needs-human').length > 0 && h('div', {}, h('b', { textContent: 'Review items for a human' }),
       h('ul', {}, t.handoff.findings.filter(f => f.result === 'needs-human').map(f => h('li', { textContent: f.item })))),
     t.resume && copyCmd(t.resume),
-    copyCmd(`/sdlc-factory retry ${t.key}`));
+    copyCmd(`/sdlc retry ${t.key}`));
 }
 
 function card(t, now) {
@@ -222,7 +222,7 @@ function render(s) {
     h('div', { className: 'count needs' }, h('b', { textContent: n(['needs-you']) }), h('span', { textContent: 'needs you' })),
     h('div', { className: 'count bad' }, h('b', { textContent: n(['failed']) }), h('span', { textContent: 'failed' })));
   $('grid').replaceChildren(...(tickets.length ? tickets.map(t => card(t, s.now))
-    : [h('div', { className: 'empty', textContent: 'Queue is empty. Run /sdlc-factory KEY… to add tickets.' })]));
+    : [h('div', { className: 'empty', textContent: 'Queue is empty. Run /sdlc KEY KEY… to add tickets.' })]));
   const hist = s.history || [];
   $('history').hidden = hist.length === 0;
   $('history').querySelector('summary').textContent = `History · ${hist.length} archived ticket(s)`;
@@ -244,7 +244,7 @@ async function poll() {
     $('banner').classList.remove('show');
     if (!s.runner) delay = 10000;
   } catch {
-    $('banner').textContent = 'Dashboard server unreachable. Retrying… (/sdlc-factory status)';
+    $('banner').textContent = 'Dashboard server unreachable. Retrying… (/sdlc status)';
     $('banner').classList.add('show');
     delay = 5000;
   }

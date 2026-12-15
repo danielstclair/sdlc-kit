@@ -86,7 +86,7 @@ Report: PR URL, check-pr outcome (CI green/red, review feedback applied). If run
 
 ## Unattended
 
-Unattended = inside an `sdlc` run past its gate (`/sdlc` itself, or a factory run: `/tmp/sdlc-guard/<KEY>.unattended` exists). Inside an `sdlc` run:
+Unattended = inside an [unattended run](../sdlc/SKILL.md#unattended-runs) past its gate. Inside such a run:
 - Step 2: any conflict → `git merge --abort` and hard stop naming the conflicted files.
 - Step 3: use the resolved commands, no question.
 - Step 4: run `implement` fix mode with the diagnosis, no question; after `sdlc`'s `MAX_FIX_ATTEMPTS` red restarts → hard stop.

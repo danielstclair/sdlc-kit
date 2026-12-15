@@ -6,7 +6,7 @@ set -uo pipefail
 
 H="${SDLC_FACTORY_HOME:-$HOME/.claude/sdlc-factory}"
 G="${SDLC_GUARD_DIR:-/tmp/sdlc-guard}"
-PLUGIN_ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+PLUGIN_ROOT="$(cd "$(dirname "$0")/../../.." && pwd)"
 STALE="${SDLC_FACTORY_STALE:-7200}"
 TERMINAL=" ready needs-you failed cancelled "
 mkdir -p "$H/stage" "$H/runs" "$H/logs" "$H/expo" "$G"
@@ -76,7 +76,7 @@ write_state() {
 }
 
 dashboard() {
-  cp "$PLUGIN_ROOT/skills/sdlc-factory/dashboard.html" "$H/index.html"
+  cp "$PLUGIN_ROOT/skills/sdlc/factory/dashboard.html" "$H/index.html"
   alive "$(cat "$H/dashboard.pid" 2>/dev/null)" && return
   local port="${SDLC_FACTORY_PORT:-7433}" pid
   python3 -u -m http.server "$port" --bind 127.0.0.1 --directory "$H" > "$H/server.log" 2>&1 &
@@ -122,7 +122,7 @@ claim() {
     [ "$(stage_of "$key")" = queued ] || continue
     jq -n --arg o "$owner" --arg k "$key" \
       '{started: now, owner: (if $o == "" then null else ($o | tonumber) end),
-        resume: "SendMessage to cook-\($k), or /sdlc-factory retry \($k)"}' > "$H/runs/$key.json"
+        resume: "SendMessage to cook-\($k), or /sdlc retry \($k)"}' > "$H/runs/$key.json"
     rm -f "$G/$key.denied" "$G/$key.allow-workflows" "$H/expo/$key".*
     touch "$G/$key.unattended"
     echo preflight > "$H/stage/$key"

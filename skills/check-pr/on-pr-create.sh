@@ -36,7 +36,7 @@ url="$(printf '%s\n%s' "$url_source" "$resp" \
 
 [ -z "$url" ] && exit 0
 
-# sdlc-factory runs invoke check-pr from deliver; a prompt here would only confuse the run.
+# Unattended runs (factory, stc-mode, agent-team away) drive check-pr themselves; a prompt here would only confuse the run.
 # The key comes from the target dir's branch or the command itself (`--head KEY`, `[KEY]` title),
 # since in-session workers share the parent session's cwd.
 . "$(dirname "$0")/../sdlc/lib.sh"
@@ -44,6 +44,7 @@ dir="$(target_dir "$(jq -r '.cwd // "."' <<<"$input")" "$cmd" "")"
 for key in $(branch_key "$dir"; head -1 <<<"$cmd" | grep -oE '[A-Z]+-[0-9]+' || true); do
   [ -f "${SDLC_GUARD_DIR:-/tmp/sdlc-guard}/$key.unattended" ] && exit 0
 done
+[ -n "$(repo_marker "$dir" 'stc-mode-*.run')$(repo_marker "$dir" 'team-*.away')" ] && exit 0
 
 if [ "$runtime" = codex ]; then
   ctx="A new pull request was just opened: ${url}

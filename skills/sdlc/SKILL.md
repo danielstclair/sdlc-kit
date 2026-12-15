@@ -1,7 +1,7 @@
 ---
 name: sdlc
-description: "Take one feature from ticket to reviewed PR with a single human gate: the ticket preview. Then implement in a worktree, deliver, and fix CI and review feedback unattended. Jira, Linear, GitHub or Sous."
-argument-hint: "[KEY | \"what to build\"]"
+description: "Take a feature from ticket to reviewed PR with a single human gate: the ticket preview. Then implement in a worktree, deliver, and fix CI and review feedback unattended. Typed with several tickets, runs them in parallel as factory mode. Jira, Linear, GitHub or Sous."
+argument-hint: "[KEY | \"what to build\"] | [MAX=n] KEY[@/repo/path]... | status | retry KEY | cancel KEY | clear | resume"
 when_to_use:
   - /sdlc
   - ticket to PR
@@ -13,15 +13,32 @@ when_to_use:
 
 On Codex, follow the [Codex runtime notes](../codex.md) for tool calls and skill paths.
 
+## Dispatch
+
+Factory mode runs several tickets as background cooks. It starts only from a command the user typed, never from your own reading of a request:
+
+- The user's own message is `/sdlc`, `/sdlc-kit:sdlc` or the `/sdlc-factory` alias, and its arguments are exactly one of these, with nothing else:
+  - `status`, `clear` or `resume` alone, or `retry <KEY>` or `cancel <KEY>`;
+  - an optional `MAX=n` and items, each a bare ticket key, a `KEY@/abs/path` or a separately quoted description, where there are two or more items, or the one item is a `KEY@/abs/path`, or `MAX=n` is given;
+
+  → Read [`factory.md`](factory.md) and follow it with those arguments. Stop reading here.
+- The user's own message is `/stc-mode` or `/sdlc-kit:stc-mode`, and stc-mode handed this skill two or more tickets → the same. stc-mode hands off before its own gate, so factory's gate phase is the only approval.
+- Anything else, such as one bare key or a description that mentions ticket keys or starts with a subcommand word, → the single-ticket run below.
+- You reached this skill any other way and the request names several tickets → do not start factory mode and do not read `factory.md`. Print `Several tickets run in parallel only when you type it: /sdlc <KEY> <KEY>…` and stop.
+- A factory worker prompt (`Factory run. Cook <KEY> in repo <dir>.`) → the single-ticket run below, as a factory run.
+- Otherwise → the single-ticket run below.
+
+## Single-ticket run
+
 **Arguments:** `$ARGUMENTS` — either:
 - a ticket key (`[A-Z]+-\d+`, Jira, Linear or Sous; a GitHub issue as `GH-<n>`, `#<n>` or its URL, normalized to `GH-<n>`) → **Resume** check, then phase 1 in check mode with that key, or
 - anything else (or nothing) → phase 1 in create mode with it as the starting description.
 
-Runs against one repo, `REPO` (absolute path): the dir `sdlc-factory` names in a worker's prompt, else `git rev-parse --show-toplevel`. **One human gate:** the `create-ticket` preview (create mode, or a key whose ticket fails the quality gate). Everything after it is autonomous (see **Autonomous mode**). Stop only on a hard stop.
+Runs against one repo, `REPO` (absolute path): the dir a factory worker's prompt names, else `git rev-parse --show-toplevel`. **One human gate:** the `create-ticket` preview (create mode, or a key whose ticket fails the quality gate). Everything after it is autonomous (see **Autonomous mode**). Stop only on a hard stop.
 
 ## Guard (factory runs)
 
-`${CLAUDE_PLUGIN_ROOT}/skills/sdlc/guard.sh` is the factory `PreToolUse` hook on both clients. It is armed by `/tmp/sdlc-guard/<KEY>.unattended`, written by `sdlc-factory`'s `run.sh claim`. While armed it denies `gh pr merge` and merges via the API, rebases, force/mirror pushes, pushes to `main`/`master`/`dev`, edits to `.env*`, and edits under `.github/workflows/` unless allowed. It also applies the target repo's `.claude/settings.json` Bash `deny`/`ask` rules. It finds `<KEY>` from the branch of the directory the call acts on (`git -C`, `--prefix`, shell working directory, or the edited file). Every denial is appended to `/tmp/sdlc-guard/<KEY>.denied`.
+`${CLAUDE_PLUGIN_ROOT}/skills/sdlc/guard.sh` is the factory `PreToolUse` hook on both clients. It is armed by `/tmp/sdlc-guard/<KEY>.unattended`, written by factory mode's `run.sh claim`. While armed it denies `gh pr merge` and merges via the API, rebases, force/mirror pushes, pushes to `main`/`master`/`dev`, edits to `.env*`, and edits under `.github/workflows/` unless allowed. It also applies the target repo's `.claude/settings.json` Bash `deny`/`ask` rules. It finds `<KEY>` from the branch of the directory the call acts on (`git -C`, `--prefix`, shell working directory, or the edited file). Every denial is appended to `/tmp/sdlc-guard/<KEY>.denied`.
 
 ## Command rules
 
@@ -48,9 +65,18 @@ Each rule keeps permission prompts few and readable for the human who answers th
 
 ## Autonomous mode
 
-After the gate, every sibling skill applies the answers under its `## Unattended` heading instead of asking: tell each one it runs inside an `sdlc` run past its gate. No AskUserQuestion, no ExitPlanMode. Permission prompts are not gates: they still go to the human. `MAX_FIX_ATTEMPTS` (`deliver`'s red local-check restarts) and `MAX_REVIEW_ROUNDS` here bound the siblings' retries; CI fixes follow `check-pr`'s own three-tier ladder, whose failure signatures carry across rounds.
+After the gate, every sibling skill applies the answers under its `## Unattended` heading instead of asking: tell each one it runs inside an unattended run past its gate. No AskUserQuestion, no ExitPlanMode. Permission prompts are not gates: they still go to the human. `MAX_FIX_ATTEMPTS` (`deliver`'s red local-check restarts) and `MAX_REVIEW_ROUNDS` here bound the siblings' retries; CI fixes follow `check-pr`'s own three-tier ladder, whose failure signatures carry across rounds.
 
-**Stages** (for the `sdlc-factory` dashboard and the Sous route map): run `bash ${CLAUDE_PLUGIN_ROOT}/skills/sdlc/stage.sh <stage> <KEY>` on entering each one. It always writes the run state to `${SDLC_KIT_HOME:-$HOME/.claude/sdlc-kit}/runs/<run_id>.json`, and in a factory run also records the stage for the dashboard.
+### Unattended runs
+
+A run is unattended once it is past its gate in any of these forms:
+- `/sdlc` after its phase 1 gate.
+- A factory run: `/tmp/sdlc-guard/<KEY>.unattended` exists.
+- `/stc-mode` after its gate: `/tmp/sdlc-guard/stc-mode-<slug>.run` exists.
+
+Inside one, every sibling skill applies its `## Unattended` section and asks nothing. When the run has no ticket key (a ticketless stc-mode chain), skip a sibling's `stage.sh <stage> <KEY>` calls and treat its `patch-id.sh … check <KEY>` as `changed`.
+
+**Stages** (for the factory dashboard and the Sous route map): run `bash ${CLAUDE_PLUGIN_ROOT}/skills/sdlc/stage.sh <stage> <KEY>` on entering each one. It always writes the run state to `${SDLC_KIT_HOME:-$HOME/.claude/sdlc-kit}/runs/<run_id>.json`, and in a factory run also records the stage for the dashboard.
 
 | Stage | When |
 |-------|------|
@@ -66,7 +92,7 @@ After the gate, every sibling skill applies the answers under its `## Unattended
 
 ## Resume and pause
 
-Plain `/sdlc <KEY>` only; `sdlc-factory` resumes its own runs.
+Plain `/sdlc <KEY>` only; factory mode resumes its own runs (`/sdlc resume`).
 
 **Resume.** Before phase 0, run `bash ${CLAUDE_PLUGIN_ROOT}/skills/sdlc/resume.sh <KEY> <REPO>`. Exit 1 → no saved run, start normally. Otherwise show its output, pick the row below, and check what that row needs still exists:
 
@@ -86,7 +112,7 @@ Ask once (AskUserQuestion: "<KEY> stopped at <stage>. Resume at <phase>?" resume
 
 ## Hard stops
 
-Stop, run `bash ${CLAUDE_PLUGIN_ROOT}/skills/sdlc/stage.sh failed <KEY>`, run phase 5 step 0 (denials into the report), send a `PushNotification` naming the blocker (when that tool exists in the session), and print the phase 5 report so far (including the `SDLC-HANDOFF` line) with the blocker as the first `Needs you` line and in `blockers`. The report is the run's last message: `sdlc-factory` stores only that, so a stop without a report is invisible. Never guess past these:
+Stop, run `bash ${CLAUDE_PLUGIN_ROOT}/skills/sdlc/stage.sh failed <KEY>`, run phase 5 step 0 (denials into the report), send a `PushNotification` naming the blocker (when that tool exists in the session), and print the phase 5 report so far (including the `SDLC-HANDOFF` line) with the blocker as the first `Needs you` line and in `blockers`. The report is the run's last message: factory mode stores only that, so a stop without a report is invisible. Never guess past these:
 - Any phase 0 check fails
 - A guard hook denial, or any other denied tool call (see Command rules)
 - Repo named in the ticket's Pointers is a different repo from this one. Compare IDs, not names, so renames pass: `gh api repos/<pointer repo> --jq .node_id` ≠ `gh api repos/<org/name of REPO> --jq .node_id` (`git -C <REPO> remote get-url origin` gives the name)
@@ -116,7 +142,7 @@ Above any preview's reply line, add: `Approving starts the autonomous run: imple
 
 - **Create mode** (description): apply `create-ticket` in create mode, unchanged. Capture the new key.
 - **Check mode** (key): load the ticket with `acli jira workitem view <KEY> --fields summary,description,labels --json | jq -r -f ${CLAUDE_PLUGIN_ROOT}/skills/fetch-ticket/adf.jq` (Linear: `get_issue`; GitHub: `bash ${CLAUDE_PLUGIN_ROOT}/skills/fetch-ticket/gh-issue.sh <KEY>`; Sous: `mcp__sous__get_task`, its `notes` are the description) and run `create-ticket`'s **Readiness** (pre-checks, classify, label) and quality gate on its description. `ready-for-human` → ask (AskUserQuestion: "<KEY> is ready-for-human: <reason>." run it anyway / stop); run it anyway relabels it `ready-for-agent`, stop runs `stage.sh stopped <KEY>`. Passes → phase 2, no gate. Fails → apply `create-ticket` update mode with the "restructure to template" target, keeping existing content; its preview is the gate.
-- **Factory run** (the `sdlc-factory` worker prompt says so): the factory's gate phase already approved this ticket, and that approval is also the permission for any `Verified by: manual` AC it contains. Load it and go to phase 2; never run the quality gate or show a preview. A ticket labelled `ready-for-human` (relabelled since it was queued) is a hard stop: blocker `<KEY> is ready-for-human: <reason from Open questions>`, fix `decide it, relabel ready-for-agent, then /sdlc-factory retry <KEY>`.
+- **Factory run** (the factory worker prompt says so): the factory's gate phase already approved this ticket, and that approval is also the permission for any `Verified by: manual` AC it contains. Load it and go to phase 2; never run the quality gate or show a preview. A ticket labelled `ready-for-human` (relabelled since it was queued) is a hard stop: blocker `<KEY> is ready-for-human: <reason from Open questions>`, fix `decide it, relabel ready-for-agent, then /sdlc retry <KEY>`.
 
 ### 2. Implement — `implement --worktree`
 
@@ -178,7 +204,7 @@ Needs you:
 
 Ticket URL: Jira `<JIRA_SITE>/browse/<KEY>`; Linear the issue's `url` (`get_issue`); GitHub `https://github.com/<owner/repo>/issues/<n>`; Sous has no URL: print `<KEY> (Sous)`. Omit `Needs you` when empty.
 
-3. The report's last line is the machine-readable handoff, one line of compact JSON (`sdlc-factory` parses it; `ready` needs `pr`, `ci: "pass"`, no `blockers`, `needs_human: 0`, and its own check that the PR is open, not a draft, with no failing or pending checks; `ticket.moved: false` is only a warning):
+3. The report's last line is the machine-readable handoff, one line of compact JSON (factory mode parses it; `ready` needs `pr`, `ci: "pass"`, no `blockers`, `needs_human: 0`, and its own check that the PR is open, not a draft, with no failing or pending checks; `ticket.moved: false` is only a warning):
 
 ```
 SDLC-HANDOFF: {"key":"<KEY>","pr":"<url or empty>","diffstat":"<git diff --shortstat origin/<base>...HEAD>","ci":"pass|fail|none","ticket":{"moved":true,"status":"<status or null>"},"review":{"rounds":0,"applied":0,"skipped":0,"needs_human":0},"expo":{"findings":0,"applied":0,"skipped":0},"findings":[{"item":"<file:line — one line>","result":"applied|skipped|needs-human"}],"verify":["<manual T# or step to check by hand>"],"blockers":[{"blocker":"<exact blocker>","fix":"<exact fix>"}]}
