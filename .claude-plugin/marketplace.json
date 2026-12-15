@@ -1,0 +1,11 @@
+{
+  "name": "sdlc-kit",
+  "owner": { "name": "danielstclair" },
+  "plugins": [
+    {
+      "name": "sdlc-kit",
+      "source": "./",
+      "description": "Ticket-to-reviewed-PR pipeline: sdlc, sdlc-factory, and the skills they drive."
+    }
+  ]
+}

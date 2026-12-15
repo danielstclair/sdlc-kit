@@ -1,0 +1,256 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>sdlc-factory</title>
+<style>
+  :root {
+    color-scheme: light;
+    --bg: #f6f7f9; --card: #ffffff; --fg: #16181d; --muted: #646b78; --line: #e3e6eb; --chip: #eef0f4;
+    --accent: #3b6cf6; --ready: #1f9d55; --warn: #c27c0e; --bad: #d1343f; --idle: #8a91a0;
+    --ready-bg: #e8f6ee; --warn-bg: #fdf3e2; --bad-bg: #fcebec;
+    --shadow: 0 1px 2px rgba(16, 24, 40, .06), 0 1px 3px rgba(16, 24, 40, .08);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      color-scheme: dark;
+      --bg: #0f1115; --card: #171a21; --fg: #e9ecf2; --muted: #98a0ae; --line: #262b35; --chip: #20242d;
+      --accent: #7c9cff; --ready: #3ccf7f; --warn: #f0b350; --bad: #ff6b74; --idle: #6f7787;
+      --ready-bg: #12271c; --warn-bg: #2a2112; --bad-bg: #2c1518; --shadow: none;
+    }
+  }
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+    --bg: #0f1115; --card: #171a21; --fg: #e9ecf2; --muted: #98a0ae; --line: #262b35; --chip: #20242d;
+    --accent: #7c9cff; --ready: #3ccf7f; --warn: #f0b350; --bad: #ff6b74; --idle: #6f7787;
+    --ready-bg: #12271c; --warn-bg: #2a2112; --bad-bg: #2c1518; --shadow: none;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 28px 16px 48px; background: var(--bg); color: var(--fg);
+    font: 14px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, sans-serif; }
+  main { max-width: 1040px; margin: 0 auto; }
+  header { display: flex; flex-wrap: wrap; gap: 12px; justify-content: space-between; align-items: center; }
+  h1 { font-size: 22px; letter-spacing: -.01em; margin: 0; display: flex; align-items: center; gap: 10px; }
+  .pulse { width: 9px; height: 9px; border-radius: 50%; background: var(--idle); }
+  .pulse.on { background: var(--ready); box-shadow: 0 0 0 0 var(--ready); animation: pulse 2s infinite; }
+  @keyframes pulse { 70% { box-shadow: 0 0 0 8px transparent; } 100% { box-shadow: 0 0 0 0 transparent; } }
+  .sub { color: var(--muted); font-size: 13px; }
+  button { font: inherit; color: var(--fg); background: var(--card); border: 1px solid var(--line); border-radius: 8px;
+    padding: 5px 11px; cursor: pointer; }
+  button:hover { border-color: var(--accent); }
+  .counts { display: flex; flex-wrap: wrap; gap: 8px; margin: 18px 0 22px; }
+  .count { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 8px 14px; box-shadow: var(--shadow); }
+  .count b { font-size: 20px; display: block; line-height: 1.1; font-variant-numeric: tabular-nums; }
+  .count span { color: var(--muted); font-size: 12px; }
+  .count.ready b { color: var(--ready); } .count.needs b { color: var(--warn); } .count.bad b { color: var(--bad); }
+  .count.live b { color: var(--accent); }
+  #banner { display: none; margin-bottom: 16px; padding: 10px 14px; border-radius: 10px; background: var(--warn-bg); color: var(--warn); }
+  #banner.show { display: block; }
+  .grid { display: grid; gap: 14px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 480px), 1fr)); }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 16px 18px; box-shadow: var(--shadow);
+    display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+  .card.ready { border-color: color-mix(in srgb, var(--ready) 45%, var(--line)); }
+  .card.needs-you, .card.failed { border-color: color-mix(in srgb, var(--warn) 45%, var(--line)); }
+  .top { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
+  .key { font-weight: 650; font-size: 16px; color: var(--fg); text-decoration: none; }
+  .key:hover { color: var(--accent); }
+  .repo { color: var(--muted); font-size: 12px; margin-left: 6px; }
+  .elapsed { color: var(--muted); font-variant-numeric: tabular-nums; font-size: 12px; white-space: nowrap; }
+  .steps { display: flex; gap: 4px; }
+  .step { flex: 1; height: 5px; border-radius: 3px; background: var(--chip); }
+  .step.done { background: color-mix(in srgb, var(--accent) 55%, var(--chip)); }
+  .step.now { background: var(--accent); animation: glow 1.6s ease-in-out infinite; }
+  .card.ready .step { background: var(--ready); animation: none; }
+  .card.needs-you .step.done, .card.needs-you .step.now, .card.failed .step.done, .card.failed .step.now { background: var(--warn); animation: none; }
+  .card.cancelled .step { background: var(--chip); }
+  @keyframes glow { 50% { opacity: .45; } }
+  .meta { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  .badge { display: inline-flex; align-items: center; gap: 5px; padding: 2px 9px; border-radius: 999px; font-size: 12px; font-weight: 600;
+    background: var(--chip); color: var(--muted); text-decoration: none; white-space: nowrap; }
+  .badge::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+  .badge.stage { color: var(--accent); }
+  .badge.ok { color: var(--ready); background: var(--ready-bg); }
+  .badge.warn { color: var(--warn); background: var(--warn-bg); }
+  .badge.bad { color: var(--bad); background: var(--bad-bg); }
+  a.badge:hover { outline: 1px solid currentColor; }
+  .panel { border-radius: 10px; padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; }
+  .panel.ready { background: var(--ready-bg); }
+  .panel.needs { background: var(--warn-bg); }
+  .panel h3 { margin: 0; font-size: 13px; letter-spacing: .02em; }
+  .panel.ready h3 { color: var(--ready); } .panel.needs h3 { color: var(--warn); }
+  .panel ul { margin: 0; padding-left: 18px; }
+  .panel li { margin: 2px 0; overflow-wrap: anywhere; }
+  .fix { color: var(--muted); }
+  .cmd { display: flex; gap: 6px; align-items: stretch; }
+  .cmd code { flex: 1; min-width: 0; overflow-x: auto; white-space: nowrap; background: var(--card); border: 1px solid var(--line);
+    border-radius: 7px; padding: 5px 8px; font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; }
+  .cmd button { font-size: 12px; padding: 4px 10px; }
+  .diffstat { font: 12px ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--muted); }
+  details { margin-top: 28px; }
+  summary { cursor: pointer; color: var(--muted); font-weight: 600; }
+  table { width: 100%; border-collapse: collapse; margin-top: 10px; font-size: 13px; }
+  td, th { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); }
+  th { color: var(--muted); font-weight: 500; }
+  .empty { color: var(--muted); text-align: center; padding: 40px 0; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div>
+      <h1><span class="pulse" id="pulse"></span>sdlc-factory</h1>
+      <div class="sub" id="sub">Loading…</div>
+    </div>
+    <button id="theme" type="button"></button>
+  </header>
+  <div class="counts" id="counts"></div>
+  <div id="banner"></div>
+  <div class="grid" id="grid"></div>
+  <details id="history"><summary></summary><table><thead><tr><th>Ticket</th><th>Repo</th><th>Batch</th><th>Result</th><th>PR</th></tr></thead><tbody></tbody></table></details>
+</main>
+<script>
+const STAGES = ['queued', 'preflight', 'implementing', 'pr-open', 'ci', 'at-the-pass', 'fixing-review', 'ready'];
+const LABEL = { 'queued': 'Queued', 'preflight': 'Preflight', 'implementing': 'Implementing', 'pr-open': 'PR open', 'ci': 'CI running',
+  'at-the-pass': 'At the pass', 'fixing-review': 'Fixing review', 'ready': 'Ready for you', 'needs-you': 'Needs you', 'failed': 'Failed', 'cancelled': 'Cancelled' };
+const TERMINAL = new Set(['ready', 'needs-you', 'failed', 'cancelled']);
+const $ = id => document.getElementById(id);
+
+function h(tag, props = {}, ...kids) {
+  const el = Object.assign(document.createElement(tag), props);
+  el.append(...kids.flat().filter(k => k !== null && k !== undefined && k !== false));
+  return el;
+}
+
+const themeButton = $('theme');
+const isDark = () => document.documentElement.dataset.theme
+  ? document.documentElement.dataset.theme === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches;
+function applyTheme(theme) {
+  if (theme) document.documentElement.dataset.theme = theme;
+  themeButton.textContent = isDark() ? 'Light' : 'Dark';
+}
+try { applyTheme(localStorage.getItem('sdlc-factory-theme')); } catch { applyTheme(null); }
+themeButton.onclick = () => {
+  const theme = isDark() ? 'light' : 'dark';
+  applyTheme(theme);
+  try { localStorage.setItem('sdlc-factory-theme', theme); } catch {}
+};
+
+function duration(s) {
+  if (s < 60) return `${Math.floor(s)}s`;
+  const m = Math.floor(s / 60);
+  return m < 60 ? `${m}m` : `${Math.floor(m / 60)}h ${m % 60}m`;
+}
+
+function copyCmd(text) {
+  const btn = h('button', { type: 'button', textContent: 'Copy' });
+  btn.onclick = async () => {
+    try { await navigator.clipboard.writeText(text); btn.textContent = 'Copied'; }
+    catch { btn.textContent = 'Select & copy'; }
+    setTimeout(() => (btn.textContent = 'Copy'), 1500);
+  };
+  return h('div', { className: 'cmd' }, h('code', { textContent: text }), btn);
+}
+
+function steps(stage, last) {
+  const at = TERMINAL.has(stage) && stage !== 'ready' ? STAGES.indexOf(last || 'implementing') : STAGES.indexOf(stage);
+  return h('div', { className: 'steps', title: LABEL[stage] || stage },
+    STAGES.slice(1).map((_, i) => h('div', { className: `step ${i + 1 < at ? 'done' : i + 1 === at ? 'now' : ''}` })));
+}
+
+function badges(t) {
+  const o = t.handoff || {};
+  const stageClass = t.stage === 'ready' ? 'ok' : t.stage === 'failed' ? 'bad' : t.stage === 'needs-you' ? 'warn' : 'stage';
+  const ci = o.ci === 'pass' ? ['ok', 'CI green'] : o.ci === 'fail' ? ['bad', 'CI red'] : t.stage === 'ci' ? ['stage', 'CI running'] : null;
+  const prNum = o.pr && o.pr.match(/\/pull\/(\d+)/);
+  return h('div', { className: 'meta' },
+    h('span', { className: `badge ${stageClass}`, textContent: LABEL[t.stage] || t.stage }),
+    o.pr && h('a', { className: 'badge stage', href: o.pr, target: '_blank', rel: 'noopener', textContent: prNum ? `PR #${prNum[1]}` : 'PR' }),
+    ci && h('span', { className: `badge ${ci[0]}`, textContent: ci[1] }),
+    t.ticket?.status && h('span', { className: 'badge', textContent: t.ticket.status }),
+    (t.warnings || []).map(w => h('span', { className: 'badge warn', textContent: w })),
+    t.expo && h('span', { className: 'badge', title: t.expo.error || 'expediter findings', textContent: `Expo: ${t.expo.findings} found` }));
+}
+
+function readyPanel(t) {
+  const o = t.handoff || {}, r = o.review || {};
+  return h('div', { className: 'panel ready' },
+    h('h3', { textContent: 'Ready for you' }),
+    o.diffstat && h('div', { className: 'diffstat', textContent: o.diffstat }),
+    h('div', { textContent: `Review: ${r.rounds ?? 0} round(s) · ${r.applied ?? 0} applied · ${r.skipped ?? 0} skipped` }),
+    o.expo && h('div', { textContent: `Expediter: ${o.expo.findings ?? 0} found · ${o.expo.applied ?? 0} applied · ${o.expo.skipped ?? 0} skipped` }),
+    (o.verify || []).length > 0 && h('div', {}, h('b', { textContent: 'Verify by hand' }),
+      h('ul', {}, o.verify.map(v => h('li', { textContent: v })))),
+    o.pr && copyCmd(`open ${o.pr}`));
+}
+
+function needsPanel(t) {
+  const blockers = t.blockers || [];
+  return h('div', { className: 'panel needs' },
+    h('h3', { textContent: t.stage === 'failed' ? 'Run failed' : 'Needs you' }),
+    blockers.length > 0 && h('ul', {}, blockers.map(b =>
+      h('li', {}, h('span', { textContent: b.blocker }), b.fix && h('div', { className: 'fix', textContent: `Fix: ${b.fix}` })))),
+    (t.handoff?.findings || []).filter(f => f.result === 'needs-human').length > 0 && h('div', {}, h('b', { textContent: 'Review items for a human' }),
+      h('ul', {}, t.handoff.findings.filter(f => f.result === 'needs-human').map(f => h('li', { textContent: f.item })))),
+    t.resume && copyCmd(t.resume),
+    copyCmd(`/sdlc-factory retry ${t.key}`));
+}
+
+function card(t, now) {
+  const elapsed = t.started ? duration((t.ended || now) - t.started) : '';
+  return h('article', { className: `card ${t.stage}` },
+    h('div', { className: 'top' },
+      h('div', {}, (t.url ? h('a', { className: 'key', href: t.url, target: '_blank', rel: 'noopener', textContent: t.key }) : h('span', { className: 'key', textContent: t.key })),
+        h('span', { className: 'repo', textContent: t.repo })),
+      h('span', { className: 'elapsed', textContent: elapsed })),
+    steps(t.stage, t.last_stage),
+    badges(t),
+    t.stage === 'ready' && readyPanel(t),
+    (t.stage === 'needs-you' || t.stage === 'failed') && needsPanel(t));
+}
+
+function render(s) {
+  const tickets = [...s.tickets].sort((a, b) => b.batch.localeCompare(a.batch));
+  const n = st => tickets.filter(t => st.includes(t.stage)).length;
+  const live = tickets.filter(t => !TERMINAL.has(t.stage) && t.stage !== 'queued').length;
+  $('pulse').className = `pulse ${s.runner ? 'on' : ''}`;
+  $('sub').textContent = `${s.runner ? `Runner live · ${live}/${s.max} slots busy` : 'Runner idle'} · updated ${new Date().toLocaleTimeString()}`;
+  $('counts').replaceChildren(
+    h('div', { className: 'count live' }, h('b', { textContent: live }), h('span', { textContent: 'running' })),
+    h('div', { className: 'count' }, h('b', { textContent: n(['queued']) }), h('span', { textContent: 'queued' })),
+    h('div', { className: 'count ready' }, h('b', { textContent: n(['ready']) }), h('span', { textContent: 'ready for you' })),
+    h('div', { className: 'count needs' }, h('b', { textContent: n(['needs-you']) }), h('span', { textContent: 'needs you' })),
+    h('div', { className: 'count bad' }, h('b', { textContent: n(['failed']) }), h('span', { textContent: 'failed' })));
+  $('grid').replaceChildren(...(tickets.length ? tickets.map(t => card(t, s.now))
+    : [h('div', { className: 'empty', textContent: 'Queue is empty. Run /sdlc-factory KEY… to add tickets.' })]));
+  const hist = s.history || [];
+  $('history').hidden = hist.length === 0;
+  $('history').querySelector('summary').textContent = `History · ${hist.length} archived ticket(s)`;
+  $('history').querySelector('tbody').replaceChildren(...hist.slice().reverse().map(t => h('tr', {},
+    h('td', { textContent: t.key }), h('td', { textContent: t.repo }), h('td', { textContent: t.batch }),
+    h('td', { textContent: LABEL[t.stage] || t.stage }),
+    h('td', {}, t.handoff?.pr ? h('a', { href: t.handoff.pr, target: '_blank', rel: 'noopener', textContent: t.handoff.pr }) : '—'))));
+  const pending = tickets.filter(t => !TERMINAL.has(t.stage)).length;
+  document.title = pending ? `sdlc-factory · ${pending} in flight` : `sdlc-factory · ${n(['ready'])} ready`;
+}
+
+async function poll() {
+  let delay = 2000;
+  try {
+    const res = await fetch('state.json', { cache: 'no-store' });
+    if (!res.ok) throw new Error(res.status);
+    const s = await res.json();
+    render(s);
+    $('banner').classList.remove('show');
+    if (!s.runner) delay = 10000;
+  } catch {
+    $('banner').textContent = 'Dashboard server unreachable. Retrying… (/sdlc-factory status)';
+    $('banner').classList.add('show');
+    delay = 5000;
+  }
+  setTimeout(poll, delay);
+}
+poll();
+</script>
+</body>
+</html>

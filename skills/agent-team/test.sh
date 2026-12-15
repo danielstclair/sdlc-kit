@@ -1,0 +1,99 @@
+#!/usr/bin/env bash
+# shellcheck disable=SC2016,SC2034,SC2329
+set -uo pipefail
+
+PLUGIN="$(cd "$(dirname "$0")/../.." && pwd)"
+AWAY="$PLUGIN/skills/agent-team/away.sh"
+GUARD="$PLUGIN/skills/sdlc/guard.sh"
+T="$(mktemp -d)"
+export PLUGIN AWAY GUARD SDLC_GUARD_DIR="$T/guard"
+G="$SDLC_GUARD_DIR"
+fails=0
+check() { if eval "$2"; then echo "ok    $1"; else echo "FAIL  $1"; fails=$((fails + 1)); fi; }
+trap 'rm -rf "$T"' EXIT
+
+mkdir -p "$G"
+for r in a b; do
+  git -C "$T" init -q -b main "$r"
+  git -C "$T/$r" -c user.name=t -c user.email=t@t commit -q --allow-empty -m init
+done
+A="$(cd "$T/a" && pwd -P)" B="$(cd "$T/b" && pwd -P)"
+git -C "$A" switch -q -c team/fix-login
+WT="$T/wt"
+git -C "$A" worktree add -q -b agent-wt "$WT" main
+
+g() { jq -cn --arg c "$1" --arg d "${2:-$A}" '{tool_name: "Bash", tool_input: {command: $c}, cwd: $d}' | bash "$GUARD"; }
+
+echo "# away.sh"
+check "on writes marker with the repo's common dir" 'bash $AWAY on fix-login $A >/dev/null && [ "$(cat $G/team-fix-login.away)" = "$A/.git" ]'
+check "on prints the marker path" '[ "$(bash $AWAY on fix-login $A)" = "$G/team-fix-login.away" ]'
+check "on with a non-repo dir exits 1" '! bash $AWAY on x $T >/dev/null 2>&1'
+check "bad args exit 1" '! bash $AWAY sideways >/dev/null 2>&1'
+rm -f "$G"/team-*
+
+echo "# guard away"
+check "silent without a marker" '[ -z "$(g "git push -u origin HEAD")" ]'
+bash "$AWAY" on fix-login "$A" >/dev/null
+check "push denied" 'g "git push -u origin HEAD" | grep -q "\"deny\""'
+check "push via -C denied" 'g "git -C $A push" "$T" | grep -q "\"deny\""'
+check "gh pr create denied" 'g "gh pr create --title t" | grep -q "\"deny\""'
+check "gh pr merge denied" 'g "gh pr merge 1" | grep -q "\"deny\""'
+check "commit allowed" '[ -z "$(g "git commit -m x")" ]'
+check "npm test allowed" '[ -z "$(g "npm test")" ]'
+check "other stacks' test runners allowed" '[ -z "$(g "uv run pytest")$(g "cargo test")$(g "make -C $A test")" ]'
+check "push from a worktree of the repo denied" 'g "git push" "$WT" | grep -q "\"deny\""'
+check "push in an unrelated repo allowed" '[ -z "$(g "git push" "$B")" ]'
+check "reason names away.sh off" 'g "git push" | grep -q "away.sh off fix-login"'
+check "reason gives away.sh absolute path" 'g "git push" | grep -qF "bash $AWAY off fix-login"'
+check "git -c k=v push denied" 'g "git -c core.pager=cat push" | grep -q "\"deny\""'
+check "git --no-pager push denied" 'g "git --no-pager push" | grep -q "\"deny\""'
+check "git -C quoted path push denied" 'g "git -C \"$A\" push" "$T" | grep -q "\"deny\""'
+check "git log --grep push allowed" '[ -z "$(g "git log --grep=pushed")" ]'
+
+check "denials logged to team-<slug>.denied" 'grep -q "push" $G/team-fix-login.denied'
+out="$(bash "$AWAY" off fix-login)"
+check "off prints denials" 'grep -q "push" <<<"$out"'
+check "off removes marker and denials" '[ ! -f $G/team-fix-login.away ] && [ ! -f $G/team-fix-login.denied ]'
+check "push allowed after off" '[ -z "$(g "git push")" ]'
+check "off with nothing armed is silent" '[ -z "$(bash $AWAY off fix-login)" ]'
+
+echo "# agents"
+fm() { awk '/^---$/{n++; next} n==1' "$PLUGIN/agents/$1.md" | grep -E "^$2:" | sed -E "s/^$2: *//"; }
+body() { awk '/^---$/{n++; next} n>=2' "$PLUGIN/agents/$1.md"; }
+agent() {
+  local a=$1 model=$2 effort=$3 tools=$4 tag=$5
+  check "$a: file exists" '[ -f $PLUGIN/agents/'"$a"'.md ]'
+  check "$a: name matches file" '[ "$(fm '"$a"' name)" = '"$a"' ]'
+  check "$a: model $model" '[ "$(fm '"$a"' model)" = '"$model"' ]'
+  check "$a: effort $effort" '[ "$(fm '"$a"' effort)" = '"$effort"' ]'
+  check "$a: tools ${tools:-all}" '[ "$(fm '"$a"' tools)" = "'"$tools"'" ]'
+  check "$a: body has $tag" 'body '"$a"' | grep -qF "'"$tag"'"'
+}
+agent implementer sonnet high "" "IMPLEMENTED:"
+agent tester sonnet high "Read, Grep, Glob, Edit, Write, Bash" "TESTS:"
+agent verifier sonnet xhigh "Read, Grep, Glob, Bash, WebSearch, WebFetch" "VERDICT:"
+agent consultant opus high "Read, Grep, Glob, WebSearch, WebFetch" "DECISION:"
+agent scout haiku low "Read, Grep, Glob, Bash" "file:line"
+check "implementer: worktree commits" 'body implementer | grep -qF "worktree"'
+check "consultant: body has ESCALATE:" 'body consultant | grep -qF "ESCALATE:"'
+
+echo "# skill"
+SK="$PLUGIN/skills/agent-team/SKILL.md"
+check "skill: name agent-team" 'grep -qx "name: agent-team" $SK'
+for h in Arguments Brigade "The brief" Flow "Talking to the user" "Away mode" "Native mode" Reports; do
+  check "skill: heading $h" 'grep -qx "## '"$h"'" $SK'
+done
+refs_ok() {
+  local r
+  for r in $(grep -oE 'sdlc-kit:[a-z-]+' "$SK" | sort -u | sed 's/sdlc-kit://'); do
+    [ -f "$PLUGIN/agents/$r.md" ] || [ -f "$PLUGIN/skills/$r/SKILL.md" ] || { echo "  missing sdlc-kit:$r"; return 1; }
+  done
+}
+check "skill: every sdlc-kit:<x> exists" 'refs_ok'
+for s in "git status --porcelain" "git stash pop" "git diff --cached" "re-source" "cherry-pick" "away.sh on" "away.sh off" "Decided by consultant" "Parked for you" 'isolation: "worktree"' "-2"; do
+  check "skill: mentions $s" 'grep -qF -- '"'$s'"' $SK'
+done
+
+echo
+[ "$fails" -eq 0 ] && echo "all passed" || echo "$fails failed"
+exit "$fails"

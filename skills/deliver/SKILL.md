@@ -1,0 +1,96 @@
+---
+name: deliver
+description: "Ship the current branch: local checks (test, lint, typecheck), commit, push, open the PR, then hand off to check-pr. Use after implement, or on \"ship it\" / \"open the PR\"."
+---
+
+# Deliver a Branch
+
+On Codex, follow the [Codex runtime notes](../codex.md) for tool calls and skill paths.
+
+Local checks green → commit → push → PR → `check-pr`.
+
+Runs in one checkout, `DIR` (the worktree `sdlc` hands over, else the cwd's repo). Never rely on `cd`: use each tool's own dir flag (`git -C <DIR>`, `npm --prefix <DIR>`, `make -C <DIR>`, … as in `implement`), `gh … --repo <org/name>`, or a `(cd <DIR> && …)` subshell when a tool has none. One human gate: the **PR preview** (step 5). Everything after it runs unprompted, except that `check-pr` pauses at `pr-feedback`'s verdict gate when the PR has open review feedback. See **Unattended** for `sdlc` runs.
+
+## Steps
+
+Stop and surface the problem whenever a precondition fails.
+
+### 1. Preflight
+
+1. `git -C <DIR> rev-parse --is-inside-work-tree` — not a repo → stop. `<org/name>` = the repo part of `git -C <DIR> remote get-url origin`.
+2. Base branch = the base `implement` handed over with the worktree, else `git -C <DIR> symbolic-ref refs/remotes/origin/HEAD` (short name). Current branch equals base → stop.
+3. Ticket key = first `[A-Z]+-\d+` in the branch name (may be absent).
+
+### 2. Sync with base
+
+`git -C <DIR> fetch origin`. If `git -C <DIR> rev-list --count HEAD..origin/<base>` > 0: `git -C <DIR> merge --no-edit origin/<base>`. Never rebase, so a pushed branch never needs a force-push. Conflicts → for each file in `git -C <DIR> diff --name-only --diff-filter=U`, read both sides' intent (`git -C <DIR> log --oneline origin/<base> -- <file>`), keep both where compatible, else take upstream and reapply the branch's intent on top; never invent behavior. `git -C <DIR> diff --check` clean → `git -C <DIR> add <files>` and `git -C <DIR> commit --no-edit`. A conflict where both sides change one behavior incompatibly → `git -C <DIR> merge --abort`, stop and ask.
+
+After syncing, when there is a ticket key: `bash ${CLAUDE_PLUGIN_ROOT}/skills/sdlc/patch-id.sh <DIR> <base> check <KEY>`. `changed` (conflict resolution or later commits altered the branch's own diff) → re-run `implement` step 9.5 on it, commit any fixes it applies (`[<KEY>] address self-review findings`, body per its step 4), and record the new id (its step 5). `same` or `none` → the self-review verdict stands.
+
+### 3. Local checks
+
+Also run by `implement` review mode before it commits.
+
+Resolve three commands — **test**, **lint**, **typecheck**:
+1. Use the discovery order in `implement` step 6 (agent docs → CI workflow steps → manifests), reusing the test command already resolved there.
+2. Lint/typecheck: whatever the repo defines there (e.g. `package.json` `lint`/`typecheck` scripts run with the lockfile's manager, `ruff`/`mypy`, `cargo clippy`, `go vet`, `./gradlew check`). None defined → skip that check and say so.
+
+Confirm the resolved commands once (AskUserQuestion: "Local checks?" `<test> · <lint> · <typecheck>` / other), then run all three. Exception: when `implement` step 9 ran the full test suite green in this session and no file changed since, reuse that result instead of rerunning **test**.
+
+**AC trace** (only when there is a ticket key): get the ticket's `T#` lines (`fetch-ticket` step 1, or the ones already in this session). For each `T#` not tagged `manual`, look for its ID in an added line of any test file in the branch diff — a file whose path contains `test`, `spec` or `__tests__` (any case), so `__tests__/foo.ts`, `foo.spec.tsx`, `test_foo.py` and `FooTest.java` all count:
+
+```bash
+git diff origin/<base>...HEAD --diff-filter=AM -- . | grep -E '^\+\+\+ b/.*(test|spec|Test)|^\+.*\bT<n>\b'
+```
+
+A `T<n>` hit must follow a `+++ b/<test file>` header. No match → red, with diagnosis "T<n> (AC<m>) has no test". Manual `T#`s are not traced; list them in the PR body under **Manual checks**.
+
+Done when every command and the trace has run (or been reused) and its result is recorded.
+
+### 4. Red checks
+
+Any command or the trace red → diagnose each failure to a root cause (file:line + why), report them, and offer (AskUserQuestion: "Run /implement fix mode with this diagnosis?" yes / stop) to run `/implement` in **fix mode** with that diagnosis as context. Stop here: nothing is committed or pushed on red. After implement returns green, restart at step 3 and re-run every check (test, lint, typecheck, AC trace), never only the one that failed.
+
+### 4b. Self-review
+
+Skip when `implement` step 9.5 already reviewed this diff: there is a ticket key and `bash ${CLAUDE_PLUGIN_ROOT}/skills/sdlc/patch-id.sh <DIR> <base> check <KEY>` prints `same`. Otherwise (no key, or `none`) → load `sdlc-kit:review` (Skill tool) with `quick` against `<DIR>`'s branch (no target, so it diffs from the merge-base, uncommitted changes included). Run its commands with `git -C <DIR>`. Done when its `REVIEW:` line prints, or the skip is recorded.
+
+A `high`-severity finding → treat it like a red check: offer (AskUserQuestion: "Run /implement fix mode on the review findings?" yes / ship anyway / stop) and, after a fix, restart at step 3. Other findings carry into the step 5 preview.
+
+### 5. Gate — PR preview
+
+All green and reviewed → show in one message:
+- Self-review findings from step 4b (or "self-review clean").
+- Commit message for uncommitted changes (only if `git status --porcelain` is non-empty), per the `commit-messages` skill.
+- PR title: `[KEY] <summary>` (no key → plain summary).
+- PR body: fill the repo's `.github/PULL_REQUEST_TEMPLATE*` (if any) using the `mattpocock-skills:pr` skill; link the ticket when a key exists (tracker per `bash ${CLAUDE_PLUGIN_ROOT}/skills/sdlc/tracker.sh <DIR> <KEY>`): Jira `<site>/browse/<KEY>`, the site from the ticket URL, the Atlassian MCP's `getAccessibleAtlassianResources` or `acli jira auth status`; Linear the issue's `url` from `get_issue`; GitHub (`GH-<n>`) a `Closes #<n>` line, no URL; Sous the bare `<KEY>` (naming it links the PR in Sous), no URL.
+- Base branch.
+
+Wait for one confirmation (AskUserQuestion: "Open this PR?" yes / edit / cancel). Edits requested → revise and re-show.
+
+### 6. Ship
+
+1. Commit, if dirty (`git -C <DIR> commit -F - <<'EOF'`), then, with a ticket key, `bash ${CLAUDE_PLUGIN_ROOT}/skills/sdlc/patch-id.sh <DIR> <base> refresh <KEY>` (fix-mode commits are the kit's own).
+2. `git -C <DIR> push -u origin HEAD` — its own Bash call.
+3. `gh pr list --repo <org/name> --head <branch> --state open --json url --jq '.[0].url'`. A URL → that PR already exists (an earlier run of this ticket): capture it and skip to step 7.
+4. `gh pr create --repo <org/name> --head <branch> --base <base> --title "<title>" --body-file - <<'EOF'` with the body on stdin (no temp file: `.git/` and `.claude/` writes are refused as sensitive), as its own Bash call. Capture the PR URL.
+5. With a `KEY` whose tracker (`tracker.sh <DIR> <KEY>`) is `sous`: `mcp__sous__link_pull_request` (`task: <KEY>`, `pr: <url>`). Bookkeeping: a failure is a note, not a stop.
+
+### 7. Watch CI
+
+The `on-pr-create.sh` hook may ask whether to launch the watchdog — the step 5 gate already answered it. Invoke `/check-pr <url>` directly. Done when check-pr returns its report.
+
+### 8. Summary
+
+Report: PR URL, check-pr outcome (CI green/red, review feedback applied). If running in a worktree (`git rev-parse --git-common-dir` ≠ `--git-dir`), add the worktree path and the cleanup command for after merge: `git worktree remove <path>`.
+
+## Unattended
+
+Unattended = inside an `sdlc` run past its gate (`/sdlc` itself, or a factory run: `/tmp/sdlc-guard/<KEY>.unattended` exists). Inside an `sdlc` run:
+- Step 2: any conflict → `git merge --abort` and hard stop naming the conflicted files.
+- Step 3: use the resolved commands, no question.
+- Step 4: run `implement` fix mode with the diagnosis, no question; after `sdlc`'s `MAX_FIX_ATTEMPTS` red restarts → hard stop.
+- Step 4b: a `high`-severity finding runs `implement` fix mode with it, no question; it counts toward the same `MAX_FIX_ATTEMPTS`.
+- Step 5: print the preview, continue without waiting.
+- Step 6: push plainly, never force. Right after `gh pr create` (or finding the existing PR): `bash ${CLAUDE_PLUGIN_ROOT}/skills/sdlc/stage.sh pr-open <KEY>`.
+- Step 7: the hook stays silent; invoke `/check-pr <url>`.

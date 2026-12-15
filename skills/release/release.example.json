@@ -1,0 +1,25 @@
+{
+  "watch_minutes": 10,
+  "grafana": {
+    "loki_ds": "loki",
+    "prom_ds": "prometheus",
+    "faro": {
+      "selector": "{app_name=\"my-app\", kind=\"exception\", deployment_environment=\"production\"}",
+      "release_filter": "| service_version=\"mq-{sha7}\""
+    },
+    "server_errors": {
+      "selector": "{cluster=\"prod\", namespace=\"my-app\", container=\"my-app\"}",
+      "pipeline": "| json level, message | level=\"error\"",
+      "group_by": "message"
+    },
+    "http_5xx": {
+      "selector": "{cluster=\"prod\", namespace=\"my-app\", container=\"nginx\"}",
+      "pipeline": "| json status | __error__=\"\" | status=~\"5..\""
+    },
+    "pods": "cluster=\"prod\", namespace=\"my-app\", pod=~\"my-app-.*\"",
+    "dashboards": ["my-app-errors", "my-app-overview"]
+  },
+  "jira": {
+    "PROJ": { "done_path": ["Released to Production"] }
+  }
+}

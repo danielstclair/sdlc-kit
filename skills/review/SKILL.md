@@ -1,0 +1,102 @@
+---
+name: review
+description: "Review a diff at three levels: quick (correctness), standard (+ standards and spec, verified), deep (+ security, blast radius, lenses). --focus adds a lens, --comment drafts to Sous, --fix hands findings to implement."
+argument-hint: "[quick|standard|deep] [PR | branch | path] [--focus a11y|perf|design|\"text\"]... [--comment] [--fix]"
+when_to_use:
+  - /review
+  - review this branch
+  - review this PR
+  - review my diff
+  - deep review
+---
+
+# review — three levels, separate axes, verified findings
+
+On Codex, follow the [Codex runtime notes](../codex.md) for tool calls and skill paths.
+
+**Arguments:** `$ARGUMENTS` = `[quick|standard|deep] [target] [--focus <lens or text>]... [--comment] [--fix]`. Level defaults to `standard`. Nothing here asks a question except the `--fix` gate.
+
+## Levels
+
+| Level | Axes | Axis model | Verifier |
+|---|---|---|---|
+| `quick` | Correctness (high confidence only) | Sonnet | none |
+| `standard` | Correctness, Standards, Spec | Opus | one pass over all findings |
+| `deep` | Correctness, Standards, Spec, Security, Blast radius, up to 2 auto lenses | Opus | one pass per axis |
+
+`--focus` adds one lens axis per flag at any level, on top of the deep cap. At `quick`, a focus lens runs on Sonnet and skips the verifier like Correctness.
+
+## Steps
+
+### 1. Pin the diff
+
+Resolve the target, first match wins:
+- `owner/repo#N`, a PR URL, or a bare number (repo from `gh repo view`) → `PR`, written `owner/repo#N` everywhere below. Diff: `gh pr diff <N> --repo <owner/repo>`. Commits: `gh pr view <N> --repo <owner/repo> --json commits,headRefOid`. **Source tree**: a detached checkout of `headRefOid` at `$TMPDIR/review-<N>` — when the cwd's `origin` is `<owner/repo>`, `git fetch origin pull/<N>/head` then `git worktree add --detach $TMPDIR/review-<N> FETCH_HEAD`; otherwise `gh repo clone <owner/repo> $TMPDIR/review-<N>` then `git -C $TMPDIR/review-<N> fetch origin pull/<N>/head` and `checkout --detach FETCH_HEAD`. Remove it after step 7 (`git worktree remove` or `rm -rf`).
+- A ref (`git rev-parse --verify <arg>` succeeds) → diff `git diff <ref>...HEAD`; commits `git log <ref>..HEAD --oneline`; source tree = the repo root.
+- Nothing → base = `git symbolic-ref refs/remotes/origin/HEAD` (short name); diff = `git diff $(git merge-base origin/<base> HEAD)` (includes uncommitted changes); commits `git log origin/<base>..HEAD --oneline`; source tree = the repo root. When the branch has an open PR (`gh pr view --json number,url`), record it as `PR`.
+
+Changed files = `git diff --name-only` of the same range (for a PR, the `+++ b/` paths in the diff); step 2 picks auto lenses from it. Empty diff or unresolvable ref → print the reason and end with the report line, all counts `0`.
+
+Save the diff once to `$TMPDIR/review-<short head sha>.diff` and hand subagents that path, so every axis reads the same bytes.
+
+### 2. Gather sources
+
+- **Spec** (standard, deep): a ticket ref in the branch name, PR title or PR body (`[A-Z]+-\d+`, `GH-<n>`, `Closes #<n>`) → follow `sdlc-kit:fetch-ticket` step 1 only (fetch and distill; it routes Jira, Linear, GitHub and Sous). Skip its status transition: reviewing never moves a ticket. Else a spec path in the arguments. Else a file under `docs/`, `specs/`, `plans/` matching the branch name. None → Spec is skipped with "no spec found".
+- **Standards** (standard, deep): every repo file that documents how code is written — `CLAUDE.md`, `AGENTS.md`, `CONTRIBUTING.md`, `CODING_STANDARDS.md`, `docs/**/conventions*`, lint configs only for rules tooling does not enforce — plus [smells.md](smells.md).
+- **Lenses**: each `--focus` value. A value matching a file in [lenses/](lenses/) loads that checklist; any other value becomes the lens brief verbatim, named `focus-<n>`.
+- **Auto lenses** (deep only): pick at most 2, in this order, from what the changed files touch:
+  - `accessibility`: UI templates or components (`.svelte`, `.tsx`/`.jsx` rendering markup, `.vue`, `.html`, `.css`).
+  - `performance`: queries, ORM calls, loops over collections in request paths, render-hot components, bundle entry points.
+  - `design`: a new module or package, or a changed exported signature.
+  Skip any lens already named by `--focus`. Record the reason for each pick ("accessibility: 4 .svelte files").
+
+### 3. Run the axes
+
+Spawn every axis as a parallel subagent in one message (`subagent_type: "general-purpose"`, model per the level table, description `review:<axis>` in lowercase, e.g. `review:blast-radius`, `review:lens-performance`). Each prompt carries exactly: the diff path, the source tree path (read-only), the PR title and description when there is a `PR`, the commit list, the axis brief below, and the shared rules; no hints about where to look, so the axis forms its own view; Standards also gets the standards file list and the full text of `${CLAUDE_PLUGIN_ROOT}/skills/review/smells.md`, Spec the distilled spec, and each lens the full text of its checklist. Axes never see each other's output.
+
+**Shared rules** (paste into every axis prompt):
+
+> Every finding cites `file:line` on the new side of the diff and the evidence you read there. Read surrounding code and callers before claiming a defect. Rate each finding `severity` (`high`: wrong behavior, data loss, security, outage; `medium`: likely bug or clear rule breach; `low`: judgement call) and `confidence` (`high`, `medium`, `low`). Skip anything a linter or formatter enforces. Zero findings is a good result. Under 400 words. End with one line: `FINDINGS: [{"file":"","line":0,"severity":"","confidence":"","issue":"","fix":""}]`.
+
+**Axis briefs:**
+
+- **Correctness**: wrong logic, unhandled inputs or states, off-by-one, null paths, race conditions, swallowed errors, broken error handling, tests that would pass without the change. At `quick`, report `high`-confidence findings only (and the orchestrator drops any others an axis returns at `quick`).
+- **Standards**: (a) each place the diff breaks a documented repo standard, citing the source file and rule; (b) each smell from the pasted `smells.md`, named and quoted. Documented standards can be hard breaches; smells are always `low` severity, and a documented repo standard overrides the smell.
+- **Spec**: (a) requirements missing or partial; (b) behavior in the diff nobody asked for; (c) requirements that look implemented but wrong. Quote the spec line for each.
+- **Security**: injection, authn/authz gaps, secrets in code or logs, unsafe deserialization, SSRF, path traversal, PII exposure, unsafe defaults. Trace untrusted input from its entry point.
+- **Blast radius**: for each changed exported symbol, signature, config key, route, event or schema, grep the repo for callers and consumers outside the diff; report each one the change breaks or silently alters.
+- **Lens `<name>`**: apply every item of the lens checklist (or the free-text brief) to the diff.
+
+### 4. Verify (standard, deep)
+
+Spawn the verifier (`subagent_type: "general-purpose"`, `model: "opus"`, description `review:verify`): one call over all findings at `standard`, one call per axis at `deep`, in parallel. Prompt with the diff path and the findings:
+
+> You are checking review findings before anyone reads them. Assume each is wrong until the code proves it. For each: open the cited `file:line`, read callers and tests, and decide `confirmed` (the defect exists as stated), `downgraded` (real, but lower severity — give the new one) or `dropped` (not true, stale, or no evidence). When a bug claim is cheap to reproduce, run it. Return one line: `VERDICTS: [{"i":0,"verdict":"","severity":"","why":""}]`.
+
+Keep `confirmed` and `downgraded` findings. Count `dropped` for the report.
+
+### 5. Report
+
+Print one section per axis that ran, in this order: Correctness, Standards, Spec, Security, Blast radius, then lenses. Each finding: `` `file:line` · severity · confidence · issue → fix ``; an axis with none prints `No findings.` Keep axes separate: never merge, dedupe across axes, or rank across them. Skipped axes say why (`Spec: no spec found`). Deep lists its auto-lens picks with their reasons.
+
+Close with one sentence per axis naming its worst finding, or "clean".
+
+### 6. `--comment`
+
+Needs a `PR`; without one, say so and skip. Make one `mcp__sous__add_review_comments` call with `pr` (`owner/repo#N`) and `comments` = `[{path, line, body}]` for every reported finding with severity `medium` or `high`. Each `line` is a new-side line in that file's diff. Body: `[<axis>] <issue> — <fix>`. Nothing posts to GitHub.
+
+### 7. `--fix`
+
+Show the reported findings as a numbered table (`# │ axis │ file:line │ severity │ confidence │ fix`); `high`/`medium` with `high`/`medium` confidence default to apply, the rest to skip. One gate (AskUserQuestion: "Apply the defaults?" apply / edit / skip all). Invoke `sdlc-kit:implement` in **review mode** with the approved items (id, file:line, fix). It returns after green local checks and a local commit.
+
+## Unattended
+
+Unattended = inside an `sdlc` run past its gate (`/tmp/sdlc-guard/<KEY>.unattended` exists) or `SDLC_UNATTENDED=1`. Step 7 prints the table and applies the defaults without waiting.
+
+## Report line
+
+The last line, bare, outside any code fence, nothing after it, one line of valid JSON:
+
+```
+REVIEW: {"level":"quick|standard|deep","target":"<owner/repo#N, ref or branch name>","axes":["correctness"],"findings":0,"high":0,"medium":0,"low":0,"dropped":0,"commented":0,"fixed":0}
+```

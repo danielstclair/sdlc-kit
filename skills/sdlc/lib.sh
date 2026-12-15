@@ -1,0 +1,47 @@
+# shellcheck shell=bash
+# Shared by guard.sh, on-pr-create.sh and preflight.sh. Source it; it defines functions only.
+
+# Directory a tool call acts on. In-session sdlc-factory workers share the parent session's cwd,
+# so the repo comes from a tool's dir flag (`git -C`, `npm --prefix`, `yarn --cwd`, `cargo --manifest-path`, …),
+# a leading `cd <dir>` or the edited file's path.
+target_dir() {
+  local cwd=$1 cmd=$2 path=$3 d
+  if [ -n "$path" ]; then
+    d=$(dirname "$path")
+  else
+    d=$(head -1 <<<"$cmd" | grep -oE -- '((git|pnpm|make|go) +-C|--prefix|--cwd|--dir|--directory|--manifest-path|gradlew +-p|mvnw? +-f|^\(? *cd) +[^ ;&|)]+' | head -1 | sed -E 's/.* +//')
+    d=${d//\"/}
+    d=${d//\'/}
+  fi
+  [ -n "$d" ] || d=$cwd
+  while [ -n "$d" ] && [ "$d" != / ] && [ ! -d "$d" ]; do d=$(dirname "$d"); done
+  echo "${d:-.}"
+}
+
+branch_key() { git -C "$1" rev-parse --abbrev-ref HEAD 2>/dev/null | grep -oE '[A-Z]+-[0-9]+' | head -1; }
+
+# Does a Claude Code permission rule body (inside `Bash(...)`) match a command?
+# `:*` and a trailing ` *` are word-boundary prefixes; any other `*` is a glob.
+# shellcheck disable=SC2053
+rule_matches() {
+  local p=$1 c=$2
+  case "$p" in
+    *:\*) p=${p%:\*} ;;
+    *" *") p=${p% \*} ;;
+    *) [[ $c == $p ]]; return ;;
+  esac
+  [[ $c == $p || $c == $p" "* ]]
+}
+
+# Each segment of the command's first line, with tool dir flags (`git -C <dir>`, `npm --prefix <dir>`, …)
+# and a wrapping `(cd <dir> && …)` subshell dropped,
+# so repo rules like `git commit *` still match how sdlc workers write commands.
+# ponytail: splits on && || ; | only; quoted operators and subshells are not parsed.
+segments() {
+  local s=${1%%$'\n'*} nl=$'\n'
+  s=${s//&&/$nl}; s=${s//||/$nl}; s=${s//;/$nl}; s=${s//|/$nl}
+  sed -E 's/^[ (]+//; s/[ )]+$//
+    s/^(git|pnpm|make|go) +-C +[^ ]+/\1/; s/^pnpm +--dir +[^ ]+/pnpm/; s/^npm +--prefix +[^ ]+/npm/
+    s/^(yarn|bun) +--cwd +[^ ]+/\1/; s/^uv +--directory +[^ ]+/uv/
+    s/^((\.\/)?gradlew) +-p +[^ ]+/\1/; s/^((\.\/)?mvnw?) +-f +[^ ]+/\1/' <<<"$s"
+}

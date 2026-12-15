@@ -1,0 +1,79 @@
+#!/usr/bin/env bash
+# watch-ci.sh <owner/repo> <pr> — waits for merge (queue or direct), then for every workflow run on the merge commit.
+# Prints KEY=VALUE lines; the last RESULT= line is the outcome.
+# Exit: 0 deployed · 10 merge queue failed / PR closed · 20 post-merge run failed · 30 timeout · 40 no post-merge runs
+set -euo pipefail
+
+REPO=$1
+PR=$2
+INTERVAL=${INTERVAL:-30}
+TIMEOUT=${TIMEOUT:-5400}
+NO_RUNS_GRACE=${NO_RUNS_GRACE:-300}
+deadline=$(( $(date +%s) + TIMEOUT ))
+
+tick() {
+  [ "$(date +%s)" -lt "$deadline" ] || { echo "RESULT=timeout"; exit 30; }
+  sleep "$INTERVAL"
+}
+
+field() { jq -r ".$1" <<<"$2"; }
+
+while :; do
+  state=$(gh pr view "$PR" --repo "$REPO" --json state --jq .state)
+  [ "$state" = MERGED ] && break
+  [ "$state" = CLOSED ] && { echo "RESULT=closed"; exit 10; }
+  mq=$(gh run list --repo "$REPO" --event merge_group --limit 50 \
+         --json databaseId,headBranch,conclusion,url \
+         --jq "[.[] | select((.headBranch | test(\"/pr-$PR-\")) and .conclusion == \"failure\")][0] // empty")
+  if [ -n "$mq" ]; then
+    echo "RUN_ID=$(field databaseId "$mq")"
+    echo "RUN_URL=$(field url "$mq")"
+    echo "RESULT=mq_failed"
+    exit 10
+  fi
+  tick
+done
+
+read -r SHA BASE < <(gh pr view "$PR" --repo "$REPO" --json mergeCommit,baseRefName --jq '"\(.mergeCommit.oid) \(.baseRefName)"')
+echo "MERGE_SHA=$SHA"
+echo "BASE=$BASE"
+
+merged_at=$(date +%s)
+while :; do
+  runs=$(gh run list --repo "$REPO" --branch "$BASE" --commit "$SHA" --event push --limit 50 \
+           --json databaseId,workflowName,status,conclusion,url,updatedAt)
+  count=$(jq length <<<"$runs")
+  if [ "$count" -eq 0 ] && [ $(( $(date +%s) - merged_at )) -gt "$NO_RUNS_GRACE" ]; then
+    echo "RESULT=no_runs"
+    exit 40
+  fi
+  [ "$count" -gt 0 ] && [ "$(jq '[.[] | select(.status != "completed")] | length' <<<"$runs")" -eq 0 ] && break
+  tick
+done
+
+# Concurrency groups cancel a pending run when a newer merge lands; the newer run ships our commit too.
+for wf in $(jq -r '[.[] | select(.conclusion == "cancelled") | .workflowName] | unique | .[] | @base64' <<<"$runs"); do
+  wf=$(base64 --decode <<<"$wf")
+  echo "OVERLAP=1"
+  while :; do
+    newer=$(gh run list --repo "$REPO" --branch "$BASE" --event push --workflow "$wf" --limit 10 \
+              --json databaseId,status,conclusion,url,updatedAt,headSha \
+              --jq '[.[] | select(.conclusion != "cancelled")][0] // empty')
+    [ -n "$newer" ] && [ "$(field status "$newer")" = completed ] && break
+    tick
+  done
+  echo "DEPLOYED_SHA=$(field headSha "$newer")"
+  runs=$(jq --arg wf "$wf" --argjson n "$newer" 'map(select(.workflowName != $wf)) + [$n + {workflowName: $wf}]' <<<"$runs")
+done
+
+failed=$(jq -c '[.[] | select(.conclusion != "success" and .conclusion != "skipped" and .conclusion != "neutral")][0] // empty' <<<"$runs")
+jq -r '.[] | "RUN=\(.workflowName)|\(.conclusion)|\(.url)"' <<<"$runs"
+if [ -n "$failed" ]; then
+  echo "RUN_ID=$(field databaseId "$failed")"
+  echo "RUN_URL=$(field url "$failed")"
+  echo "RESULT=deploy_failed"
+  exit 20
+fi
+
+echo "T0=$(jq -r 'map(.updatedAt) | max' <<<"$runs")"
+echo "RESULT=deployed"

@@ -1,0 +1,117 @@
+#!/usr/bin/env bash
+# PreToolUse hook: blocks risky actions during an sdlc-factory run or an agent-team away run (team-<slug>.away marker holding the repo git common dir; see agent-team/away.sh).
+# Active when /tmp/sdlc-guard/<KEY>.unattended exists (written by `run.sh claim`), <KEY> being the ticket
+# key in the branch of the dir the call acts on: a tool dir flag or leading `cd` (see lib.sh), the edited file, else cwd
+# (in-session workers share the parent's cwd). Silent otherwise. Markers live outside .git.
+# Every denial is appended to /tmp/sdlc-guard/<KEY>.denied so `run.sh finish` can name it.
+# Workers run under the parent session's settings, so the target repo's own .claude/settings.json
+# Bash deny/ask rules are enforced here (`git -C x commit` counts as `git commit`).
+# ponytail: Bash writes to .env* (redirects, cp) are not caught; only Edit/Write are.
+
+set -uo pipefail
+. "$(dirname "$0")/lib.sh"
+
+runtime="${1:-claude}"
+if [ "$runtime" = codex-probe ]; then
+  echo "Codex factory guard did not intercept this command." >&2
+  exit 1
+fi
+
+input="$(cat)"
+if [ "$runtime" = codex ] && ! jq -e 'type == "object"' <<<"$input" >/dev/null; then
+  echo "Codex factory guard could not read the tool call." >&2
+  exit 2
+fi
+tool="$(jq -r '.tool_name' <<<"$input")"
+cwd="$(jq -r '.cwd // "."' <<<"$input")"
+cmd="$(jq -r '.tool_input.command // .tool_input.patch // ""' <<<"$input")"
+path="$(jq -r '.tool_input.file_path // .tool_input.notebook_path // ""' <<<"$input")"
+
+if [ "$runtime" = codex ]; then
+  if [ "$tool" = Bash ] && [[ "$cmd" =~ ^bash[[:space:]].*/guard\.sh[\"\']?[[:space:]]+codex-probe$ ]]; then
+    jq -cn '{hookSpecificOutput:{hookEventName:"PreToolUse",permissionDecision:"deny",permissionDecisionReason:"Codex factory guard is active."}}'
+    exit 0
+  fi
+  if [ "$tool" = apply_patch ]; then
+    while IFS= read -r patch_path; do
+      verdict="$(jq -cn --arg cwd "$cwd" --arg path "$patch_path" \
+        '{tool_name:"Edit",tool_input:{file_path:$path},cwd:$cwd}' | bash "$0" codex)" || {
+        echo "Codex factory guard could not check patch path: $patch_path" >&2
+        exit 2
+      }
+      if [ -n "$verdict" ]; then
+        printf '%s\n' "$verdict"
+        exit 0
+      fi
+    done < <(sed -nE 's/^\*\*\* (Add File|Delete File|Update File|Move to): (.+)$/\2/p' <<<"$cmd")
+    exit 0
+  fi
+fi
+case "$path" in ""|/*) ;; *) path="$cwd/$path" ;; esac
+dir="$(target_dir "${cwd:-.}" "$cmd" "$path")"
+key="$(branch_key "$dir")"
+G="${SDLC_GUARD_DIR:-/tmp/sdlc-guard}"
+mark="$G/${key:-none}"
+
+decide() {
+  [ "$1" = deny ] && echo "guard: $2" >> "$mark.denied"
+  jq -cn --arg d "$1" --arg r "sdlc guard: $2. $3" \
+    '{hookSpecificOutput:{hookEventName:"PreToolUse",permissionDecision:$d,permissionDecisionReason:$r}}'
+  exit 0
+}
+deny() { decide deny "$1" "Factory runs never do this: hard-stop and name it under 'Needs you' in the report."; }
+
+if [ ! -f "$mark.unattended" ]; then
+  common="$(git -C "$dir" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)"
+  [ -n "$common" ] || exit 0
+  away="$(grep -lxF "$common" "$G"/team-*.away 2>/dev/null | head -1)"
+  [ -n "$away" ] || exit 0
+  mark="${away%.away}"
+  slug="${mark##*/team-}"
+  away_sh="$(cd "$(dirname "$0")/../agent-team" && pwd)/away.sh"
+  away_deny() { decide deny "$1" "Away mode never does this: stop, list it under 'Parked for you', and disarm with: bash $away_sh off $slug"; }
+  [ "$tool" = Bash ] || exit 0
+  grep -qE 'gh +pr +merge' <<<"$cmd" && away_deny "merging a PR"
+  grep -qE 'gh +api\b.*pulls/[0-9]+/merge' <<<"$cmd" && away_deny "merging a PR via the API"
+  grep -qE 'gh +pr +create' <<<"$cmd" && away_deny "opening a PR"
+  grep -qE 'git( +-[^ ;&|]+( +[^- ;&|][^ ;&|]*)?)* +push([[:space:]]|$)' <<<"$cmd" && away_deny "pushing"
+  exit 0
+fi
+
+case "$tool" in
+  Bash)
+    grep -qE 'gh +pr +merge' <<<"$cmd" && deny "merging a PR"
+    grep -qE 'gh +api\b.*pulls/[0-9]+/merge' <<<"$cmd" && deny "merging a PR via the API"
+    grep -qE 'git +(-C +[^ ]+ +)?(rebase|pull +(.* )?(--rebase|-r)\b)' <<<"$cmd" && deny "rebasing (factory runs sync with git merge origin/<base>)"
+    push="$(head -1 <<<"$cmd" | grep -oE 'git +(-C +[^ ]+ +)?push[^;&|<]*' | head -1)"
+    if [ -n "$push" ]; then
+      grep -qE -- '(--force|--mirror|(^|[[:space:]])-f([[:space:]]|$)|[[:space:]]\+[^[:space:]]+)' <<<"$push" && deny "force or mirror push"
+      grep -qE '[[:space:]:](main|master|dev)([[:space:]]|$)' <<<"$push" && deny "pushing to a base branch"
+      branch="$(git -C "$dir" rev-parse --abbrev-ref HEAD 2>/dev/null || true)"
+      case "$branch" in main|master|dev) deny "pushing while on $branch" ;; esac
+    fi
+    repo_settings="$(git -C "$dir" rev-parse --show-toplevel 2>/dev/null)/.claude/settings.json"
+    [ -f "$repo_settings" ] || exit 0
+    while IFS=$'\t' read -r kind rule; do
+      body=${rule#Bash(}; body=${body%)}
+      while IFS= read -r seg; do
+        [ -n "$seg" ] && rule_matches "$body" "$seg" || continue
+        [ "$kind" = deny ] && deny "repo rule $rule in $repo_settings"
+        if [ "$runtime" = codex ]; then
+          python3 "$(dirname "$0")/confirm.py" "$repo_settings" "$rule" "$dir" "$cmd" && exit 0
+          deny "approval declined or unavailable for repo rule $rule in $repo_settings"
+        fi
+        decide ask "repo rule $rule in $repo_settings" "The repo asks a human to approve this."
+      done < <(segments "$cmd")
+    done < <(jq -r '(.permissions.deny // [] | map("deny\t" + .)) + (.permissions.ask // [] | map("ask\t" + .))
+      | .[] | select(test("\tBash\\("))' "$repo_settings" 2>/dev/null)
+    ;;
+  Edit|Write|MultiEdit|NotebookEdit)
+    case "$(basename "$path")" in .env*) deny "editing $path" ;; esac
+    case "$path" in
+      */.github/workflows/*) [ -f "$mark.allow-workflows" ] || deny "editing CI workflow $path (ticket Pointers don't list it)" ;;
+    esac
+    ;;
+esac
+
+exit 0

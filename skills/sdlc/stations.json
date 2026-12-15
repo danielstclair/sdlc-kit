@@ -1,0 +1,24 @@
+{
+  "version": 1,
+  "stations": [
+    {"id": "preflight", "label": "Preflight", "sub": "Checks and claim", "gate": false},
+    {"id": "implementing", "label": "Implementing", "sub": "Tests, code, worktree", "gate": false},
+    {"id": "pr-open", "label": "PR open", "sub": "Pull request created", "gate": false},
+    {"id": "ci", "label": "CI", "sub": "Checks running", "gate": false},
+    {"id": "at-the-pass", "label": "At the pass", "sub": "Expediter check", "gate": true},
+    {"id": "fixing-review", "label": "Fixing review", "sub": "Review comments", "gate": false},
+    {"id": "done", "label": "Done", "sub": "Ready for review", "gate": false}
+  ],
+  "start": "preflight",
+  "end": "done",
+  "legs": [
+    {"from": "preflight", "to": "implementing", "kind": "main"},
+    {"from": "implementing", "to": "pr-open", "kind": "main"},
+    {"from": "pr-open", "to": "ci", "kind": "main"},
+    {"from": "ci", "to": "at-the-pass", "kind": "main"},
+    {"from": "at-the-pass", "to": "fixing-review", "kind": "main"},
+    {"from": "fixing-review", "to": "ci", "kind": "loop"},
+    {"from": "ci", "to": "done", "kind": "main"},
+    {"from": "ci", "to": "fixing-review", "kind": "shortcut"}
+  ]
+}

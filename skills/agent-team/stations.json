@@ -1,0 +1,22 @@
+{
+  "version": 1,
+  "stations": [
+    {"id": "read-order", "label": "Read the order", "sub": "Classify, write the brief", "gate": false},
+    {"id": "explore", "label": "Explore", "sub": "Scouts and reading", "gate": true},
+    {"id": "plan", "label": "Plan", "sub": "Plan and Interface", "gate": true},
+    {"id": "cook", "label": "Cook", "sub": "Tester, then implementer", "gate": false},
+    {"id": "pass", "label": "Pass", "sub": "Fresh verifier", "gate": false},
+    {"id": "done", "label": "Done", "sub": "Commit and report", "gate": true}
+  ],
+  "start": "read-order",
+  "end": "done",
+  "legs": [
+    {"from": "read-order", "to": "explore", "kind": "main"},
+    {"from": "explore", "to": "plan", "kind": "main"},
+    {"from": "plan", "to": "cook", "kind": "main"},
+    {"from": "cook", "to": "pass", "kind": "main"},
+    {"from": "pass", "to": "cook", "kind": "loop"},
+    {"from": "pass", "to": "done", "kind": "main"},
+    {"from": "read-order", "to": "cook", "kind": "shortcut"}
+  ]
+}

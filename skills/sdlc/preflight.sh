@@ -1,0 +1,61 @@
+#!/usr/bin/env bash
+# sdlc phase 0: tooling checks in one call. Prints one line per check; exits 1 if any FAIL.
+#   preflight.sh [<repo dir>] [<KEY>]          → checks for that repo (default: cwd; subagents' cwd resets, so pass it)
+#   preflight.sh match '<rule>' '<command>'    → prints the command and exits 0 if the Bash rule matches it
+set -uo pipefail
+. "$(dirname "$0")/lib.sh"
+
+if [ "${1:-}" = match ]; then
+  rule=$2; body=${rule#Bash(}; body=${body%)}
+  [ "$body" != "$rule" ] && rule_matches "$body" "$3" && { echo "$3"; exit 0; }
+  exit 1
+fi
+
+dir="${1:-$PWD}"
+fail=0
+ok()   { printf 'OK    %s\n' "$1"; }
+info() { printf 'INFO  %s\n' "$1"; }
+warn() { printf 'WARN  %s — %s\n' "$1" "$2"; }
+die()  { printf 'FAIL  %s — fix: %s\n' "$1" "$2"; fail=1; }
+
+top="$(git -C "$dir" rev-parse --show-toplevel 2>/dev/null)" && ok "git repo $top" || die "$dir is not a git repo" "pass the target repo dir"
+gh auth status >/dev/null 2>&1 && ok "gh auth" || die "gh not authed" "! gh auth login"
+command -v jq >/dev/null && ok "jq" || die "jq not on PATH" "brew install jq"
+config="${top:-$dir}/.claude/sdlc.json"
+if [ -f "$config" ]; then
+  jq -e '(.tracker // "jira" | ascii_downcase | IN("jira","linear","github","sous"))' "$config" >/dev/null 2>&1 \
+    && ok "config $config" || die "$config is invalid" "valid JSON with tracker one of jira, linear, github, sous"
+fi
+tracker="$(bash "$(dirname "$0")/tracker.sh" "$dir" "${2:-}")"
+if [ "$tracker" = linear ]; then
+  ok "tracker: linear (Linear MCP auth is checked by sdlc phase 0 step 2)"
+elif [ "$tracker" = github ]; then
+  ok "tracker: github (uses gh auth)"
+elif [ "$tracker" = sous ]; then
+  sous_bin=$(command -v sous || ls "$HOME/Applications/Sous.app/Contents/Helpers/sous" /Applications/Sous.app/Contents/Helpers/sous 2>/dev/null | head -1)
+  [ -n "$sous_bin" ] && "$sous_bin" projects >/dev/null 2>&1 && ok "tracker: sous" || die "sous CLI missing or failing" "install Sous.app or put sous on PATH"
+else
+  acli jira auth status >/dev/null 2>&1 && ok "acli jira auth" || die "acli not authed" "! acli jira auth login"
+fi
+
+for f in "$HOME/.claude/settings.json" "${top:-$dir}/.claude/settings.json" "${top:-$dir}/.claude/settings.local.json"; do
+  [ -f "$f" ] || continue
+  [ "$(jq -r '.permissions.defaultMode // empty' "$f" 2>/dev/null)" = plan ] \
+    && warn "defaultMode: plan in $f" "harmless once the session has left plan mode"
+done
+
+repo="${top:-$dir}/.claude/settings.json"
+if [ -f "$repo" ]; then
+  rules=$(jq -r '[(.permissions.deny // [])[], (.permissions.ask // [])[] | select(startswith("Bash("))] | join(", ")' "$repo" 2>/dev/null)
+  [ -n "$rules" ] && info "repo Bash deny/ask rules (factory runs: guard.sh enforces them, ask → a prompt for you): $rules"
+fi
+
+plugin_root="$(cd "$(dirname "$0")/../.." && pwd)"
+running="$(jq -r '.version // empty' "$plugin_root/.claude-plugin/plugin.json" 2>/dev/null)"
+source_repo="$(jq -r '."sdlc-kit".source.repo // empty' "$HOME/.claude/plugins/known_marketplaces.json" 2>/dev/null)"
+if [ -n "$running" ] && [ -n "$source_repo" ]; then
+  latest="$(gh api "repos/$source_repo/contents/.claude-plugin/plugin.json" --jq .content 2>/dev/null | base64 -d 2>/dev/null | jq -r '.version // empty' 2>/dev/null)"
+  [ -n "$latest" ] && [ "$latest" != "$running" ] \
+    && warn "sdlc-kit $running is running, $latest is published" "claude plugin marketplace update sdlc-kit && claude plugin update sdlc-kit@sdlc-kit"
+fi
+exit $fail

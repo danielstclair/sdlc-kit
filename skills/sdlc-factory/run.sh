@@ -1,0 +1,318 @@
+#!/usr/bin/env bash
+# sdlc-factory state + throttle. The calling Claude session is the chef: it runs `claim`, spawns one
+# background cook per claimed key, routes each cook's plate through the expediter (`pass`, `expo`),
+# and pipes each cook's final report into `finish`.
+set -uo pipefail
+
+H="${SDLC_FACTORY_HOME:-$HOME/.claude/sdlc-factory}"
+G="${SDLC_GUARD_DIR:-/tmp/sdlc-guard}"
+PLUGIN_ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+STALE="${SDLC_FACTORY_STALE:-7200}"
+TERMINAL=" ready needs-you failed cancelled "
+mkdir -p "$H/stage" "$H/runs" "$H/logs" "$H/expo" "$G"
+touch "$H/queue" "$H/history.jsonl"
+[ -f "$H/repos.json" ] || echo '{}' > "$H/repos.json"
+
+stage_of() { cat "$H/stage/$1" 2>/dev/null || echo queued; }
+is_terminal() { case "$TERMINAL" in *" $1 "*) return 0 ;; esac; return 1; }
+alive() { [ -n "${1:-}" ] && kill -0 "$1" 2>/dev/null; }
+in_queue() { cut -f1 "$H/queue" | grep -qx "$1"; }
+dir_of() { awk -F'\t' -v k="$1" '$1 == k { d = $2 } END { print d }' "$H/queue"; }
+max() { cat "$H/max" 2>/dev/null || echo 2; }
+mtime() { stat -f %m "$1" 2>/dev/null || stat -c %Y "$1" 2>/dev/null || echo 0; }
+
+# The Claude Code process running the calling session: its workers die with it.
+claude_pid() {
+  local p=$$ comm
+  for _ in 1 2 3 4 5 6 7 8; do
+    p=$(ps -o ppid= -p "$p" 2>/dev/null | tr -d ' ')
+    [ -n "$p" ] && [ "$p" -gt 1 ] || return
+    comm=$(ps -o comm= -p "$p" 2>/dev/null)
+    [ "${comm##*/}" = claude ] && { echo "$p"; return; }
+  done
+}
+
+# A claimed run is live while its session's claude process is; without a known owner,
+# while its stage file changed in the last $STALE seconds.
+# ponytail: heartbeat = stage transitions only; a single stage longer than $STALE looks orphaned.
+live() {
+  local owner
+  owner=$(jq -r '.owner // empty' "$H/runs/$1.json" 2>/dev/null)
+  if [ -n "$owner" ]; then alive "$owner"; return; fi
+  [ $(($(date +%s) - $(mtime "$H/stage/$1"))) -lt "$STALE" ]
+}
+
+active() {
+  local key stage
+  cut -f1 "$H/queue" | while read -r key; do
+    [ -n "$key" ] || continue
+    stage=$(stage_of "$key")
+    [ "$stage" != queued ] && ! is_terminal "$stage" && live "$key" && echo "$key"
+  done
+}
+
+merge_run() {
+  local f="$H/runs/$1.json" filter=$2
+  shift 2
+  [ -f "$f" ] || echo '{}' > "$f"
+  jq "$@" "$filter" "$f" > "$f.tmp" && mv "$f.tmp" "$f"
+}
+
+write_state() {
+  local key dir batch run url
+  while IFS=$'\t' read -r key dir batch; do
+    [ -n "$key" ] || continue
+    run="$H/runs/$key.json"; [ -f "$run" ] || run=/dev/null
+    url=
+    [[ $key == GH-* ]] && url=$(git -C "$dir" remote get-url origin 2>/dev/null \
+      | sed -nE "s#^.*github\.com[:/]([^/]+/[^/]+)\$#https://github.com/\1#p" | sed -E "s#\.git\$##; s#\$#/issues/${key#GH-}#")
+    jq -n --arg key "$key" --arg dir "$dir" --arg batch "$batch" --arg url "$url" --arg stage "$(stage_of "$key")" --slurpfile r "$run" \
+      '{key: $key, dir: $dir, repo: ($dir | split("/") | last), batch: $batch, url: (if $url == "" then null else $url end)}
+        + ($r[0] // {}) + {stage: $stage}'
+  done < "$H/queue" | jq -s --slurpfile hist "$H/history.jsonl" --argjson max "$(max)" \
+      --argjson runner "$([ -n "$(active)" ] && echo true || echo false)" \
+      '{now: now, max: $max, runner: $runner, tickets: ., history: $hist}' > "$H/state.json.$$" \
+    && mv "$H/state.json.$$" "$H/state.json"
+}
+
+dashboard() {
+  cp "$PLUGIN_ROOT/skills/sdlc-factory/dashboard.html" "$H/index.html"
+  alive "$(cat "$H/dashboard.pid" 2>/dev/null)" && return
+  local port="${SDLC_FACTORY_PORT:-7433}" pid
+  python3 -u -m http.server "$port" --bind 127.0.0.1 --directory "$H" > "$H/server.log" 2>&1 &
+  pid=$!
+  sleep 0.5
+  if ! alive "$pid"; then
+    python3 -u -m http.server 0 --bind 127.0.0.1 --directory "$H" > "$H/server.log" 2>&1 &
+    pid=$! port=
+    for _ in $(seq 50); do
+      port=$(sed -n 's/.* port \([0-9]*\) .*/\1/p' "$H/server.log")
+      [ -n "$port" ] && break
+      sleep 0.1
+    done
+  fi
+  echo "$pid" > "$H/dashboard.pid"
+  echo "http://127.0.0.1:$port/" > "$H/dashboard.url"
+  [ -n "${SDLC_FACTORY_NO_OPEN:-}" ] || open "http://127.0.0.1:$port/"
+}
+
+lock() {
+  for _ in $(seq 100); do mkdir "$H/lock" 2>/dev/null && return; sleep 0.1; done
+  rm -rf "$H/lock" && mkdir "$H/lock"
+}
+unlock() { rm -rf "$H/lock"; }
+
+# Prints KEY<TAB>dir for each queued key this session may start now, up to MAX live runs machine-wide.
+# Runs orphaned by a dead session (crash, reboot, closed terminal) go back to the queue first.
+claim() {
+  if [ -n "${1:-}" ]; then
+    local m=$1; [ "$m" -gt 3 ] && m=3; [ "$m" -lt 1 ] && m=1
+    echo "$m" > "$H/max"
+  fi
+  lock
+  local key stage owner running
+  for key in $(cut -f1 "$H/queue"); do
+    stage=$(stage_of "$key")
+    [ "$stage" = queued ] || is_terminal "$stage" || live "$key" || echo queued > "$H/stage/$key"
+  done
+  owner="${SDLC_FACTORY_OWNER:-$(claude_pid)}"
+  running=$(active | wc -l | tr -d ' ')
+  for key in $(cut -f1 "$H/queue"); do
+    [ "$running" -lt "$(max)" ] || break
+    [ "$(stage_of "$key")" = queued ] || continue
+    jq -n --arg o "$owner" --arg k "$key" \
+      '{started: now, owner: (if $o == "" then null else ($o | tonumber) end),
+        resume: "SendMessage to cook-\($k), or /sdlc-factory retry \($k)"}' > "$H/runs/$key.json"
+    rm -f "$G/$key.denied" "$G/$key.allow-workflows" "$H/expo/$key".*
+    touch "$G/$key.unattended"
+    echo preflight > "$H/stage/$key"
+    printf '%s\t%s\n' "$key" "$(dir_of "$key")"
+    running=$((running + 1))
+  done
+  unlock
+  write_state
+}
+
+# stdin: the worker's final report. Parses its SDLC-HANDOFF line into ready | needs-you.
+finish() {
+  local key=$1 log="$H/logs/$1.log" handoff denied pr pr_state buckets wt base stale=false
+  [ -s "$log" ] && mv "$log" "$H/logs/$key.$(date +%Y%m%d-%H%M%S).log"
+  cat > "$log"
+  cp "$G/$key.denied" "$H/logs/$key.denied" 2>/dev/null || rm -f "$H/logs/$key.denied"
+  rm -f "$G/$key.unattended" "$G/$key.allow-workflows" "$G/$key.denied"
+  [ "$(stage_of "$key")" = cancelled ] && { write_state; return; }
+  handoff=$(sed -n 's/^SDLC-HANDOFF: *//p' "$log" | tail -1)
+  printf '%s' "$handoff" | jq -e 'type == "object"' >/dev/null 2>&1 || handoff=null
+  denied=$({ cat "$H/logs/$key.denied" 2>/dev/null || true; } | jq -R . | jq -sc .)
+  pr=$(jq -r '.pr // empty' <<<"$handoff") pr_state= buckets=
+  if [ -n "$pr" ]; then
+    pr_state=$(gh pr view "$pr" --json state,isDraft --jq 'if .isDraft then "DRAFT" else .state end' 2>/dev/null)
+    buckets=$(gh pr checks "$pr" --json bucket --jq 'map(.bucket) | unique | join(" ")' 2>/dev/null)
+  fi
+  if [ -s "$H/expo/$key.patch" ]; then
+    wt=$(jq -r '.pass.wt // empty' "$H/runs/$key.json") base=$(jq -r '.pass.base // empty' "$H/runs/$key.json")
+    [ "$(bash "$PLUGIN_ROOT/skills/sdlc/patch-id.sh" "$wt" "$base" 2>/dev/null)" = "$(cat "$H/expo/$key.patch")" ] || stale=true
+  fi
+  merge_run "$key" '. + {ended: now, handoff: $h, last_stage: $last}
+    | .ticket = ($h.ticket // (if ($h.jira // null) == null then null
+        else {moved: ($h.jira | test("review"; "i")), status: $h.jira} end))
+    | .warnings = (if $h != null and (.ticket.moved // false) != true
+        then ["ticket not moved to review (status: \(.ticket.status // "unknown"))"] else [] end)
+      + (if $stale then ["expo-stale: the PR diff changed after the expediter checked it"] else [] end)
+    | .blockers = ([$d[] | {blocker: ., fix: "decide whether the guard was right, then retry"}] + ($h.blockers // []))
+    | .blockers += (if $h == null then [{blocker: "worker ended without an SDLC-HANDOFF line", fix: "read the log, then SendMessage the worker or retry"}] else [] end)
+    | .blockers += (if $pr == "" then []
+        elif $state != "OPEN" then [{blocker: "PR is \(if $state == "" then "unreadable" else ($state | ascii_downcase) end)", fix: "open or un-draft the PR, then retry"}]
+        elif ($buckets | test("fail|cancel")) then [{blocker: "CI failing on the PR head", fix: "/check-pr \($pr)"}]
+        elif ($buckets | test("pending")) then [{blocker: "CI still running", fix: "/check-pr \($pr)"}]
+        else [] end)
+    | .stage = (if (.blockers | length) == 0 and $pr != "" and $h.ci == "pass"
+        and ($h.review.needs_human // 0) == 0 then "ready" else "needs-you" end)' \
+    --argjson h "$handoff" --argjson d "$denied" --arg last "$(stage_of "$key")" \
+    --arg pr "$pr" --arg state "$pr_state" --arg buckets "$buckets" --argjson stale "$stale"
+  jq -r .stage "$H/runs/$key.json" > "$H/stage/$key"
+  # needs-you keeps the CI ladder and verdict state: the cook may still continue the run.
+  if [ "$(stage_of "$key")" = ready ]; then
+    bash "$PLUGIN_ROOT/skills/sdlc/patch-id.sh" clear "$key"
+    [[ $pr =~ github\.com/([^/]+/[^/]+)/pull/([0-9]+) ]] && bash "$PLUGIN_ROOT/skills/check-pr/ci.sh" sig-clear "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}"
+  fi
+  write_state
+  echo "$key $(stage_of "$key")"
+}
+
+# stdin: the cook's AT-THE-PASS line. Writes what the expediter reads and prints its prompt paths.
+pass() {
+  local key=$1 line pr wt base
+  line=$(sed -n 's/^AT-THE-PASS: *//p' | tail -1)
+  printf '%s' "$line" | jq -e '.pr and .wt and .base' >/dev/null 2>&1 || { echo "no AT-THE-PASS line with pr, wt and base"; return 1; }
+  pr=$(jq -r .pr <<<"$line") wt=$(jq -r .wt <<<"$line") base=$(jq -r .base <<<"$line")
+  git -C "$wt" diff "origin/$base...HEAD" > "$H/expo/$key.diff" || { echo "cannot diff $wt against origin/$base"; return 1; }
+  bash "$PLUGIN_ROOT/skills/sdlc/patch-id.sh" "$wt" "$base" > "$H/expo/$key.patch"
+  case "$key:$(bash "$PLUGIN_ROOT/skills/sdlc/tracker.sh" "$wt" "$key")" in
+    GH-*) bash "$PLUGIN_ROOT/skills/fetch-ticket/gh-issue.sh" "$key" "$wt" ;;
+    *:jira) acli jira workitem view "$key" --fields summary,description --json | jq -r -f "$PLUGIN_ROOT/skills/fetch-ticket/adf.jq" ;;
+    *:sous) "$(command -v sous || ls "$HOME/Applications/Sous.app/Contents/Helpers/sous" /Applications/Sous.app/Contents/Helpers/sous 2>/dev/null | head -1)" show "$key" | jq -r '"# \(.id): \(.title)\n\n\(.notes // "")"' ;;
+  esac > "$H/expo/$key.ticket.md" 2>/dev/null
+  [ -s "$H/expo/$key.ticket.md" ] || echo "Ticket $key unavailable: check the diff for defects only." > "$H/expo/$key.ticket.md"
+  merge_run "$key" '. + {pass: {pr: $pr, wt: $wt, base: $base, at: now}}' --arg pr "$pr" --arg wt "$wt" --arg base "$base"
+  echo at-the-pass > "$H/stage/$key"
+  write_state
+  printf 'ticket: %s\ndiff: %s\nwt: %s\n' "$H/expo/$key.ticket.md" "$H/expo/$key.diff" "$wt"
+}
+
+# stdin: the expediter's final report. Stores its findings for the cook's pr-feedback to take.
+expo() {
+  local key=$1 line
+  line=$(sed -n 's/^EXPO: *//p' | tail -1)
+  printf '%s' "$line" | jq -e '.findings | type == "array"' >/dev/null 2>&1 || line='{"findings":[],"error":"expediter ended without an EXPO line"}'
+  jq -c .findings <<<"$line" > "$H/expo/$key.json"
+  merge_run "$key" '. + {expo: {findings: ($e.findings | length), error: $e.error, at: now}}' --argjson e "$line"
+  echo fixing-review > "$H/stage/$key"
+  write_state
+  echo "$key expo: $(jq length "$H/expo/$key.json") findings$(jq -r '.error // empty | " (\(.))"' <<<"$line")"
+}
+
+# Prints the expediter's pending findings once (then marks them taken), else [].
+expo_take() {
+  local f="$H/expo/$1.json"
+  [ -f "$f" ] || { echo '[]'; return; }
+  cat "$f"
+  mv "$f" "$H/expo/$1.taken.json"
+}
+
+repo() {
+  local want=$1 dir root g
+  dir=$(jq -r --arg r "$want" '.[$r] // empty' "$H/repos.json")
+  [ -n "$dir" ] && [ -d "$dir" ] && { echo "$dir"; return; }
+  local IFS=:
+  for root in ${SDLC_REPO_ROOTS:-}; do
+    while read -r g; do
+      dir=$(dirname "$g")
+      if git -C "$dir" remote get-url origin 2>/dev/null | grep -qiE "[:/]$want(\.git)?$"; then
+        jq --arg r "$want" --arg d "$dir" '.[$r] = $d' "$H/repos.json" > "$H/repos.json.tmp" && mv "$H/repos.json.tmp" "$H/repos.json"
+        echo "$dir"; return
+      fi
+    done < <(find "$root" -maxdepth 4 \( -name node_modules -o -name worktrees \) -prune -o -type d -name .git -print 2>/dev/null)
+  done
+  return 1
+}
+
+enqueue() {
+  local batch arg key dir
+  batch=$(date +%Y%m%d-%H%M%S)
+  for arg in "$@"; do
+    key=${arg%%@*} dir=${arg#*@}
+    [ -d "$dir" ] || { echo "skip $key: no repo dir in $arg"; continue; }
+    in_queue "$key" && { echo "skip $key: already queued (use retry)"; continue; }
+    printf '%s\t%s\t%s\n' "$key" "$dir" "$batch" >> "$H/queue"
+    rm -f "$H/runs/$key.json" "$H/expo/$key".*
+    echo queued > "$H/stage/$key"
+    echo "queued $key → $dir"
+  done
+  write_state
+}
+
+status() {
+  write_state
+  echo "live runs: $(active | wc -l | tr -d ' ') (max $(max))"
+  alive "$(cat "$H/dashboard.pid" 2>/dev/null)" && echo "dashboard: $(cat "$H/dashboard.url")"
+  jq -r '.now as $now | ["KEY", "REPO", "STAGE", "ELAPSED", "PR", "CI", "NEXT"],
+    (.tickets[] | [.key, .repo, .stage,
+      (if .started then "\((((.ended // $now) - .started) / 60) | floor)m" else "-" end),
+      (.handoff.pr // "-"), (.handoff.ci // "-"),
+      (if .stage == "needs-you" or .stage == "failed" then "\(.blockers[0].blocker // "") → \(.resume)" else "-" end)])
+    | @tsv' "$H/state.json" | column -t -s $'\t'
+}
+
+retry() {
+  local key=$1
+  in_queue "$key" || { echo "$key is not queued; enqueue it"; exit 1; }
+  local stage; stage=$(stage_of "$key")
+  [ "$stage" != queued ] && ! is_terminal "$stage" && live "$key" && { echo "$key is running; cancel it first"; exit 1; }
+  rm -f "$H/runs/$key.json" "$H/expo/$key".*
+  echo queued > "$H/stage/$key"
+  write_state
+  echo "requeued $key"
+}
+
+cancel() {
+  local key=$1
+  in_queue "$key" || { echo "$key is not queued"; exit 1; }
+  merge_run "$key" '. + {ended: now, stage: "cancelled", last_stage: $last}' --arg last "$(stage_of "$key")"
+  echo cancelled > "$H/stage/$key"
+  rm -f "$G/$key.unattended" "$G/$key.allow-workflows"
+  write_state
+  echo "cancelled $key (stop its cook-$key and expo-$key workers)"
+}
+
+clear_done() {
+  write_state
+  local finished
+  finished=$(jq -r --arg t "$TERMINAL" '.tickets | group_by(.batch)[]
+    | select(all(.stage as $s | $t | contains(" \($s) "))) | .[0].batch' "$H/state.json")
+  [ -n "$finished" ] || { echo "nothing to clear"; return; }
+  jq -c --arg b "$finished" '.tickets[] | select(.batch as $x | $b | split("\n") | index($x))' "$H/state.json" >> "$H/history.jsonl"
+  awk -F'\t' -v b="$finished" 'BEGIN { n = split(b, a, "\n"); for (i = 1; i <= n; i++) d[a[i]] = 1 } !($3 in d)' "$H/queue" > "$H/queue.tmp" \
+    && mv "$H/queue.tmp" "$H/queue"
+  write_state
+  echo "archived batches: $(echo "$finished" | tr '\n' ' ')"
+}
+
+cmd=${1:-status}
+shift || true
+case "$cmd" in
+  enqueue) enqueue "$@" ;;
+  repo) repo "$@" ;;
+  preflight) exec bash "$PLUGIN_ROOT/skills/sdlc/preflight.sh" "$1" "${2:-}" ;;
+  claim) claim "$@" ;;
+  finish) finish "$@" ;;
+  pass) pass "$@" ;;
+  expo) expo "$@" ;;
+  expo-take) expo_take "$@" ;;
+  dashboard) write_state; dashboard; cat "$H/dashboard.url" ;;
+  status) status ;;
+  retry) retry "$@" ;;
+  cancel) cancel "$@" ;;
+  clear) clear_done ;;
+  *) echo "usage: run.sh enqueue KEY@DIR... | repo org/name | preflight DIR [KEY] | claim [MAX] | pass KEY <cook-report | expo KEY <expo-report | expo-take KEY | finish KEY <report | dashboard | status | retry KEY | cancel KEY | clear" >&2; exit 2 ;;
+esac
