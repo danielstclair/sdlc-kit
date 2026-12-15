@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# PreToolUse hook: blocks risky actions during an sdlc-factory run or an agent-team away run (team-<slug>.away marker holding the repo git common dir; see agent-team/away.sh).
+# PreToolUse hook: blocks risky actions during an sdlc factory run, an stc-mode run (stc-mode-<slug>.run marker holding the
+# repo git common dir; see stc-mode/run.sh) or an agent-team away run (team-<slug>.away marker, same shape; see agent-team/away.sh).
 # Active when /tmp/sdlc-guard/<KEY>.unattended exists (written by `run.sh claim`), <KEY> being the ticket
 # key in the branch of the dir the call acts on: a tool dir flag or leading `cd` (see lib.sh), the edited file, else cwd
 # (in-session workers share the parent's cwd). Silent otherwise. Markers live outside .git.
@@ -59,11 +60,16 @@ decide() {
     '{hookSpecificOutput:{hookEventName:"PreToolUse",permissionDecision:$d,permissionDecisionReason:$r}}'
   exit 0
 }
-deny() { decide deny "$1" "Factory runs never do this: hard-stop and name it under 'Needs you' in the report."; }
+deny() { decide deny "$1" "Unattended runs never do this: hard-stop and name it under 'Needs you' in the report."; }
 
 if [ ! -f "$mark.unattended" ]; then
   common="$(git -C "$dir" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)"
   [ -n "$common" ] || exit 0
+  stc_run="$(grep -lxF "$common" "$G"/stc-mode-*.run 2>/dev/null | head -1)"
+fi
+if [ -n "${stc_run:-}" ]; then
+  mark="${stc_run%.run}"
+elif [ ! -f "$mark.unattended" ]; then
   away="$(grep -lxF "$common" "$G"/team-*.away 2>/dev/null | head -1)"
   [ -n "$away" ] || exit 0
   mark="${away%.away}"

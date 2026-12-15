@@ -177,12 +177,12 @@ Only after the full suite is green:
 
 ## Unattended
 
-Unattended = inside an `sdlc` run past its gate (`/sdlc` itself, or a factory run: `/tmp/sdlc-guard/<KEY>.unattended` exists). Inside an `sdlc` run every gate above has one fixed answer; never ask:
+Unattended = inside an `sdlc` or `stc-mode` run past its gate (`/sdlc` itself, a factory run: `/tmp/sdlc-guard/<KEY>.unattended` exists, or `/stc-mode`: `/tmp/sdlc-guard/stc-mode-<slug>.run` exists). Inside such a run every gate above has one fixed answer; never ask:
 - Step 4.2 and W1.2: base branch = `origin/HEAD`.
 - W3: run the setup list as built.
 - Step 5: plan from the ticket's ACs, `T#`s and `## Interface`; derive `Seams:` from the ticket's `## Interface`; no ExitPlanMode, no clarifying questions.
 - Step 6: use the resolved test command.
 - Step 8.3: a test that contradicts its AC → hard stop (ticket ambiguous).
-- Step 8 testless: manual-only ACs go under Manual checks (the ticket's approval at the `sdlc` gate covers them). Any other AC with no possible automated test → hard stop.
-- Step 10: commit, then return to `sdlc` without offering `/deliver`.
+- Step 8 testless: manual-only ACs go under Manual checks (the approval at the run's gate covers them). Any other AC with no possible automated test → hard stop.
+- Step 10: commit, then return to the calling run (`sdlc` or `stc-mode`) without offering `/deliver`.
 - Fix mode step 5: no gate; apply the fix plan.

@@ -17,7 +17,7 @@ On Codex, follow the [Codex runtime notes](../codex.md) for tool calls and skill
 
 Factory mode runs several tickets as background cooks. It starts only from a command the user typed, never from your own reading of a request:
 
-- The user's own message starts with `/sdlc` (or `/sdlc-kit:sdlc`, or the `sdlc-factory` alias) **and** its arguments hold two or more tickets, a `MAX=n`, a `KEY@path`, or one of `status`, `retry KEY`, `cancel KEY`, `clear`, `resume` → Read [`factory.md`](factory.md) and follow it with those arguments. Stop reading here.
+- The user's own message starts with `/sdlc` (or `/sdlc-kit:sdlc`, the `sdlc-factory` alias, or `/stc-mode` whose approved gate listed this factory step) **and** its arguments hold two or more tickets, a `MAX=n`, a `KEY@path`, or one of `status`, `retry KEY`, `cancel KEY`, `clear`, `resume` → Read [`factory.md`](factory.md) and follow it with those arguments. Stop reading here.
 - You reached this skill any other way and the request names several tickets → do not start factory mode and do not read `factory.md`. Print `Several tickets run in parallel only when you type it: /sdlc <KEY> <KEY>…` and stop.
 - A factory worker prompt (`Factory run. Cook <KEY> in repo <dir>.`) → the single-ticket run below, as a factory run.
 - Otherwise → the single-ticket run below.

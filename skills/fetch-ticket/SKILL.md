@@ -51,4 +51,4 @@ To move:
 
 ## Unattended
 
-Unattended = inside an `sdlc` run past its gate (`/sdlc` itself, or a factory run: `/tmp/sdlc-guard/<KEY>.unattended` exists). Step 2 asks nothing: move to In Progress from any status except `done` / `completed` / `canceled`.
+Unattended = inside an `sdlc` or `stc-mode` run past its gate (`/sdlc` itself, a factory run: `/tmp/sdlc-guard/<KEY>.unattended` exists, or `/stc-mode`: `/tmp/sdlc-guard/stc-mode-<slug>.run` exists). Step 2 asks nothing: move to In Progress from any status except `done` / `completed` / `canceled`.

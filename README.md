@@ -6,6 +6,7 @@ Plugin for Claude Code and Codex that takes a feature from Jira, Linear, GitHub 
 
 | You have | Run |
 |---|---|
+| a task, and you don't want to pick the skill | `/sdlc-kit:stc-mode <task>` |
 | an idea or a ticket, and want a PR | `/sdlc-kit:sdlc` |
 | several tickets, maybe across repos | `/sdlc-kit:sdlc KEY KEY…` (factory mode) |
 | a task with no ticket, or research | `/sdlc-kit:agent-team` |
@@ -31,6 +32,7 @@ Copy, fill the angle brackets, run from inside the target repo.
 /sdlc-kit:sdlc MAX=2 PROJ-1 PROJ-2 OTHER-7@/abs/path/to/other-repo
 /sdlc-kit:implement PROJ-123 --worktree        # your plan gate and commit gate, in an isolated worktree
 /sdlc-kit:review deep --focus performance      # current branch against its base
+/sdlc-kit:stc-mode "Address the review on PR 42, then get CI green."
 /sdlc-kit:agent-team --away "Find why <symptom> happens in <area> and propose a fix with a failing test."
 ```
 
@@ -45,6 +47,7 @@ A good description names the behavior, how you'd see it's done, and what's out o
 | `create-ticket`, `fetch-ticket` | write / read agent-ready Jira, Linear, GitHub issue or Sous tickets (GitHub keys are `GH-<n>`); readiness pre-checks (already built? rejected before? bug reproduces?) label each `ready-for-agent` or `ready-for-human`. The description follows [`template.md`](skills/create-ticket/template.md) |
 | `implement [KEY] [--worktree]` | TDD implementation of a ticket, optionally in a fresh worktree with deps and env files set up: tests at seams agreed in the plan, then an evidence-backed Spec + Standards self-review pinned to the diff's patch-id |
 | `deliver`, `check-pr`, `pr-feedback` | local checks → PR → CI watchdog (any GitHub repo, stack, or CI provider; CI fixes climb Sonnet → Sonnet → Opus, skipping tiers for failure signatures already seen) → review-comment fixes |
+| `stc-mode <task>` | Skip The Chatter: picks and chains the skills for a task in plain words, forks leaf skills to the cheapest capable model ([`routing.md`](skills/stc-mode/routing.md)), one gate, then unattended under the guard; hands off to `sdlc` or `agent-team` when they fit whole. Logs each step to `~/.claude/sdlc-kit/stc-mode-runs.jsonl`. Typed only |
 | `agent-team [--away] <task>` | ticketless or exploratory work: you're the chef; implementer, tester, verifier, consultant and scout cook; check-ins at findings/plan/scope/done, or unattended in away mode |
 | `daily-triage` | what to work on now: at most 3 picks from review requests, your PRs, `sdlc-factory` runs, Sous tasks and an optional planning dir; read-only and unattended, ending in a `DAILY-TRIAGE:` JSON line the Sous app parses |
 | `pre-review` | headless first pass over a pull request for Sous: reads it through Sous MCP only (no local reads, since it runs unattended on others' code), drafts line comments, and writes a review brief (summary, risk, Focus / Skim / Skip per file), ending in a `PRE-REVIEW:` JSON line; never submits; suggests `review deep` on high risk. The Sous app bundles an identical copy, kept in sync by Sous's `tools/sync-pre-review.sh` and CI |
