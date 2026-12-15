@@ -1,0 +1,814 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>sdlc-kit · ticket in, reviewed PR out</title>
+<meta name="description" content="A Claude Code and Codex plugin that takes a feature from ticket to reviewed pull request with one human gate.">
+<style>
+:root {
+  --bg: #0d0f13;
+  --bg-2: #13161c;
+  --card: #171b22;
+  --line: #262b35;
+  --text: #e8eaee;
+  --muted: #9aa3b2;
+  --dim: #6b7381;
+  --gate: #f5b544;
+  --auto: #3dd6b5;
+  --loop: #ff7a6b;
+  --info: #7aa2ff;
+  --radius: 14px;
+  --mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
+  --sans: ui-sans-serif, -apple-system, "Segoe UI", Inter, Roboto, sans-serif;
+}
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font: 16px/1.6 var(--sans);
+  -webkit-font-smoothing: antialiased;
+}
+a { color: var(--auto); text-decoration: none; }
+a:hover { text-decoration: underline; }
+code, pre, kbd { font-family: var(--mono); font-size: .88em; }
+code { background: #1f242d; padding: .1em .4em; border-radius: 6px; }
+.wrap { max-width: 1080px; margin: 0 auto; padding: 0 24px; }
+section { padding: 96px 0; border-top: 1px solid var(--line); }
+.eyebrow { font: 600 12px/1 var(--mono); letter-spacing: .14em; text-transform: uppercase; color: var(--auto); margin-bottom: 14px; }
+h1, h2, h3 { line-height: 1.15; margin: 0 0 16px; letter-spacing: -.02em; }
+h1 { font-size: clamp(40px, 6vw, 68px); font-weight: 750; }
+h2 { font-size: clamp(28px, 4vw, 40px); font-weight: 700; }
+h3 { font-size: 19px; font-weight: 650; }
+.lede { font-size: 19px; color: var(--muted); max-width: 640px; }
+.muted { color: var(--muted); }
+
+nav {
+  position: sticky; top: 0; z-index: 10;
+  backdrop-filter: blur(12px);
+  background: rgba(13, 15, 19, .75);
+  border-bottom: 1px solid var(--line);
+}
+nav .wrap { display: flex; align-items: center; gap: 28px; height: 60px; }
+nav .brand { font: 700 16px var(--mono); color: var(--text); }
+nav .brand span { color: var(--auto); }
+nav .links { display: flex; gap: 22px; margin-left: auto; font-size: 14px; }
+nav .links a { color: var(--muted); }
+nav .links a:hover { color: var(--text); text-decoration: none; }
+@media (max-width: 720px) { nav .links a:not(.gh) { display: none; } }
+
+.hero { padding: 96px 0 72px; border-top: 0; position: relative; overflow: hidden; }
+.hero::before {
+  content: ""; position: absolute; inset: -40% -10% auto; height: 120%;
+  background:
+    radial-gradient(600px 300px at 20% 30%, rgba(61, 214, 181, .12), transparent 70%),
+    radial-gradient(500px 260px at 85% 10%, rgba(245, 181, 68, .10), transparent 70%);
+  pointer-events: none;
+}
+.hero h1 .accent { background: linear-gradient(90deg, var(--auto), var(--info)); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.cta { display: flex; flex-wrap: wrap; gap: 14px; margin-top: 32px; align-items: center; }
+.btn {
+  display: inline-flex; align-items: center; gap: 8px;
+  padding: 12px 20px; border-radius: 10px; font-weight: 600; font-size: 15px;
+  border: 1px solid var(--line); color: var(--text); background: var(--card);
+  transition: transform .15s ease, border-color .15s ease;
+}
+.btn:hover { text-decoration: none; transform: translateY(-1px); border-color: var(--muted); }
+.btn.primary { background: var(--auto); color: #06231c; border-color: transparent; }
+.copy {
+  display: inline-flex; align-items: center; gap: 12px;
+  font: 14px var(--mono); padding: 11px 14px; border-radius: 10px;
+  background: var(--bg-2); border: 1px solid var(--line); color: var(--muted);
+  cursor: pointer;
+}
+.copy b { color: var(--text); font-weight: 500; }
+.copy .hint { font-size: 12px; color: var(--dim); }
+
+.track {
+  position: relative; margin-top: 64px; padding: 34px 28px 26px;
+  background: var(--bg-2); border: 1px solid var(--line); border-radius: var(--radius);
+}
+.track-rail { position: relative; display: grid; grid-template-columns: repeat(6, 1fr); }
+.track-rail::before {
+  content: ""; position: absolute; left: 8%; right: 8%; top: 22px; height: 2px;
+  background: repeating-linear-gradient(90deg, var(--line) 0 8px, transparent 8px 14px);
+}
+.node { position: relative; text-align: center; z-index: 1; }
+.node .dot {
+  width: 46px; height: 46px; margin: 0 auto 12px; border-radius: 50%;
+  display: grid; place-items: center; font-size: 18px;
+  background: var(--card); border: 2px solid var(--line);
+  transition: border-color .35s ease, box-shadow .35s ease, transform .35s ease;
+}
+.node .lbl { font: 600 13px var(--mono); color: var(--muted); transition: color .35s; }
+.node .sub { font-size: 12px; color: var(--dim); }
+.node.on .dot { border-color: var(--auto); box-shadow: 0 0 0 6px rgba(61, 214, 181, .14); transform: scale(1.06); }
+.node.on .lbl { color: var(--text); }
+.node.gate.on .dot { border-color: var(--gate); box-shadow: 0 0 0 6px rgba(245, 181, 68, .16); }
+.node.loopy.on .dot { border-color: var(--loop); box-shadow: 0 0 0 6px rgba(255, 122, 107, .14); }
+.ticket {
+  position: absolute; top: 4px; left: 0; z-index: 2;
+  padding: 4px 9px; border-radius: 7px; font: 600 11px var(--mono);
+  background: var(--text); color: var(--bg); white-space: nowrap;
+  transform: translate(-50%, -100%);
+  transition: left .7s cubic-bezier(.6, .05, .3, 1);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, .4);
+}
+.ticket::after {
+  content: ""; position: absolute; left: 50%; bottom: -5px; transform: translateX(-50%);
+  border: 5px solid transparent; border-top-color: var(--text); border-bottom: 0;
+}
+.track-caption { margin-top: 18px; text-align: center; font-size: 14px; color: var(--muted); min-height: 22px; }
+.track-caption b { color: var(--text); }
+.legend { display: flex; gap: 18px; justify-content: center; margin-top: 10px; font-size: 12px; color: var(--dim); flex-wrap: wrap; }
+.legend i { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 6px; vertical-align: 0; }
+@media (max-width: 720px) {
+  .track { padding: 30px 10px 20px; }
+  .node .sub { display: none; }
+  .node .dot { width: 36px; height: 36px; font-size: 15px; }
+  .node .lbl { font-size: 10px; }
+  .track-rail::before { top: 17px; }
+}
+
+.flow { position: relative; margin-top: 56px; }
+.flow-line { position: absolute; left: 23px; top: 0; bottom: 0; width: 2px; background: var(--line); }
+.flow-fill { position: absolute; left: 0; top: 0; width: 100%; height: 0; background: linear-gradient(var(--auto), var(--info)); transition: height .2s linear; }
+.step { position: relative; display: grid; grid-template-columns: 48px 1fr; gap: 28px; padding-bottom: 44px; }
+.step:last-child { padding-bottom: 0; }
+.step .num {
+  width: 48px; height: 48px; border-radius: 50%; display: grid; place-items: center;
+  font: 700 15px var(--mono); background: var(--bg); border: 2px solid var(--line); color: var(--dim);
+  transition: all .4s ease; z-index: 1; position: relative;
+}
+.step.seen .num { border-color: var(--auto); color: var(--auto); }
+.step.gate.seen .num { border-color: var(--gate); color: var(--gate); }
+.step.loopy.seen .num { border-color: var(--loop); color: var(--loop); }
+.step .body {
+  background: var(--card); border: 1px solid var(--line); border-radius: var(--radius);
+  padding: 22px 24px; opacity: 0; transform: translateY(18px);
+  transition: opacity .6s ease, transform .6s ease, border-color .3s;
+}
+.step.seen .body { opacity: 1; transform: none; }
+.step .body:hover { border-color: #353c48; }
+.step .head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 6px; }
+.step .head h3 { margin: 0; }
+.tag { font: 600 11px var(--mono); padding: 3px 8px; border-radius: 999px; letter-spacing: .03em; }
+.tag.you { background: rgba(245, 181, 68, .15); color: var(--gate); }
+.tag.auto { background: rgba(61, 214, 181, .12); color: var(--auto); }
+.tag.loop { background: rgba(255, 122, 107, .14); color: var(--loop); }
+.tag.typed { background: rgba(122, 162, 255, .14); color: var(--info); }
+.step p { margin: 6px 0 0; color: var(--muted); }
+.step ul { margin: 12px 0 0; padding-left: 18px; color: var(--muted); font-size: 15px; }
+.step li { margin: 4px 0; }
+.step .skill { font: 13px var(--mono); color: var(--dim); }
+.mini-loop { display: flex; align-items: center; gap: 8px; margin-top: 14px; font: 12px var(--mono); color: var(--muted); flex-wrap: wrap; }
+.mini-loop span { padding: 4px 9px; border: 1px solid var(--line); border-radius: 6px; }
+.mini-loop .spin { display: inline-block; color: var(--loop); animation: spin 2.4s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.divider-note {
+  margin: 8px 0 44px 76px; padding: 12px 16px; border-left: 2px dashed var(--gate);
+  color: var(--gate); font: 13px var(--mono);
+}
+
+.grid { display: grid; gap: 16px; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); margin-top: 40px; }
+.card {
+  background: var(--card); border: 1px solid var(--line); border-radius: var(--radius);
+  padding: 20px; transition: transform .2s ease, border-color .2s ease;
+}
+.card:hover { transform: translateY(-3px); border-color: #3a4250; }
+.card .q { display: block; font-size: 14px; color: var(--muted); margin-bottom: 10px; padding-right: 28px; }
+.card .cmd { display: block; font: 600 14px var(--mono); color: var(--auto); }
+.card .blurb { display: block; margin-top: 8px; font-size: 14px; color: var(--muted); }
+.card p { margin: 8px 0 0; font-size: 14px; color: var(--muted); }
+.grid.skills { align-items: start; }
+.skills .card { padding: 0; position: relative; }
+.skills .card[data-open] { border-color: rgba(61, 214, 181, .45); transform: none; }
+.card-toggle {
+  all: unset; box-sizing: border-box; display: block; width: 100%;
+  padding: 20px; cursor: pointer; border-radius: var(--radius);
+}
+.card-toggle:focus-visible { outline: 2px solid var(--auto); outline-offset: 2px; }
+.card .plus {
+  position: absolute; top: 16px; right: 16px; width: 22px; height: 22px; border-radius: 50%;
+  display: grid; place-items: center; font: 600 15px/1 var(--mono); color: var(--dim);
+  border: 1px solid var(--line); transition: transform .3s ease, color .3s, border-color .3s;
+}
+.card:hover .plus { color: var(--text); border-color: var(--muted); }
+.card[data-open] .plus { transform: rotate(45deg); color: var(--auto); border-color: var(--auto); }
+.card .more { display: none; }
+.skill-panel {
+  grid-column: 1 / -1; display: grid; grid-template-rows: 0fr; margin: -8px 0;
+  transition: grid-template-rows .35s ease, margin .35s ease;
+}
+.skill-panel.open { grid-template-rows: 1fr; margin: 0; }
+.skill-panel-clip { overflow: hidden; }
+.skill-panel-body {
+  position: relative; margin-top: 8px; padding: 22px 26px;
+  background: var(--card); border: 1px solid rgba(61, 214, 181, .45); border-radius: var(--radius);
+  opacity: 0; transform: translateY(-6px); transition: opacity .3s ease .08s, transform .3s ease .08s;
+}
+.skill-panel.open .skill-panel-body { opacity: 1; transform: none; }
+.skill-panel .caret {
+  position: absolute; top: -7px; width: 12px; height: 12px; background: var(--card);
+  border-left: 1px solid rgba(61, 214, 181, .45); border-top: 1px solid rgba(61, 214, 181, .45);
+  transform: translateX(-50%) rotate(45deg); transition: left .3s ease;
+}
+.skill-panel-cmd { font: 600 15px var(--mono); color: var(--auto); margin-bottom: 8px; }
+.skill-panel-text p { margin: 0; max-width: 780px; color: var(--text); font-size: 16px; line-height: 1.65; }
+.skill-panel-text code { white-space: nowrap; }
+.skill-panel-text.swap { animation: swap .3s ease; }
+@keyframes swap { from { opacity: 0; transform: translateY(4px); } }
+
+.factory { margin-top: 44px; background: var(--bg-2); border: 1px solid var(--line); border-radius: var(--radius); padding: 24px; }
+.factory-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 18px; font: 13px var(--mono); color: var(--muted); }
+.factory-head .slots i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-left: 4px; background: var(--line); transition: background .3s; }
+.factory-head .slots i.busy { background: var(--auto); }
+.lanes { display: grid; gap: 10px; }
+.lane { display: grid; grid-template-columns: 110px 1fr 96px; align-items: center; gap: 14px; font: 13px var(--mono); }
+.lane .key { color: var(--text); }
+.lane .bar { position: relative; height: 30px; background: var(--card); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.lane .seg { position: absolute; inset: 0 auto 0 0; display: grid; grid-template-columns: repeat(6, 1fr); width: 100%; }
+.lane .seg span { border-right: 1px solid var(--line); font-size: 10px; color: var(--dim); display: grid; place-items: center; position: relative; z-index: 1; }
+.lane .seg span:last-child { border-right: 0; }
+.lane .fill { position: absolute; inset: 0 auto 0 0; width: 0; background: linear-gradient(90deg, rgba(61, 214, 181, .25), rgba(61, 214, 181, .45)); transition: width .8s ease; }
+.lane.waiting .fill { background: transparent; }
+.lane .state { text-align: right; color: var(--dim); transition: color .3s; }
+.lane.cooking .state { color: var(--auto); }
+.lane.pass .state { color: var(--gate); }
+.lane.ready .state { color: var(--info); }
+@media (max-width: 640px) { .lane { grid-template-columns: 70px 1fr 64px; font-size: 11px; } .lane .seg span { font-size: 0; } }
+
+.cast { display: grid; gap: 14px; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); margin-top: 28px; }
+.who { padding: 18px; border-radius: 12px; background: var(--card); border: 1px solid var(--line); }
+.who .role { font: 700 14px var(--mono); }
+.who .model { font: 11px var(--mono); color: var(--dim); margin-left: 6px; }
+.who p { margin: 6px 0 0; font-size: 14px; color: var(--muted); }
+.cast-title { margin-top: 48px; font: 600 13px var(--mono); color: var(--dim); text-transform: uppercase; letter-spacing: .1em; }
+
+.guards { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 12px; margin-top: 36px; }
+.guard { display: flex; gap: 12px; align-items: flex-start; padding: 14px 16px; border-radius: 10px; background: var(--card); border: 1px solid var(--line); font-size: 15px; color: var(--muted); }
+.guard .x { color: var(--loop); font: 700 14px var(--mono); flex: none; margin-top: 1px; }
+.guard .ok { color: var(--auto); font: 700 14px var(--mono); flex: none; margin-top: 1px; }
+.guard b { color: var(--text); font-weight: 600; }
+
+.tabs { margin-top: 32px; background: var(--bg-2); border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; }
+.tabs [role="tablist"] { display: flex; border-bottom: 1px solid var(--line); }
+.tabs button {
+  appearance: none; background: none; border: 0; color: var(--muted); cursor: pointer;
+  padding: 14px 20px; font: 600 14px var(--sans); border-bottom: 2px solid transparent; margin-bottom: -1px;
+}
+.tabs button[aria-selected="true"] { color: var(--text); border-bottom-color: var(--auto); }
+.tabs pre { margin: 0; padding: 22px 24px; overflow-x: auto; color: var(--text); line-height: 1.8; }
+.tabs pre .c { color: var(--dim); }
+.tabs [role="tabpanel"] p { margin: 0; padding: 0 24px 22px; font-size: 14px; color: var(--muted); }
+.req { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 10px 24px; margin-top: 28px; font-size: 14px; color: var(--muted); }
+.req div::before { content: "→ "; color: var(--dim); font-family: var(--mono); }
+
+footer { border-top: 1px solid var(--line); padding: 40px 0 56px; color: var(--dim); font-size: 14px; }
+footer .wrap { display: flex; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+
+.reveal { opacity: 0; transform: translateY(16px); transition: opacity .7s ease, transform .7s ease; }
+.reveal.seen { opacity: 1; transform: none; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+  .reveal, .step .body { opacity: 1; transform: none; }
+  html { scroll-behavior: auto; }
+}
+</style>
+</head>
+<body>
+
+<nav>
+  <div class="wrap">
+    <a class="brand" href="#top">sdlc<span>-kit</span></a>
+    <div class="links">
+      <a href="#flow">The flow</a>
+      <a href="#skills">Skills</a>
+      <a href="#factory">Factory</a>
+      <a href="#safety">Guardrails</a>
+      <a href="#install">Install</a>
+      <a class="gh" href="https://github.com/danielstclair/sdlc-kit">GitHub ↗</a>
+    </div>
+  </div>
+</nav>
+
+<header class="hero" id="top">
+  <div class="wrap">
+    <div class="eyebrow">Plugin for Claude Code and Codex</div>
+    <h1>Ticket in.<br><span class="accent">Reviewed PR out.</span></h1>
+    <p class="lede">sdlc-kit takes a feature from a Jira, Linear, GitHub or Sous ticket to a pull request with green CI and review feedback addressed. You approve the plan once. It handles the rest and stops to ask when it can't safely continue.</p>
+    <div class="cta">
+      <a class="btn primary" href="#install">Install</a>
+      <a class="btn" href="#flow">See how it works</a>
+      <button class="copy" data-copy='/sdlc-kit:sdlc "Add &lt;behavior&gt; to &lt;component&gt;. Done when &lt;result&gt;."'>
+        <span>$</span><b>/sdlc-kit:sdlc "Add …"</b><span class="hint">copy</span>
+      </button>
+    </div>
+
+    <div class="track" aria-label="Animated overview of the pipeline">
+      <div class="track-rail" id="rail">
+        <div class="ticket" id="ticket">PROJ-123</div>
+        <div class="node" data-cap="<b>Preflight</b> checks auth, plugin version and the repo's own rules."><div class="dot">⚙︎</div><div class="lbl">preflight</div><div class="sub">checks</div></div>
+        <div class="node gate" data-cap="<b>You approve the ticket preview.</b> This is the only time it asks."><div class="dot">✋</div><div class="lbl">plan</div><div class="sub">your gate</div></div>
+        <div class="node" data-cap="<b>Implement</b> test-first in a fresh worktree."><div class="dot">⌨︎</div><div class="lbl">implement</div><div class="sub">TDD</div></div>
+        <div class="node" data-cap="<b>Deliver</b> runs local checks, commits, pushes and opens the PR."><div class="dot">⇪</div><div class="lbl">deliver</div><div class="sub">open PR</div></div>
+        <div class="node loopy" data-cap="<b>CI + review loop</b> fixes red checks and review comments, up to 3 rounds."><div class="dot">↻</div><div class="lbl">ci + review</div><div class="sub">fix loop</div></div>
+        <div class="node" data-cap="<b>Report</b>: ticket moves to In Review and you get a summary."><div class="dot">✓</div><div class="lbl">report</div><div class="sub">In Review</div></div>
+      </div>
+      <div class="track-caption" id="caption" aria-live="polite"></div>
+      <div class="legend">
+        <span><i style="background:var(--gate)"></i>you decide</span>
+        <span><i style="background:var(--auto)"></i>runs on its own</span>
+        <span><i style="background:var(--loop)"></i>retries until green</span>
+      </div>
+    </div>
+  </div>
+</header>
+
+<section id="flow">
+  <div class="wrap">
+    <div class="eyebrow">The flow</div>
+    <h2>One gate, then hands-off.</h2>
+    <p class="lede">Run <code>/sdlc-kit:sdlc</code> with a ticket key or a short description. Each stage below is a skill you can also run on its own.</p>
+
+    <div class="flow" id="flowList">
+      <div class="flow-line"><div class="flow-fill" id="flowFill"></div></div>
+
+      <div class="step">
+        <div class="num">0</div>
+        <div class="body">
+          <div class="head"><h3>Preflight</h3><span class="tag auto">automatic</span></div>
+          <div class="skill">sdlc/preflight.sh</div>
+          <p>Makes sure the run can finish before it starts.</p>
+          <ul>
+            <li>Checks <code>gh</code> and tracker auth, and warns if the plugin is out of date</li>
+            <li>Validates <code>.claude/sdlc.json</code> and lists the repo's Bash <code>ask</code>/<code>deny</code> rules</li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="step gate">
+        <div class="num">1</div>
+        <div class="body">
+          <div class="head"><h3>Plan the ticket</h3><span class="tag you">you approve</span></div>
+          <div class="skill">create-ticket</div>
+          <p>Turns your description into a ticket another agent could pick up cold, or checks an existing ticket against the same template.</p>
+          <ul>
+            <li>Context, testable acceptance criteria, test plan, and file pointers</li>
+            <li>Readiness checks first: already built? rejected before? does the bug reproduce?</li>
+            <li>If something's missing, it asks before writing any code</li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="divider-note">↓ after you approve, nothing else asks for your input. Permission prompts still come to you.</div>
+
+      <div class="step">
+        <div class="num">2</div>
+        <div class="body">
+          <div class="head"><h3>Implement</h3><span class="tag auto">automatic</span></div>
+          <div class="skill">implement --worktree</div>
+          <p>Writes code test-first in a fresh git worktree, so your main checkout stays untouched.</p>
+          <ul>
+            <li>Sets up the right Node version, deps and env files</li>
+            <li>Baseline tests → failing test → code → regression run</li>
+            <li>Reviews its own diff against the spec and the repo's standards</li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="step">
+        <div class="num">3</div>
+        <div class="body">
+          <div class="head"><h3>Deliver</h3><span class="tag auto">automatic</span></div>
+          <div class="skill">deliver</div>
+          <p>Runs the repo's own tests, lint and typecheck, does a quick review, then commits, pushes and opens the PR.</p>
+          <ul>
+            <li>Finds commands from <code>AGENTS.md</code>/<code>CLAUDE.md</code>, CI workflows, then manifests: any stack works</li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="step loopy">
+        <div class="num">4</div>
+        <div class="body">
+          <div class="head"><h3>CI and review loop</h3><span class="tag loop">up to 3 rounds</span></div>
+          <div class="skill">check-pr · pr-feedback</div>
+          <p>Watches CI and fixes failures, then works through review comments from bots and humans.</p>
+          <ul>
+            <li>CI fixes escalate Sonnet → Sonnet → Opus and skip tiers for failures it has seen before</li>
+            <li>Checks every review comment for accuracy before acting on it</li>
+          </ul>
+          <div class="mini-loop"><span>CI</span>→<span>fix</span>→<span>review</span>→<span>fix</span><span class="spin">↻</span></div>
+        </div>
+      </div>
+
+      <div class="step">
+        <div class="num">5</div>
+        <div class="body">
+          <div class="head"><h3>Report</h3><span class="tag auto">automatic</span></div>
+          <p>Moves the ticket to In Review and prints a summary. Anything it couldn't settle is listed first under <b>Needs you</b>.</p>
+          <ul>
+            <li>Say <i>pause</i> at any point for a handoff note. Running <code>/sdlc KEY</code> again picks up where it stopped</li>
+            <li>When it's blocked, it stops and notifies you instead of guessing</li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="step">
+        <div class="num">→</div>
+        <div class="body">
+          <div class="head"><h3>Release, when you're ready</h3><span class="tag typed">you type it</span></div>
+          <div class="skill">release [PR]</div>
+          <p>Merges (merge queue or squash), watches post-merge CI/CD and the app in Grafana, then moves the ticket to done. Only runs when you type the command.</p>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="skills">
+  <div class="wrap">
+    <div class="eyebrow">Which skill?</div>
+    <h2>Start from what you have.</h2>
+    <p class="lede">Every skill fills in its own arguments when you leave them out, using the current branch's ticket or PR. Click a card to see what it does.</p>
+    <div class="grid skills reveal">
+      <div class="card">
+        <button class="card-toggle" aria-expanded="false"><span class="q">An idea or a ticket, and you want a PR</span><span class="cmd">/sdlc</span><span class="blurb">The full pipeline above.</span><span class="plus" aria-hidden="true">+</span></button>
+        <div class="more"><div><p>The whole pipeline in one command. You approve the ticket preview once. It then implements in a fresh worktree, opens the PR, and fixes CI and review feedback for up to 3 rounds without asking. It ends with the ticket In Review and a report listing anything that needs you.</p></div></div>
+      </div>
+      <div class="card">
+        <button class="card-toggle" aria-expanded="false"><span class="q">Several tickets, maybe across repos</span><span class="cmd">/sdlc KEY KEY…</span><span class="blurb">Factory mode: parallel runs with a live dashboard.</span><span class="plus" aria-hidden="true">+</span></button>
+        <div class="more"><div><p>Queues tickets from any number of repos behind one machine-wide limit. You approve every preview up front. Each ticket then runs as a background cook, and an expediter checks each PR against its ticket. A live dashboard shows where every run is. Factory mode only starts when you type the tickets yourself.</p></div></div>
+      </div>
+      <div class="card">
+        <button class="card-toggle" aria-expanded="false"><span class="q">One task, minimum back-and-forth</span><span class="cmd">/stc-mode</span><span class="blurb">Skip The Chatter: picks and chains skills for you.</span><span class="plus" aria-hidden="true">+</span></button>
+        <div class="more"><div><p>Describe one task in plain words. When <code>sdlc</code>, <code>agent-team</code> or <code>create-ticket</code> fits the whole task, it hands off to that skill, which keeps its own approval step. Otherwise it chains the skills that do the job and gives each forked step the cheapest model that can handle it. After one approval it runs the chain unattended under the same guard as factory runs, and asks again only if the scope changes. It logs every step's token use, so you can compare it with <code>/sdlc</code>. Only runs when you type it.</p></div></div>
+      </div>
+      <div class="card">
+        <button class="card-toggle" aria-expanded="false"><span class="q">A task with no ticket, or research</span><span class="cmd">/agent-team</span><span class="blurb">A brigade of agents, with check-ins or fully away.</span><span class="plus" aria-hidden="true">+</span></button>
+        <div class="more"><div><p>For work without a ticket: research, debugging, exploratory changes. Your session acts as chef and hands slices to a tester, implementer, verifier, consultant and scout. It checks in at findings, plan, scope change and done, or runs unattended with <code>--away</code>.</p></div></div>
+      </div>
+      <div class="card">
+        <button class="card-toggle" aria-expanded="false"><span class="q">A ticket to write for someone else</span><span class="cmd">/create-ticket</span><span class="blurb">Agent-ready, labeled for agent or human.</span><span class="plus" aria-hidden="true">+</span></button>
+        <div class="more"><div><p>Writes or updates a Jira, Linear, GitHub or Sous ticket that another agent could pick up cold: context, testable acceptance criteria, a test plan and file pointers. It first checks whether the work is already built, was rejected before, or whether the bug actually reproduces. Then it labels the ticket ready-for-agent or ready-for-human.</p></div></div>
+      </div>
+      <div class="card">
+        <button class="card-toggle" aria-expanded="false"><span class="q">A ticket you want summarized</span><span class="cmd">/fetch-ticket</span><span class="blurb">The ticket, distilled into your session.</span><span class="plus" aria-hidden="true">+</span></button>
+        <div class="more"><div><p>Fetches one Jira, Linear, GitHub or Sous ticket and brings its summary, acceptance criteria, comments and links into the conversation. If the ticket hasn't been started, it moves it to In Progress. <code>implement</code> uses it under the hood.</p></div></div>
+      </div>
+      <div class="card">
+        <button class="card-toggle" aria-expanded="false"><span class="q">A ticket you want to code yourself</span><span class="cmd">/implement → /deliver</span><span class="blurb">Same steps, with your plan and commit gates.</span><span class="plus" aria-hidden="true">+</span></button>
+        <div class="more"><div><p><code>implement</code> takes a ticket to a local commit: fetch, branch, a plan you approve, test-first code, and a self-review backed by evidence. <code>deliver</code> runs the repo's tests, lint and typecheck, then commits, pushes, opens the PR and hands it to <code>check-pr</code>. Add <code>--worktree</code> to keep your main checkout untouched.</p></div></div>
+      </div>
+      <div class="card">
+        <button class="card-toggle" aria-expanded="false"><span class="q">A PR with red CI</span><span class="cmd">/check-pr</span><span class="blurb">Watches CI and fixes failures.</span><span class="plus" aria-hidden="true">+</span></button>
+        <div class="more"><div><p>Watches a PR's CI until it's green. It fixes failures the diff caused using the project's own tooling, escalating from Sonnet to Opus when a fix doesn't hold. It reports failures the diff didn't cause without touching them. Works with any GitHub repo and CI provider, and passes open review comments to <code>pr-feedback</code>.</p></div></div>
+      </div>
+      <div class="card">
+        <button class="card-toggle" aria-expanded="false"><span class="q">A PR with review comments</span><span class="cmd">/pr-feedback</span><span class="blurb">Verifies each comment, then fixes and replies.</span><span class="plus" aria-hidden="true">+</span></button>
+        <div class="more"><div><p>Collects unresolved review comments from bots and humans and checks each one against the code before acting on it. You approve once, on a table of verdicts. Approved fixes go through <code>implement</code>, then it pushes and replies on the PR.</p></div></div>
+      </div>
+      <div class="card">
+        <button class="card-toggle" aria-expanded="false"><span class="q">A diff to review</span><span class="cmd">/review [quick|standard|deep]</span><span class="blurb">Correctness, standards, spec, security.</span><span class="plus" aria-hidden="true">+</span></button>
+        <div class="more"><div><p>Reviews a diff at three depths. <b>quick</b> checks correctness. <b>standard</b> adds the repo's standards and the ticket's spec, and verifies each finding. <b>deep</b> adds security, blast radius and extra lenses. <code>--focus</code> adds a lens such as performance or accessibility, <code>--comment</code> drafts comments to Sous, and <code>--fix</code> hands findings to <code>implement</code>.</p></div></div>
+      </div>
+      <div class="card">
+        <button class="card-toggle" aria-expanded="false"><span class="q">Someone else's PR, before you read it</span><span class="cmd">/pre-review</span><span class="blurb">A first pass and a review brief for Sous.</span><span class="plus" aria-hidden="true">+</span></button>
+        <div class="more"><div><p>Makes a headless first pass over a pull request for the Sous app. It marks each file focus, skim or skip, drafts line comments for real problems, and saves a review brief. It never submits a review, and on high-risk PRs it suggests running <code>review deep</code>.</p></div></div>
+      </div>
+      <div class="card">
+        <button class="card-toggle" aria-expanded="false"><span class="q">A green, approved PR</span><span class="cmd">/release</span><span class="blurb">Merge, then watch prod.</span><span class="plus" aria-hidden="true">+</span></button>
+        <div class="more"><div><p>Merges a PR through the merge queue or a squash, then watches post-merge CI/CD and the app's Grafana signals. If everything holds, it moves the ticket to done. On a regression it reports what it saw and offers an investigation or a Slack draft. Only runs when you type it.</p></div></div>
+      </div>
+      <div class="card">
+        <button class="card-toggle" aria-expanded="false"><span class="q">No idea what to do next</span><span class="cmd">/daily-triage</span><span class="blurb">At most 3 picks for right now.</span><span class="plus" aria-hidden="true">+</span></button>
+        <div class="more"><div><p>Looks across review requests, your PRs, assigned issues, factory runs, Sous tasks and planning files, and picks at most three things to work on now. It's read-only and runs unattended, so it's safe to run any time.</p></div></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="factory">
+  <div class="wrap">
+    <div class="eyebrow">Factory mode</div>
+    <h2>Many tickets, one queue.</h2>
+    <p class="lede">Give <code>/sdlc</code> several tickets and it approves all the previews up front, then runs each one as a background <b>cook</b>. A machine-wide limit (default 2) keeps your laptop usable. An <b>expediter</b> reviews each PR before the cook addresses the feedback.</p>
+
+    <div class="factory reveal" id="factoryDemo">
+      <div class="factory-head">
+        <span>/sdlc MAX=2 PROJ-1 PROJ-2 OTHER-7@~/code/other</span>
+        <span class="slots">slots <i></i><i></i></span>
+      </div>
+      <div class="lanes" id="lanes"></div>
+    </div>
+    <p class="muted" style="font-size:14px;margin-top:14px">The live dashboard runs on <code>127.0.0.1:7433</code>. <code>/sdlc status</code>, <code>retry KEY</code>, <code>cancel KEY</code>, <code>clear</code> and <code>resume</code> manage the queue.</p>
+
+    <div class="cast-title">The brigade</div>
+    <div class="cast reveal">
+      <div class="who"><span class="role" style="color:var(--gate)">chef</span><span class="model">your session</span><p>Runs the queue and the throttle, and makes the judgment calls.</p></div>
+      <div class="who"><span class="role" style="color:var(--auto)">cook</span><span class="model">Sonnet</span><p>One per ticket. Runs <code>sdlc</code> end to end.</p></div>
+      <div class="who"><span class="role" style="color:var(--info)">expo</span><span class="model">Opus · read-only</span><p>Checks the diff against the ticket without seeing the cook's reasoning. Each finding comes with a repro.</p></div>
+    </div>
+
+    <div class="cast-title">agent-team, for work without a ticket</div>
+    <div class="cast reveal">
+      <div class="who"><span class="role">tester</span><span class="model">Sonnet</span><p>Writes failing tests from the spec alone.</p></div>
+      <div class="who"><span class="role">implementer</span><span class="model">Sonnet</span><p>Makes those tests pass.</p></div>
+      <div class="who"><span class="role">verifier</span><span class="model">Sonnet / Opus</span><p>Checks the result against the brief with fresh eyes.</p></div>
+      <div class="who"><span class="role">consultant</span><span class="model">Opus</span><p>Answers how-questions and passes the real decisions to you.</p></div>
+      <div class="who"><span class="role">scout</span><span class="model">Haiku</span><p>Fast read-only <code>file:line</code> lookups.</p></div>
+    </div>
+  </div>
+</section>
+
+<section id="safety">
+  <div class="wrap">
+    <div class="eyebrow">Guardrails</div>
+    <h2>Unattended doesn't mean unchecked.</h2>
+    <p class="lede">A guard hook watches every factory run and every <code>/stc-mode</code> run. It enforces your repo's own <code>.claude/settings.json</code> rules and logs every command it blocks. In <code>agent-team --away</code> it also blocks pushes and new PRs.</p>
+    <div class="guards reveal">
+      <div class="guard"><span class="x">✕</span><span>Never <b>merges</b> on its own; <code>release</code> must be typed</span></div>
+      <div class="guard"><span class="x">✕</span><span>No <b>rebases</b> or <b>force pushes</b>. It merges the base branch instead</span></div>
+      <div class="guard"><span class="x">✕</span><span>No pushes to <b>main</b>, <b>master</b> or <b>dev</b></span></div>
+      <div class="guard"><span class="x">✕</span><span>No edits to <b>.env*</b> or CI workflows unless the ticket points at them</span></div>
+      <div class="guard"><span class="ok">✓</span><span><b>Permission prompts</b> still come to you</span></div>
+      <div class="guard"><span class="ok">✓</span><span><b>Hard stops</b> notify you with the blocker and a suggested fix</span></div>
+    </div>
+  </div>
+</section>
+
+<section id="install">
+  <div class="wrap">
+    <div class="eyebrow">Install</div>
+    <h2>Two commands.</h2>
+    <div class="tabs reveal">
+      <div role="tablist">
+        <button role="tab" aria-selected="true" aria-controls="t-claude" id="b-claude">Claude Code</button>
+        <button role="tab" aria-selected="false" aria-controls="t-codex" id="b-codex">Codex</button>
+      </div>
+      <div role="tabpanel" id="t-claude" aria-labelledby="b-claude">
+<pre>/plugin marketplace add danielstclair/sdlc-kit
+/plugin install sdlc-kit@sdlc-kit</pre>
+        <p>Remove any loose copies of these skills or hooks from <code>~/.claude</code> first, or the hooks will fire twice.</p>
+      </div>
+      <div role="tabpanel" id="t-codex" aria-labelledby="b-codex" hidden>
+<pre>codex plugin marketplace add /absolute/path/to/sdlc-kit
+codex plugin add sdlc-kit@sdlc-kit</pre>
+        <p>Pick <b>sdlc</b> from the <code>$</code> skill picker. <code>agent-team --away</code> is Claude Code only.</p>
+      </div>
+    </div>
+    <div class="req">
+      <div><code>gh</code> (authed), <code>jq</code>, <code>node</code></div>
+      <div>Jira: <code>acli</code> + Atlassian MCP</div>
+      <div>Linear: Linear MCP</div>
+      <div>Sous: <code>sous</code> CLI + MCP</div>
+      <div>Grafana MCP for <code>release</code></div>
+      <div>macOS + <code>python3</code> for the factory dashboard</div>
+    </div>
+  </div>
+</section>
+
+<footer>
+  <div class="wrap">
+    <span>sdlc-kit · <a href="https://github.com/danielstclair/sdlc-kit">github.com/danielstclair/sdlc-kit</a></span>
+    <span>Works with Jira, Linear, GitHub issues and Sous</span>
+  </div>
+</footer>
+
+<script>
+const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+function runHeroTrack() {
+  const rail = document.getElementById("rail");
+  const nodes = [...rail.querySelectorAll(".node")];
+  const ticket = document.getElementById("ticket");
+  const caption = document.getElementById("caption");
+  const holdMs = [1400, 2600, 1600, 1600, 2600, 2200];
+  let index = 0;
+
+  function show(i) {
+    nodes.forEach((n, j) => n.classList.toggle("on", j === i));
+    const node = nodes[i];
+    ticket.style.left = node.offsetLeft + node.offsetWidth / 2 + "px";
+    ticket.textContent = i === nodes.length - 1 ? "PR #42 ✓" : "PROJ-123";
+    caption.innerHTML = node.dataset.cap;
+  }
+
+  function tick() {
+    show(index);
+    const wait = holdMs[index];
+    index = (index + 1) % nodes.length;
+    setTimeout(tick, wait);
+  }
+
+  window.addEventListener("resize", () => show((index + nodes.length - 1) % nodes.length));
+  if (reducedMotion) { show(1); return; }
+  tick();
+}
+
+function revealOnScroll() {
+  const io = new IntersectionObserver(entries => {
+    entries.forEach(e => { if (e.isIntersecting) { e.target.classList.add("seen"); io.unobserve(e.target); } });
+  }, { threshold: .25 });
+  document.querySelectorAll(".step, .reveal").forEach(el => io.observe(el));
+}
+
+function fillFlowLineOnScroll() {
+  const list = document.getElementById("flowList");
+  const fill = document.getElementById("flowFill");
+  function update() {
+    const rect = list.getBoundingClientRect();
+    const progress = (innerHeight * .6 - rect.top) / rect.height;
+    fill.style.height = Math.max(0, Math.min(1, progress)) * 100 + "%";
+  }
+  addEventListener("scroll", update, { passive: true });
+  update();
+}
+
+function runFactoryDemo() {
+  const STAGES = ["ticket", "build", "PR", "CI", "pass", "fix"];
+  const tickets = [
+    { key: "PROJ-1", speed: 1 },
+    { key: "PROJ-2", speed: .75 },
+    { key: "OTHER-7", speed: 1.2 },
+  ];
+  const MAX = 2;
+  const lanesEl = document.getElementById("lanes");
+  const slotEls = document.querySelectorAll(".slots i");
+
+  const lanes = tickets.map(t => {
+    const el = document.createElement("div");
+    el.className = "lane waiting";
+    el.innerHTML = `<span class="key">${t.key}</span>
+      <div class="bar"><div class="fill"></div><div class="seg">${STAGES.map(s => `<span>${s}</span>`).join("")}</div></div>
+      <span class="state">queued</span>`;
+    lanesEl.appendChild(el);
+    return { ...t, el, fill: el.querySelector(".fill"), state: el.querySelector(".state"), progress: 0, status: "queued" };
+  });
+
+  function render() {
+    let busy = 0;
+    lanes.forEach(l => {
+      l.el.className = "lane " + ({ queued: "waiting", cooking: "cooking", pass: "pass", ready: "ready" })[l.status];
+      l.fill.style.width = (l.progress / STAGES.length) * 100 + "%";
+      l.state.textContent = l.status === "cooking" ? STAGES[Math.min(STAGES.length - 1, Math.floor(l.progress))] : l.status === "pass" ? "expo check" : l.status;
+      if (l.status === "cooking" || l.status === "pass") busy++;
+    });
+    slotEls.forEach((s, i) => s.classList.toggle("busy", i < busy));
+  }
+
+  function step() {
+    let active = lanes.filter(l => l.status === "cooking" || l.status === "pass").length;
+    lanes.forEach(l => {
+      if (l.status === "queued" && active < MAX) { l.status = "cooking"; active++; }
+      else if (l.status === "cooking") {
+        l.progress = Math.min(STAGES.length, l.progress + .5 * l.speed);
+        if (l.progress >= 4 && !l.passed) { l.status = "pass"; l.passed = true; l.progress = 4; }
+        if (l.progress >= STAGES.length) l.status = "ready";
+      } else if (l.status === "pass") { l.status = "cooking"; l.progress = 4.5; }
+    });
+    render();
+    if (lanes.every(l => l.status === "ready")) {
+      setTimeout(() => { lanes.forEach(l => { l.status = "queued"; l.progress = 0; l.passed = false; }); render(); }, 2600);
+    }
+  }
+
+  render();
+  if (reducedMotion) {
+    lanes[0].status = "ready"; lanes[0].progress = STAGES.length;
+    lanes[1].status = "cooking"; lanes[1].progress = 2.5;
+    render();
+    return;
+  }
+  let timer = null;
+  new IntersectionObserver(([e]) => {
+    if (e.isIntersecting && !timer) timer = setInterval(step, 700);
+    if (!e.isIntersecting && timer) { clearInterval(timer); timer = null; }
+  }).observe(document.getElementById("factoryDemo"));
+}
+
+function wireTabs() {
+  const buttons = document.querySelectorAll('[role="tab"]');
+  buttons.forEach(b => b.addEventListener("click", () => {
+    buttons.forEach(o => {
+      const selected = o === b;
+      o.setAttribute("aria-selected", selected);
+      document.getElementById(o.getAttribute("aria-controls")).hidden = !selected;
+    });
+  }));
+}
+
+function wireCopy() {
+  document.querySelectorAll("[data-copy]").forEach(el => el.addEventListener("click", async () => {
+    await navigator.clipboard.writeText(el.dataset.copy);
+    const hint = el.querySelector(".hint");
+    hint.textContent = "copied";
+    setTimeout(() => (hint.textContent = "copy"), 1400);
+  }));
+}
+
+function wireSkillCards() {
+  const grid = document.querySelector(".grid.skills");
+  const cards = [...grid.querySelectorAll(".card")];
+  const panel = document.createElement("div");
+  panel.className = "skill-panel";
+  panel.id = "skill-panel";
+  panel.setAttribute("role", "region");
+  panel.setAttribute("aria-live", "polite");
+  panel.innerHTML = `<div class="skill-panel-clip"><div class="skill-panel-body">
+    <span class="caret"></span><div class="skill-panel-cmd"></div><div class="skill-panel-text"></div>
+  </div></div>`;
+  const caret = panel.querySelector(".caret");
+  const cmd = panel.querySelector(".skill-panel-cmd");
+  const text = panel.querySelector(".skill-panel-text");
+  let openCard = null;
+
+  function equalizeHeights() {
+    cards.forEach(c => (c.style.height = ""));
+    const tallest = Math.max(...cards.map(c => c.offsetHeight));
+    cards.forEach(c => (c.style.height = tallest + "px"));
+  }
+
+  function lastCardInRow(card) {
+    return cards.filter(c => c.offsetTop === card.offsetTop).at(-1);
+  }
+
+  function pointCaretAt(card) {
+    const cardBox = card.getBoundingClientRect();
+    const panelBox = panel.getBoundingClientRect();
+    caret.style.left = cardBox.left + cardBox.width / 2 - panelBox.left + "px";
+  }
+
+  function setExpanded(card, expanded) {
+    card.toggleAttribute("data-open", expanded);
+    card.querySelector(".card-toggle").setAttribute("aria-expanded", expanded);
+  }
+
+  function anchorFor(card) {
+    grid.appendChild(panel);
+    return lastCardInRow(card);
+  }
+
+  function close() {
+    if (!openCard) return;
+    setExpanded(openCard, false);
+    openCard = null;
+    panel.classList.remove("open");
+    setTimeout(() => { if (!openCard) grid.appendChild(panel); }, 400);
+  }
+
+  function open(card) {
+    const previousAnchor = panel.classList.contains("open") ? panel.previousElementSibling : null;
+    const anchor = anchorFor(card);
+    const sameRow = anchor === previousAnchor;
+    if (openCard) setExpanded(openCard, false);
+    openCard = card;
+    setExpanded(card, true);
+    cmd.textContent = card.querySelector(".cmd").textContent;
+    text.innerHTML = card.querySelector(".more").innerHTML;
+    text.classList.remove("swap");
+    void text.offsetWidth;
+    text.classList.add("swap");
+    if (sameRow) {
+      anchor.after(panel);
+    } else {
+      panel.classList.remove("open");
+      anchor.after(panel);
+      void panel.offsetHeight;
+      panel.classList.add("open");
+    }
+    pointCaretAt(card);
+  }
+
+  cards.forEach(card => {
+    const button = card.querySelector(".card-toggle");
+    button.setAttribute("aria-controls", panel.id);
+    button.addEventListener("click", () => (openCard === card ? close() : open(card)));
+  });
+
+  addEventListener("keydown", e => { if (e.key === "Escape") close(); });
+  addEventListener("resize", () => {
+    equalizeHeights();
+    if (!openCard) { grid.appendChild(panel); return; }
+    anchorFor(openCard).after(panel);
+    pointCaretAt(openCard);
+  });
+
+  grid.appendChild(panel);
+  equalizeHeights();
+}
+
+runHeroTrack();
+revealOnScroll();
+wireSkillCards();
+fillFlowLineOnScroll();
+runFactoryDemo();
+wireTabs();
+wireCopy();
+</script>
+</body>
+</html>
