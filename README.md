@@ -75,7 +75,11 @@ agent-team brigade (`agents/`, used by `/agent-team`; the session running it is 
 
 Hooks (auto-registered):
 - `PreToolUse` `sdlc/guard.sh` — in `agent-team` away mode (`agent-team/away.sh on`) blocks push, PR create and merge in that repo and its worktrees (`--allow-branch-push` lets exactly `git push [-u] origin team/<slug>` through, for a QA deploy the user authorized); during `sdlc` factory runs blocks merges, rebases, force pushes, pushes to `main`/`master`/`dev`, `.env*` edits, and CI workflow edits, and applies the target repo's own `.claude/settings.json` Bash `deny`/`ask` rules (in factory away mode an `ask` rule denies; workers run under the parent session's settings); logs each denial to `/tmp/sdlc-guard/<KEY>.denied`.
+- `PreToolUse` `sdlc/merge-gate.sh` — in every session: denies a PR merge (`gh pr merge`, `gh api …/pulls/N/merge`, `release/merge.sh --head`, GraphQL merge mutations) when `sdlc/asks.sh check merge <owner/repo#N>` reports an unmet condition at the PR's head, or when the PR merges into the default or a protected branch with no `review` marker (`review/reviewed.sh`) for its current head over the whole range since the merge base. Fails closed. Override (you, not the agent): start Claude Code with `SDLC_MERGE_GATE=off`, or merge on GitHub.
+- `SessionStart` (`resume`, `compact`) `sdlc/asks.sh hook` — re-injects the repo's open asks.
 - `PostToolUse` `check-pr/on-pr-create.sh` — after `gh pr create`, offers to run `check-pr` (silent in factory runs).
+
+Asks ledger: every skill records the user's instructions, constraints, prohibitions and approvals, verbatim and with their conditions, in `~/.claude/sdlc-kit/asks/<ledger>.json` (`sdlc/asks.sh`, see [sdlc § Asks](skills/sdlc/SKILL.md#asks)), checks them before a merge, push to a shared branch, release, publish or delete, and re-reads them after a resume or compaction.
 
 Autonomous runs (`/sdlc` after its gate, and every factory-mode worker): every gated skill those runs drive has an `## Unattended` section with the fixed answer to each of its gates (`commit-messages` has no gates); permission prompts still go to you. `agent-team --away` follows its own `## Away mode`; `daily-triage` and `pre-review` always run unattended; `prove-it` runs unattended inside those runs, so its QA-deploy approval becomes "only when the ticket, your prompt or the repo allows it"; `release` and the factory-mode gate phase are attended. Scripts (`sdlc/preflight.sh`, `sdlc/patch-id.sh` (`… <KEY> proof` pins `prove-it` verdicts), `agent-team/away.sh`, `check-pr/ci.sh`, `implement/setup-deps.sh`, `fetch-ticket/adf.jq`) hold the shell logic so each Bash call is one plain command. Commands name their dir (`git -C`, `--prefix`), since a subagent's cwd resets. Runs never rebase (they merge `origin/<base>`). Each run ends with an `SDLC-HANDOFF` JSON line the factory turns into `ready` / `needs-you`; state lives in `~/.claude/sdlc-factory/`.
 
@@ -120,6 +124,9 @@ The queue and dashboard are shared between the two clients. Codex runs without a
 |---|---|
 | `SDLC_TRACKER` | `jira`, `linear`, `github` or `sous`; overrides Sous detection and the repo config below. Default is Jira |
 | `CHECKPR_REPO_ROOTS` | optional colon-separated dirs `check-pr` scans (depth ≤3) for a local clone of the PR's repo when invoked from outside it; a worktree or the current checkout on the PR branch is always preferred |
+| `SDLC_MERGE_GATE` | `off` disables the merge gate hook; set it in the environment you start Claude Code from (a tool call can't) |
+| `SDLC_ASKS_LEDGER` | ledger name for `sdlc/asks.sh` (default `repo-<owner>_<name>` of the repo) |
+| `CI_REGISTER_TRIES` | 5-second polls `check-pr`'s CI wait gives the expected checks to register (default `24`) |
 | `CI_GH_MAX_ERRORS` | consecutive `gh pr checks` errors before `check-pr`'s CI wait gives up with `fail` (default `10`) |
 | `SDLC_REPO_ROOTS` | colon-separated dirs `sdlc` factory mode scans for a checkout matching a ticket's `Repo: org/name` (hits cached in `~/.claude/sdlc-factory/repos.json`) |
 | `SDLC_FACTORY_HOME` / `SDLC_FACTORY_PORT` | factory state dir (default `~/.claude/sdlc-factory`) / dashboard port (default `7433`) |

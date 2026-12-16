@@ -37,6 +37,8 @@ Resolve the target, first match wins:
 - A ref (`git rev-parse --verify <arg>` succeeds) → diff `git diff <ref>...HEAD`; commits `git log <ref>..HEAD --oneline`; source tree = the repo root.
 - Nothing → base = `git symbolic-ref refs/remotes/origin/HEAD` (short name); diff = `git diff $(git merge-base origin/<base> HEAD)` (includes uncommitted changes); commits `git log origin/<base>..HEAD --oneline`; source tree = the repo root. When the branch has an open PR (`gh pr view --json number,url`), record it as `PR`.
 
+An **integration PR** (one long-lived branch into another, such as a release PR) is reviewed over the whole range since the merge base, which `gh pr diff` already is; never narrow it to the commits that look new. In the commit list, mark each commit already reviewed in its own PR with that PR and sha; every other commit counts as unreviewed, and "mostly reviewed" is unreviewed.
+
 Changed files = `git diff --name-only` of the same range (for a PR, the `+++ b/` paths in the diff); step 2 picks auto lenses from it. Empty diff or unresolvable ref → print the reason and end with the report line, all counts `0`.
 
 Save the diff once to `<TMP>/review-<short head sha>.diff` and hand subagents that path, so every axis reads the same bytes.
@@ -83,6 +85,8 @@ Print one section per axis that ran, in this order: Correctness, Standards, Spec
 
 Close with one sentence per axis naming its worst finding, or "clean".
 
+**Review marker.** When there is a `PR` and the reviewed diff is its current head (a PR target, or the branch target with a clean tree and `HEAD` = the PR's `headRefOid`): `bash ${CLAUDE_PLUGIN_ROOT}/skills/review/reviewed.sh mark <owner/repo> <N> <level> <headRefOid> <merge base sha>` (merge base: `gh api repos/<owner/repo>/compare/<base>...<headRefOid> --jq .merge_base_commit.sha`). The merge gate needs it to merge into the default or a protected branch; any later push makes it stale, so a review with `--fix` needs another review of the fixed head before merge.
+
 ### 6. `--comment`
 
 Needs a `PR`; without one, say so and skip. No `medium` or `high` finding → skip, `commented: 0`. Otherwise run, as one command:
@@ -97,7 +101,7 @@ with one object for every reported finding with severity `medium` or `high`. The
 
 ### 7. `--fix`
 
-Show the reported findings as a numbered table (`# │ axis │ file:line │ severity │ confidence │ fix`); `high`/`medium` with `high`/`medium` confidence default to apply, the rest to skip. One gate (AskUserQuestion: "Apply the defaults?" apply / edit / skip all). Invoke `sdlc-kit:implement` in **review mode** with the approved items (id, file:line, fix). It returns after green local checks and a local commit.
+Show the reported findings as a numbered table (`# │ axis │ file:line │ severity │ confidence │ fix`); `high`/`medium` with `high`/`medium` confidence default to apply, the rest to skip. One gate (AskUserQuestion: "Apply the defaults?" apply / edit / skip all). Invoke `sdlc-kit:implement` in **review mode** with the approved items (id, file:line, fix). It returns after green local checks and a local commit. Pushing it is a gate action when the branch is shared: `asks.sh check push <owner/repo>@<branch>` first ([Asks](../sdlc/SKILL.md#asks)).
 
 ## Unattended
 
