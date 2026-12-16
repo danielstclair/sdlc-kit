@@ -12,7 +12,8 @@ INTERVAL=${INTERVAL:-30}
 TIMEOUT=${TIMEOUT:-5400}
 NO_RUNS_GRACE=${NO_RUNS_GRACE:-300}
 deadline=$(( $(date +%s) + TIMEOUT ))
-started=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+OWNER=${REPO%/*}
+NAME=${REPO#*/}
 
 # A network blip mid-watch must not end a 90-minute wait.
 gh() { local _; for _ in 1 2 3 4; do command gh "$@" && return; sleep "${RETRY_SLEEP:-10}"; done; command gh "$@"; }
@@ -24,16 +25,29 @@ tick() {
 
 field() { jq -r ".$1" <<<"$2"; }
 
+base=$(gh pr view "$PR" --repo "$REPO" --json baseRefName --jq .baseRefName)
+queue=$(gh api graphql \
+  -f query='query($o:String!,$n:String!,$b:String!){repository(owner:$o,name:$n){mergeQueue(branch:$b){id}}}' \
+  -f o="$OWNER" -f n="$NAME" -f b="$base" \
+  --jq '.data.repository.mergeQueue.id // empty')
+
+misses=0
 while :; do
-  state=$(gh pr view "$PR" --repo "$REPO" --json state --jq .state)
+  read -r state entry < <(gh api graphql \
+    -f query='query($o:String!,$n:String!,$p:Int!){repository(owner:$o,name:$n){pullRequest(number:$p){state mergeQueueEntry{id}}}}' \
+    -f o="$OWNER" -f n="$NAME" -F p="$PR" \
+    --jq '.data.repository.pullRequest | "\(.state) \(.mergeQueueEntry.id // "none")"')
   [ "$state" = MERGED ] && break
   [ "$state" = CLOSED ] && { echo "RESULT=closed"; exit 10; }
-  mq=$(gh run list --repo "$REPO" --event merge_group --limit 50 \
-         --json databaseId,headBranch,conclusion,url,createdAt \
-         --jq "[.[] | select((.headBranch | test(\"/pr-$PR-\")) and .conclusion == \"failure\" and .createdAt >= \"$started\")][0] // empty")
-  if [ -n "$mq" ]; then
-    echo "RUN_ID=$(field databaseId "$mq")"
-    echo "RUN_URL=$(field url "$mq")"
+  if [ -n "$queue" ] && [ "$entry" = none ]; then misses=$((misses + 1)); else misses=0; fi
+  if [ "$misses" -ge 2 ]; then
+    mq=$(gh run list --repo "$REPO" --event merge_group --limit 100 \
+           --json databaseId,headBranch,url,createdAt \
+           --jq "[.[] | select(.headBranch | test(\"/pr-$PR-\"))] | sort_by(.createdAt) | last // empty")
+    if [ -n "$mq" ]; then
+      echo "RUN_ID=$(field databaseId "$mq")"
+      echo "RUN_URL=$(field url "$mq")"
+    fi
     echo "RESULT=mq_failed"
     exit 10
   fi
