@@ -98,6 +98,7 @@ agent prover sonnet high "Read, Grep, Glob, Bash, Write, Edit, mcp__playwright__
 check "prover: never production" 'body prover | grep -qF "Production, never"'
 check "prover: sets DIR up with setup-deps.sh" 'body prover | grep -qF "implement/setup-deps.sh"'
 check "prover: never prints env files" 'body prover | grep -qF "use them, never show them"'
+check "prover: blocks third-party hosts" 'body prover | grep -qF "context.route"'
 check "implementer: worktree commits" 'body implementer | grep -qF "worktree"'
 check "consultant: body has ESCALATE:" 'body consultant | grep -qF "ESCALATE:"'
 
