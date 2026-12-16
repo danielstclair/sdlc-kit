@@ -83,7 +83,15 @@ Close with one sentence per axis naming its worst finding, or "clean".
 
 ### 6. `--comment`
 
-Needs a `PR`; without one, say so and skip. Pipe `[{path, line, body}]` for every reported finding with severity `medium` or `high` into `bash ${CLAUDE_PLUGIN_ROOT}/skills/review/pending-review.sh <owner/repo> <N>`. Body: `[<axis>] <issue> — <fix>`. The script opens one pending GitHub review pinned to the PR head: findings on diff lines become inline comments, the rest a list in the review body. Print its output line. A pending review is visible only to the user until they submit it on GitHub; never submit it. Exit 1 means the user already has a pending review on the PR: print the output and skip. `commented` counts the findings sent.
+Needs a `PR`; without one, say so and skip. No `medium` or `high` finding → skip, `commented: 0`. Otherwise run, as one command:
+
+```
+bash ${CLAUDE_PLUGIN_ROOT}/skills/review/pending-review.sh <owner/repo> <N> <<'EOF'
+[{"path": "...", "line": 0, "body": "[<axis>] <issue> — <fix>"}]
+EOF
+```
+
+with one object for every reported finding with severity `medium` or `high`. The script opens one pending GitHub review pinned to the PR head: findings on diff lines become inline comments, the rest a list in the review body. Print its output line. A pending review is visible only to the user until they submit it on GitHub; never submit it. While it is pending, Sous can't submit its own drafts on that PR (GitHub allows one pending review per person), so say so when the user also has Sous drafts there. Exit `3`: the user already has a pending review on the PR; print the output and skip. Any other non-zero exit: print the error and skip. `commented` counts the findings posted (`0` on any skip).
 
 ### 7. `--fix`
 

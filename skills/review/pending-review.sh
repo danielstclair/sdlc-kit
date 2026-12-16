@@ -2,17 +2,23 @@
 # Usage: pending-review.sh owner/repo N < comments.json   ([{path, line, body}])
 # Opens a pending (unsubmitted) GitHub review on the PR, visible only to the caller until they submit it.
 # Comments on lines outside the diff's hunks go in the review body instead, because GitHub rejects them.
+# Exit 0: posted, or nothing to post. Exit 3: the caller already has a pending review on the PR. Other: failed.
 set -euo pipefail
 
-repo=$1 n=$2
+repo=${1:?usage: pending-review.sh owner/repo N < comments.json}
+n=${2:?usage: pending-review.sh owner/repo N < comments.json}
 comments=$(cat)
+if [ -z "$comments" ] || [ "$(jq length <<<"$comments")" -eq 0 ]; then
+  echo "nothing to comment"
+  exit 0
+fi
 
 me=$(gh api user --jq .login)
 existing=$(gh api "repos/$repo/pulls/$n/reviews" --paginate \
-  --jq "map(select(.state == \"PENDING\" and .user.login == \"$me\")) | .[0].html_url // empty" 2>/dev/null || true)
+  --jq "map(select(.state == \"PENDING\" and .user.login == \"$me\")) | .[0].html_url // empty" | head -1)
 if [ -n "$existing" ]; then
   echo "skipped: you already have a pending review on $repo#$n ($existing); submit or discard it, then rerun --comment"
-  exit 1
+  exit 3
 fi
 
 head=$(gh pr view "$n" --repo "$repo" --json headRefOid --jq .headRefOid)
@@ -36,4 +42,4 @@ payload=$(jq -n --arg head "$head" --argjson c "$comments" --argjson ok "$commen
 
 url=$(gh api "repos/$repo/pulls/$n/reviews" --method POST --input - --jq .html_url <<<"$payload")
 inline=$(jq '.comments | length' <<<"$payload")
-echo "pending review: $inline inline, $(($(jq length <<<"$comments") - inline)) in body · $url"
+echo "pending review: $inline inline, $(($(jq length <<<"$comments") - inline)) in body · $url · read every comment before you submit: the text comes from reviewers that read the PR's code"
