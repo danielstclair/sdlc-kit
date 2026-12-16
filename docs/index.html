@@ -444,7 +444,7 @@ footer .wrap { display: flex; justify-content: space-between; gap: 16px; flex-wr
       </div>
       <div class="card">
         <button class="card-toggle" aria-expanded="false"><span class="q">Several tickets, maybe across repos</span><span class="cmd">/sdlc KEY KEY…</span><span class="blurb">Factory mode: parallel runs with a live dashboard.</span><span class="plus" aria-hidden="true">+</span></button>
-        <div class="more"><div><p>Queues tickets from any number of repos behind one machine-wide limit. You approve every preview up front. Each ticket then runs as a background cook, and an expediter checks each PR against its ticket. A live dashboard shows where every run is. Factory mode only starts when you type the tickets yourself.</p></div></div>
+        <div class="more"><div><p>Queues tickets from any number of repos behind one machine-wide limit. You approve every preview up front. Each ticket then runs as a background cook, and an expediter checks each PR against its ticket. A live dashboard shows where every run is. Add <code>--away</code> to leave it running without waiting on you, or give one Jira epic key to run its open tickets. Factory mode only starts when you type the tickets yourself.</p></div></div>
       </div>
       <div class="card">
         <button class="card-toggle" aria-expanded="false"><span class="q">One task, minimum back-and-forth</span><span class="cmd">/stc-mode</span><span class="blurb">Skip The Chatter: picks and chains skills for you.</span><span class="plus" aria-hidden="true">+</span></button>
@@ -502,7 +502,7 @@ footer .wrap { display: flex; justify-content: space-between; gap: 16px; flex-wr
   <div class="wrap">
     <div class="eyebrow">Factory mode</div>
     <h2>Many tickets, one queue.</h2>
-    <p class="lede">Give <code>/sdlc</code> several tickets and it approves all the previews up front, then runs each one as a background <b>cook</b>. A machine-wide limit (default 2) keeps your laptop usable. An <b>expediter</b> reviews each PR before the cook addresses the feedback.</p>
+    <p class="lede">Give <code>/sdlc</code> several tickets and it approves all the previews up front, then runs each one as a background <b>cook</b>. A machine-wide limit (1 to 3, asked up front) keeps your laptop usable. With <code>--away</code>, nothing waits on you after that: a step that needs you ends the run as needs-you. An <b>expediter</b> reviews each PR before the cook addresses the feedback.</p>
 
     <div class="factory reveal" id="factoryDemo">
       <div class="factory-head">
@@ -511,7 +511,7 @@ footer .wrap { display: flex; justify-content: space-between; gap: 16px; flex-wr
       </div>
       <div class="lanes" id="lanes"></div>
     </div>
-    <p class="muted" style="font-size:14px;margin-top:14px">The live dashboard runs on <code>127.0.0.1:7433</code>. <code>/sdlc status</code>, <code>retry KEY</code>, <code>cancel KEY</code>, <code>clear</code> and <code>resume</code> manage the queue.</p>
+    <p class="muted" style="font-size:14px;margin-top:14px">The live dashboard runs on <code>127.0.0.1:7433</code>. <code>/sdlc status</code>, <code>retry KEY</code>, <code>cancel KEY</code>, <code>clear</code>, <code>resume</code> and <code>away off</code> manage the queue. Finished runs move to History after a day.</p>
 
     <div class="cast-title">The brigade</div>
     <div class="cast reveal">

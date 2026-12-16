@@ -8,6 +8,7 @@ H="${SDLC_FACTORY_HOME:-$HOME/.claude/sdlc-factory}"
 G="${SDLC_GUARD_DIR:-/tmp/sdlc-guard}"
 PLUGIN_ROOT="$(cd "$(dirname "$0")/../../.." && pwd)"
 STALE="${SDLC_FACTORY_STALE:-7200}"
+CLEAR_AFTER="${SDLC_FACTORY_CLEAR_AFTER:-86400}"
 TERMINAL=" ready needs-you failed cancelled "
 mkdir -p "$H/stage" "$H/runs" "$H/logs" "$H/expo" "$G"
 touch "$H/queue" "$H/history.jsonl"
@@ -19,6 +20,7 @@ alive() { [ -n "${1:-}" ] && kill -0 "$1" 2>/dev/null; }
 in_queue() { cut -f1 "$H/queue" | grep -qx "$1"; }
 dir_of() { awk -F'\t' -v k="$1" '$1 == k { d = $2 } END { print d }' "$H/queue"; }
 max() { cat "$H/max" 2>/dev/null || echo 2; }
+is_away() { [ -f "$H/away" ]; }
 mtime() { stat -f %m "$1" 2>/dev/null || stat -c %Y "$1" 2>/dev/null || echo 0; }
 
 # The Claude Code process running the calling session: its workers die with it.
@@ -58,7 +60,7 @@ merge_run() {
   jq "$@" "$filter" "$f" > "$f.tmp" && mv "$f.tmp" "$f"
 }
 
-write_state() {
+build_state() {
   local key dir batch run url
   while IFS=$'\t' read -r key dir batch; do
     [ -n "$key" ] || continue
@@ -69,10 +71,23 @@ write_state() {
     jq -n --arg key "$key" --arg dir "$dir" --arg batch "$batch" --arg url "$url" --arg stage "$(stage_of "$key")" --slurpfile r "$run" \
       '{key: $key, dir: $dir, repo: ($dir | split("/") | last), batch: $batch, url: (if $url == "" then null else $url end)}
         + ($r[0] // {}) + {stage: $stage}'
-  done < "$H/queue" | jq -s --slurpfile hist "$H/history.jsonl" --argjson max "$(max)" \
+  done < "$H/queue" | jq -s --slurpfile hist "$H/history.jsonl" --argjson max "$(max)" --argjson clear_after "$CLEAR_AFTER" --argjson away "$(is_away && echo true || echo false)" \
       --argjson runner "$([ -n "$(active)" ] && echo true || echo false)" \
-      '{now: now, max: $max, runner: $runner, tickets: ., history: $hist}' > "$H/state.json.$$" \
+      '{now: now, max: $max, clear_after: $clear_after, away: $away, runner: $runner, tickets: ., history: $hist}' > "$H/state.json.$$" \
     && mv "$H/state.json.$$" "$H/state.json"
+}
+
+# Finished runs that ended more than $CLEAR_AFTER seconds ago move from the queue to history.
+write_state() {
+  build_state
+  local old
+  old=$(jq -r --arg t "$TERMINAL" --argjson after "$CLEAR_AFTER" '.now as $now | .tickets[]
+    | select((.stage as $s | $t | contains(" \($s) ")) and .ended != null and $now - .ended > $after) | .key' "$H/state.json")
+  [ -n "$old" ] || return 0
+  jq -c --arg k "$old" '.tickets[] | select(.key as $x | $k | split("\n") | index($x))' "$H/state.json" >> "$H/history.jsonl"
+  awk -F'\t' -v k="$old" 'BEGIN { n = split(k, a, "\n"); for (i = 1; i <= n; i++) d[a[i]] = 1 } !($1 in d)' "$H/queue" > "$H/queue.tmp" \
+    && mv "$H/queue.tmp" "$H/queue"
+  build_state
 }
 
 dashboard() {
@@ -123,8 +138,9 @@ claim() {
     jq -n --arg o "$owner" --arg k "$key" \
       '{started: now, owner: (if $o == "" then null else ($o | tonumber) end),
         resume: "SendMessage to cook-\($k), or /sdlc retry \($k)"}' > "$H/runs/$key.json"
-    rm -f "$G/$key.denied" "$G/$key.allow-workflows" "$H/expo/$key".*
+    rm -f "$G/$key.denied" "$G/$key.allow-workflows" "$G/$key.away" "$H/expo/$key".*
     touch "$G/$key.unattended"
+    is_away && touch "$G/$key.away"
     echo preflight > "$H/stage/$key"
     printf '%s\t%s\n' "$key" "$(dir_of "$key")"
     running=$((running + 1))
@@ -139,7 +155,7 @@ finish() {
   [ -s "$log" ] && mv "$log" "$H/logs/$key.$(date +%Y%m%d-%H%M%S).log"
   cat > "$log"
   cp "$G/$key.denied" "$H/logs/$key.denied" 2>/dev/null || rm -f "$H/logs/$key.denied"
-  rm -f "$G/$key.unattended" "$G/$key.allow-workflows" "$G/$key.denied"
+  rm -f "$G/$key.unattended" "$G/$key.allow-workflows" "$G/$key.denied" "$G/$key.away"
   [ "$(stage_of "$key")" = cancelled ] && { write_state; return; }
   handoff=$(sed -n 's/^SDLC-HANDOFF: *//p' "$log" | tail -1)
   printf '%s' "$handoff" | jq -e 'type == "object"' >/dev/null 2>&1 || handoff=null
@@ -254,7 +270,7 @@ enqueue() {
 
 status() {
   write_state
-  echo "live runs: $(active | wc -l | tr -d ' ') (max $(max))"
+  echo "live runs: $(active | wc -l | tr -d ' ') (max $(max))$(is_away && echo ' · away mode')"
   alive "$(cat "$H/dashboard.pid" 2>/dev/null)" && echo "dashboard: $(cat "$H/dashboard.url")"
   jq -r '.now as $now | ["KEY", "REPO", "STAGE", "ELAPSED", "PR", "CI", "NEXT"],
     (.tickets[] | [.key, .repo, .stage,
@@ -280,9 +296,26 @@ cancel() {
   in_queue "$key" || { echo "$key is not queued"; exit 1; }
   merge_run "$key" '. + {ended: now, stage: "cancelled", last_stage: $last}' --arg last "$(stage_of "$key")"
   echo cancelled > "$H/stage/$key"
-  rm -f "$G/$key.unattended" "$G/$key.allow-workflows"
+  rm -f "$G/$key.unattended" "$G/$key.allow-workflows" "$G/$key.away"
   write_state
   echo "cancelled $key (stop its cook-$key and expo-$key workers)"
+}
+
+# Away mode: repo `ask` rules become denials for every live and future run, so no run waits on a human.
+away() {
+  local key
+  case "${1:-}" in
+    on)
+      touch "$H/away"
+      for key in $(active); do touch "$G/$key.away"; done
+      echo "away mode on: repo ask rules now deny; runs that hit one end needs-you" ;;
+    off)
+      rm -f "$H/away"
+      for key in $(cut -f1 "$H/queue"); do rm -f "$G/$key.away"; done
+      echo "away mode off" ;;
+    *) is_away && echo "away mode on" || echo "away mode off" ;;
+  esac
+  write_state
 }
 
 clear_done() {
@@ -314,5 +347,6 @@ case "$cmd" in
   retry) retry "$@" ;;
   cancel) cancel "$@" ;;
   clear) clear_done ;;
-  *) echo "usage: run.sh enqueue KEY@DIR... | repo org/name | preflight DIR [KEY] | claim [MAX] | pass KEY <cook-report | expo KEY <expo-report | expo-take KEY | finish KEY <report | dashboard | status | retry KEY | cancel KEY | clear" >&2; exit 2 ;;
+  away) away "$@" ;;
+  *) echo "usage: run.sh enqueue KEY@DIR... | repo org/name | preflight DIR [KEY] | claim [MAX] | pass KEY <cook-report | expo KEY <expo-report | expo-take KEY | finish KEY <report | dashboard | status | retry KEY | cancel KEY | clear | away [on|off]" >&2; exit 2 ;;
 esac

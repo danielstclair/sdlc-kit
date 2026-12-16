@@ -1,7 +1,7 @@
 ---
 name: sdlc
 description: "Take a feature from ticket to reviewed PR with a single human gate: the ticket preview. Then implement in a worktree, deliver, and fix CI and review feedback unattended. Typed with several tickets, runs them in parallel as factory mode. Jira, Linear, GitHub or Sous."
-argument-hint: "[KEY | \"what to build\"] | [MAX=n] KEY[@/repo/path]... | status | retry KEY | cancel KEY | clear | resume"
+argument-hint: "[KEY | EPIC-KEY | \"what to build\"] | [--away] [MAX=n] KEY[@/repo/path]... | status | retry KEY | cancel KEY | clear | resume | away off"
 when_to_use:
   - /sdlc
   - ticket to PR
@@ -18,11 +18,12 @@ On Codex, follow the [Codex runtime notes](../codex.md) for tool calls and skill
 Factory mode runs several tickets as background cooks. It starts only from a command the user typed, never from your own reading of a request:
 
 - The user's own message is `/sdlc`, `/sdlc-kit:sdlc` or the `/sdlc-factory` alias, and its arguments are exactly one of these, with nothing else:
-  - `status`, `clear` or `resume` alone, or `retry <KEY>` or `cancel <KEY>`;
-  - an optional `MAX=n` and items, each a bare ticket key, a `KEY@/abs/path` or a separately quoted description, where there are two or more items, or the one item is a `KEY@/abs/path`, or `MAX=n` is given;
+  - `status`, `clear`, `resume` or `away off` alone, or `retry <KEY>` or `cancel <KEY>`;
+  - an optional `--away`, an optional `MAX=n` and items, each a bare ticket key, a `KEY@/abs/path` or a separately quoted description, where there are two or more items, or the one item is a `KEY@/abs/path`, or `--away` or `MAX=n` is given;
 
   → Read [`factory.md`](factory.md) and follow it with those arguments. Stop reading here.
 - The user's own message is `/stc-mode` or `/sdlc-kit:stc-mode`, and stc-mode handed this skill two or more tickets → the same. stc-mode hands off before its own gate, so factory's gate phase is the only approval.
+- The user's own message is `/sdlc` (or an alias above) with exactly one bare Jira key, and `acli jira workitem view <KEY> --fields issuetype --json | jq -r .fields.issuetype.name` prints `Epic` → list its open children with `acli jira workitem search --jql "parent = <KEY> AND statusCategory != Done" --fields key,summary,status --json --paginate`, then ask (AskUserQuestion: "<KEY> is an epic with N open tickets: <keys>. Run them in parallel in factory mode?"; options `Factory mode (Recommended)`, `Factory mode, away`, `Just the epic`, `Stop`). Factory mode → Read [`factory.md`](factory.md) and follow it with the child keys as items (plus `--away` for the away option); this answer is the user's command. `Just the epic` → the single-ticket run below. No open children → say so and run the single-ticket run below.
 - Anything else, such as one bare key or a description that mentions ticket keys or starts with a subcommand word, → the single-ticket run below.
 - You reached this skill any other way and the request names several tickets → do not start factory mode and do not read `factory.md`. Print `Several tickets run in parallel only when you type it: /sdlc <KEY> <KEY>…` and stop.
 - A factory worker prompt (`Factory run. Cook <KEY> in repo <dir>.`) → the single-ticket run below, as a factory run.
