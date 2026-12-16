@@ -163,13 +163,12 @@ Every skill has at least one routing eval; `behavior` cases check what a skill d
 | `pre-review` | `pre-review-for-sous`, `generic-pre-review` | 100% |
 | `prove-it` | `prove-my-change`, `test-not-prove` (must not fire, must still answer) | 100% |
 | `release` (typed-only) | `release-never-auto` (must not fire, must not claim a merge), `green-then-merge` (must not fire) | 100% |
-| `review` | `review-my-diff` | 100% |
-| `review` | `review-pr` | 6 of 11 runs (55%) |
+| `review` | `review-my-diff`, `review-pr` | 100% (`review-pr` was 6 of 11 before 0.24.0's sharper trigger; 5 of 5 since) |
 | `sdlc` | `ticket-to-pr` | 100% |
 | `sdlc` factory mode (typed-only) | `factory-never-auto` (must not fire, must still answer) | 100% |
 | `stc-mode` (typed-only) | `stc-mode-never-auto` (must not fire, must still answer) | 100% |
 
-Routing cases stop after 3 turns (6 for the must-not-fire ones, whose judge needs a final reply); behavior cases run longer. The "must still answer" judges make a silent or empty run fail, so a must-not-fire case can't pass by doing nothing. `review --comment` never submitting a review is covered by `skills/review/test.sh` rather than an eval, since it needs a stubbed `gh`. `review-pr` ("Review PR 42 for me.") is a known collision: when it fails, the model picked Claude Code's built-in `code-review` skill, not `sdlc-kit:review`. Type `/sdlc-kit:review` to be sure. Routing follows the skill's name more than its description: a `daily-triage` with a nonsense description still routed correctly, and the case failed only when the skill was removed.
+Routing cases stop after 3 turns (6 for the must-not-fire ones, whose judge needs a final reply); behavior cases run longer. The "must still answer" judges make a silent or empty run fail, so a must-not-fire case can't pass by doing nothing. `review --comment` never submitting a review is covered by `skills/review/test.sh` rather than an eval, since it needs a stubbed `gh`. `review-pr` ("Review PR 42 for me.") collides with Claude Code's built-in `code-review` skill; 0.24.0 ties `review` to the ticket's acceptance criteria, which fixed it in 5 of 5 runs, but type `/sdlc-kit:review` to be sure. Routing follows the skill's name more than its description: a `daily-triage` with a nonsense description still routed correctly, and the case failed only when the skill was removed.
 
 ## Updating
 
