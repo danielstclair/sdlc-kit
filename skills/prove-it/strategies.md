@@ -5,6 +5,7 @@ The fallback when the repo has no verification skill and no convention covers th
 | Change | Proof | Evidence |
 |---|---|---|
 | Frontend (components, pages, styles) | Start the dev server on a free port; `@playwright/test` spec driving the changed flow as a user, `video: 'on'` | spec, video, screenshots, trace on failure |
+| Server-rendered output (SSR/SSG markup, meta tags, crawler-visible content) | Start the server; fetch the raw HTML with `curl` or Playwright's `request.get` (no JS) and assert on it. Server-side states come from the repo's mock server, fixtures or test backend; `page.route` can't reach the server's own calls | raw HTML, assertions, plus a browser run for the hydrated view |
 | GitHub Actions workflow | `actionlint`; `act -n` (dry run) for the triggering event, or `act -j <job>` when the job runs locally without secrets | lint output, job graph, act log |
 | Other CI config (CircleCI, GitLab, Buildkite) | The provider's local validator (`circleci config validate`, `gitlab-ci-local --list`) | validator output |
 | CLI or script | Build it, run the changed commands with realistic args, including a bad input | commands, stdout/stderr, exit codes |

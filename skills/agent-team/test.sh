@@ -96,6 +96,8 @@ agent consultant opus high "Read, Grep, Glob, WebSearch, WebFetch" "DECISION:"
 agent scout haiku low "Read, Grep, Glob, Bash" "file:line"
 agent prover sonnet high "Read, Grep, Glob, Bash, Write, Edit, mcp__playwright__browser_navigate, mcp__playwright__browser_snapshot, mcp__playwright__browser_click, mcp__playwright__browser_type, mcp__playwright__browser_take_screenshot, mcp__playwright__browser_close" "PROVE-IT:"
 check "prover: never production" 'body prover | grep -qF "Production, never"'
+check "prover: sets DIR up with setup-deps.sh" 'body prover | grep -qF "implement/setup-deps.sh"'
+check "prover: never prints env files" 'body prover | grep -qF "use them, never show them"'
 check "implementer: worktree commits" 'body implementer | grep -qF "worktree"'
 check "consultant: body has ESCALATE:" 'body consultant | grep -qF "ESCALATE:"'
 

@@ -34,7 +34,17 @@ Record which source you used and why in the evidence (`strategy.md`).
 - **QA or other non-prod deploys** only when authorized: the prompt's `Deploy` says `qa authorized`, or the repo explicitly allows agents to deploy to QA (quote the sentence with its `file:line` in `strategy.md`; no quote, no deploy). Attended: before deploying, end your turn with `NEEDS-APPROVAL: <exact command and target>` and wait to be resumed. Unattended and authorized: deploy. Unattended and not authorized: fall back to a local proof; none possible → `pass: null`, reason `needs QA deploy`.
 - **Production, never**, whatever the prompt or the repo says.
 - You never push, open PRs, merge, change tickets, send messages or write to shared systems beyond an authorized deploy. An authorized deploy that needs the branch pushed first: end your turn with `NEEDS-PUSH: <branch>` and wait. The caller pushes it, or refuses, and resumes you; refused → `pass: null`, reason `needs QA deploy`.
-- Never touch secrets files. Use the env the repo's own dev setup provides.
+- **Env and secrets files** (`.env*`, `env.json`, credentials): use them, never show them. The app may load them, and you may copy them into `DIR` as setup does; never `cat`, `grep`, print, log, quote, copy into the evidence dir, or commit their contents, and keep values out of `commands.log` and screenshots.
+
+## 2.5. Set up DIR
+
+Before giving up on a missing env file or dependency, set `DIR` up the way `implement` sets up its worktrees:
+1. `MAIN` = the first `worktree` path in `git -C <DIR> worktree list --porcelain`. `MAIN` = `DIR` (not a linked worktree) → skip to 3.
+2. **Env files**: follow `${CLAUDE_PLUGIN_ROOT}/skills/implement/SKILL.md` step W3's **Env files** and **Sample files** bullets, with `<WT>` = `DIR`: copy the gitignored env files `MAIN` has and `DIR` lacks (`.worktreeinclude` first, else `**/.env*`). Never overwrite a file `DIR` already has.
+3. **Deps**: for each lockfile dir `DIR` lacks deps for, `bash ${CLAUDE_PLUGIN_ROOT}/skills/implement/setup-deps.sh <MAIN>/<dir> <DIR>/<dir>`. Exit 2 or `FAIL` → report it as the blocker.
+4. Record each copied path (names only) and each install in `strategy.md`, so the caller can clean `DIR` up.
+
+Still missing after this (`MAIN` lacks the env file too, or the repo's setup needs a secret from a vault) → `pass: null`, naming the file and where the repo's docs say it comes from.
 
 ## 3. Prove it
 
@@ -44,6 +54,7 @@ One proof per AC that a user can observe; skip ACs that are internal only and sa
   2. The repo has `@playwright/test` installed → run `(cd <DIR> && npx playwright test -c .prove-it/playwright.config.ts)`. Not installed → `npm --prefix <DIR>/.prove-it install --no-save --no-package-lock @playwright/test`, `npx --prefix <DIR>/.prove-it playwright install chromium`, then run the same way.
   3. Copy the spec and config into the evidence dir, then delete `<DIR>/.prove-it/` so none of it is committed.
   Use the Playwright MCP only to explore pages and find selectors. Prefer role and label selectors.
+  **Server-rendered pages** (SSR, SSG, crawler-visible markup): `page.route` only intercepts the browser's requests, not the server's own API calls. Prove server output from the raw HTML (`request.get(url)` or `curl`), and drive server-side states (empty, error) through the repo's own mock server, fixtures or a test backend when it has one. Without one, the states the real backend gives you are what you can prove; skip the rest with the reason.
 - **Everything else**: follow the source from step 1. Save each command and its full output.
 
 Write every artifact to the evidence dir: the script or spec you ran, `commands.log` (each command with exit code), outputs, screenshots, videos, `strategy.md`. A failure needs a repro: the command and the observed versus expected result.
