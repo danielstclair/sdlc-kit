@@ -64,16 +64,16 @@ check "all runs green → deployed" 'out=$(W); [ $? = 0 ] && grep -qx RESULT=dep
 queue
 echo "[$(mq_run 8 failure 2030-01-01T00:00:00Z)]" > "$F/mq.json"
 pr_state OPEN '{"id":"E"}'
-check "re-enqueued PR still queued keeps waiting past an earlier failed run" 'out=$(TIMEOUT=0 W); [ $? = 30 ] && grep -qx RESULT=timeout <<<"$out" && ! grep -q RUN_ID <<<"$out"'
+check "re-enqueued PR still queued keeps waiting past an earlier failed run" 'out=$(TIMEOUT=1 W); [ $? = 30 ] && grep -qx RESULT=timeout <<<"$out" && ! grep -q RUN_ID <<<"$out"'
 echo "[$(mq_run 8 failure 2030-01-01T00:00:00Z),$(mq_run 9 cancelled 2030-01-02T00:00:00Z)]" > "$F/mq.json"
 pr_state OPEN
 check "PR out of the queue after a cancelled run → mq_failed with the newest run" 'out=$(W); [ $? = 10 ] && grep -qx RESULT=mq_failed <<<"$out" && grep -qx RUN_ID=9 <<<"$out" && grep -qx RUN_URL=mq9 <<<"$out"'
-echo '[]' > "$F/mq.json"
-check "PR out of the queue with no queue run → mq_failed without RUN_ID" 'out=$(W); [ $? = 10 ] && grep -qx RESULT=mq_failed <<<"$out" && ! grep -q RUN_ID <<<"$out"'
+echo "[$(mq_run 6 failure 2000-01-01T00:00:00Z)]" > "$F/mq.json"
+check "PR out of the queue with no queue run since the watch began → mq_failed without RUN_ID" 'out=$(W); [ $? = 10 ] && grep -qx RESULT=mq_failed <<<"$out" && ! grep -q RUN_ID <<<"$out"'
 check "one poll out of the queue is not yet a failure" 'out=$(TIMEOUT=0 W); [ $? = 30 ] && grep -qx RESULT=timeout <<<"$out"'
 noqueue
 echo "[$(mq_run 9 failure 2030-01-02T00:00:00Z)]" > "$F/mq.json"
-check "repo without a merge queue waits for the direct merge" 'out=$(TIMEOUT=0 W); [ $? = 30 ] && grep -qx RESULT=timeout <<<"$out"'
+check "repo without a merge queue waits for the direct merge" 'out=$(TIMEOUT=1 W); [ $? = 30 ] && grep -qx RESULT=timeout <<<"$out"'
 pr_state CLOSED
 check "closed PR → closed" 'out=$(W); [ $? = 10 ] && grep -qx RESULT=closed <<<"$out"'
 pr_state MERGED

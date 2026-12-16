@@ -12,6 +12,8 @@ INTERVAL=${INTERVAL:-30}
 TIMEOUT=${TIMEOUT:-5400}
 NO_RUNS_GRACE=${NO_RUNS_GRACE:-300}
 deadline=$(( $(date +%s) + TIMEOUT ))
+started=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+OUT_OF_QUEUE_POLLS_TO_FAIL=2
 OWNER=${REPO%/*}
 NAME=${REPO#*/}
 
@@ -31,7 +33,7 @@ queue=$(gh api graphql \
   -f o="$OWNER" -f n="$NAME" -f b="$base" \
   --jq '.data.repository.mergeQueue.id // empty')
 
-misses=0
+polls_out_of_queue=0
 while :; do
   read -r state entry < <(gh api graphql \
     -f query='query($o:String!,$n:String!,$p:Int!){repository(owner:$o,name:$n){pullRequest(number:$p){state mergeQueueEntry{id}}}}' \
@@ -39,11 +41,11 @@ while :; do
     --jq '.data.repository.pullRequest | "\(.state) \(.mergeQueueEntry.id // "none")"')
   [ "$state" = MERGED ] && break
   [ "$state" = CLOSED ] && { echo "RESULT=closed"; exit 10; }
-  if [ -n "$queue" ] && [ "$entry" = none ]; then misses=$((misses + 1)); else misses=0; fi
-  if [ "$misses" -ge 2 ]; then
+  if [ -n "$queue" ] && [ "$entry" = none ]; then polls_out_of_queue=$((polls_out_of_queue + 1)); else polls_out_of_queue=0; fi
+  if [ "$polls_out_of_queue" -ge "$OUT_OF_QUEUE_POLLS_TO_FAIL" ]; then
     mq=$(gh run list --repo "$REPO" --event merge_group --limit 100 \
            --json databaseId,headBranch,url,createdAt \
-           --jq "[.[] | select(.headBranch | test(\"/pr-$PR-\"))] | sort_by(.createdAt) | last // empty")
+           --jq "[.[] | select((.headBranch | test(\"/pr-$PR-\")) and .createdAt >= \"$started\")] | sort_by(.createdAt) | last // empty")
     if [ -n "$mq" ]; then
       echo "RUN_ID=$(field databaseId "$mq")"
       echo "RUN_URL=$(field url "$mq")"
