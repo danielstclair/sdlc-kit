@@ -8,8 +8,14 @@ fails=0
 check() { if eval "$2"; then echo "ok    $1"; else echo "FAIL  $1"; fails=$((fails + 1)); fi; }
 trap 'rm -rf "$T"' EXIT
 
-JQ_DIR="$(dirname "$(command -v jq)")"
-export HOME="$T/home" PATH="$JQ_DIR:/usr/bin:/bin" SDLC_FACTORY_HOME="$T/factory" AGENT_TEAM_HOME="$T/team"
+# A PATH with the system tools but never gh or sous (CI runners ship gh in /usr/bin).
+mkdir -p "$T/sys"
+ln -s "$(command -v jq)" "$T/sys/jq"
+for f in /usr/bin/* /bin/*; do
+  case "${f##*/}" in gh|sous) continue ;; esac
+  [ -e "$T/sys/${f##*/}" ] || ln -s "$f" "$T/sys/${f##*/}"
+done
+export HOME="$T/home" PATH="$T/sys" SDLC_FACTORY_HOME="$T/factory" AGENT_TEAM_HOME="$T/team"
 unset DAILY_TRIAGE_PLANNING_DIR
 mkdir -p "$HOME" "$T/empty" "$SDLC_FACTORY_HOME/stage" "$SDLC_FACTORY_HOME/runs"
 run() { (cd "${1:-$T/empty}" && bash "$GATHER"); }

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# shellcheck disable=SC2016
+# shellcheck disable=SC2016,SC2034
 set -uo pipefail
 
 CI="$(cd "$(dirname "$0")" && pwd)/ci.sh"

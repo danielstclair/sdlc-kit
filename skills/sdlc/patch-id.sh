@@ -15,7 +15,7 @@ if [ "${1:-}" = clear ]; then
   exit 0
 fi
 [ $# = 2 ] || [ $# = 4 ] || { [ $# = 5 ] && [ "$5" = proof ]; } || usage
-id=$(git -C "$1" diff "origin/$2...HEAD" | git patch-id --stable | cut -d' ' -f1) || exit 1
+id=$(git -C "$1" diff "origin/$2...HEAD" | git -C "$1" patch-id --stable | cut -d' ' -f1) || exit 1
 [ -n "$id" ] || { echo "patch-id.sh: no change against origin/$2 in $1" >&2; exit 1; }
 f="$home/${4:-}"
 [ "${5:-}" = proof ] && f="$(proof_file "$4")"

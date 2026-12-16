@@ -97,7 +97,11 @@ dashboard() {
   fi
   echo "$pid" > "$H/dashboard.pid"
   echo "http://127.0.0.1:$port/" > "$H/dashboard.url"
-  [ -n "${SDLC_FACTORY_NO_OPEN:-}" ] || open "http://127.0.0.1:$port/"
+  if [ -z "${SDLC_FACTORY_NO_OPEN:-}" ]; then
+    if [ "$(uname)" = Darwin ]; then open "http://127.0.0.1:$port/"
+    elif command -v xdg-open >/dev/null; then xdg-open "http://127.0.0.1:$port/" >/dev/null 2>&1 &
+    fi
+  fi
 }
 
 # The lock dir holds its owner's PID; a waiter takes it over only once that process is gone.
@@ -306,7 +310,7 @@ status() {
       (if .started then "\((((.ended // $now) - .started) / 60) | floor)m" else "-" end),
       (.handoff.pr // "-"), (.handoff.ci // "-"),
       (if .stage == "needs-you" or .stage == "failed" then "\(.blockers[0].blocker // "") → \(.resume)" else "-" end)])
-    | @tsv' "$H/state.json" | column -t -s $'\t'
+    | @tsv' "$H/state.json" | if command -v column >/dev/null; then column -t -s $'\t'; else cat; fi
 }
 
 retry() {
