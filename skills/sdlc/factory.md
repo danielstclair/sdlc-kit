@@ -9,7 +9,7 @@ On Codex, follow the [Codex runtime notes](../codex.md) for tool calls and skill
 **Arguments:** the `/sdlc` arguments — one of:
 - `status` → `bash $RUN status`; print its output, then the **Status** extras.
 - `retry KEY` → `bash $RUN retry KEY`, then step 5 for it. `cancel KEY` → stop its `cook-KEY` and `expo-KEY` workers, then run `bash $RUN cancel KEY` to disarm the guard. If a live worker is owned by another session, direct the user to cancel it from that session. `clear` → `bash $RUN clear`. `away off` → `bash $RUN away off`. Print the output.
-- Optional `--away` (see **Away mode**), optional `MAX=n` (`1`–`3`, machine-wide; asked for at step 4 when omitted), then any mix of ticket keys (Jira, Linear or GitHub `GH-<n>`, which resolves in the cwd repo unless given `@path`), `KEY@/abs/repo/path`, and quoted descriptions.
+- Optional `--away` (see **Away mode**), optional `MAX=n` (`1`–`3`, machine-wide; asked for at step 4 when omitted), then any mix of ticket keys (Jira, Linear, Sous or GitHub `GH-<n>`, which resolves in the cwd repo unless given `@path`), `KEY@/abs/repo/path`, and quoted descriptions.
 - `resume` → re-queue runs orphaned by a crash, reboot or closed session: step 5.
 
 ## Codex dispatch
@@ -43,7 +43,7 @@ Cooks and expediters are background subagents of this session and share its perm
 | Path | Meaning |
 |------|---------|
 | `queue` | `KEY<TAB>abs-repo-dir<TAB>batch-id` per line |
-| `stage/<KEY>` | `queued → preflight → implementing → pr-open → ci → at-the-pass → fixing-review → ready \| needs-you \| failed \| cancelled` |
+| `stage/<KEY>` | `queued → preflight → implementing → pr-open → ci → at-the-pass → fixing-review → done → ready \| needs-you \| failed \| cancelled` (`done` is the cook's last stage; `finish` turns it into `ready` or `needs-you`) |
 | `runs/<KEY>.json` | owner PID when available, start/end, parsed `SDLC-HANDOFF` (PR, diffstat, CI, findings, verify steps, `ticket`), `blockers`, `warnings` |
 | `expo/<KEY>.*` | the pass: `ticket.md` + `diff` the expediter reads, `patch` the diff's patch-id, `json` its findings until the cook's `pr-feedback` takes them (`taken.json`) |
 | `logs/<KEY>.log` | the worker's final report. Older runs kept as `<KEY>.<timestamp>.log`; `.denied` lists guard denials |
@@ -54,7 +54,7 @@ Cooks and expediters are background subagents of this session and share its perm
 
 **Throttle**: `bash $RUN claim [MAX]` prints `KEY<TAB>dir` for each queued key this session may start, keeping at most `MAX` live runs across every session on the machine. A run is live while its owner process is. Codex uses the no-owner rule, which considers the run live while its stage file changed in the last `SDLC_FACTORY_STALE` seconds (default 2h). Claiming writes `/tmp/sdlc-guard/<KEY>.unattended`, which arms the guard and marks the run as a factory run, and `factory-<KEY>.run`, which arms it across the ticket's repo; `finish` and `cancel` remove both.
 
-**Dashboard**: `$H/index.html` served on `127.0.0.1:${SDLC_FACTORY_PORT:-7433}` (random port if taken), polling `state.json`. `bash $RUN dashboard` starts it once and prints its URL; a live one is reused and never reopened. Every `run.sh` command moves `ready` and `cancelled` runs that ended more than a day ago off the dashboard into its History section.
+**Dashboard**: `$H/www/` (the page and a link to `state.json`, nothing else) served on `127.0.0.1:${SDLC_FACTORY_PORT:-7433}` (random port if taken), polling `state.json`. `bash $RUN dashboard` starts it once and prints its URL; a live one is reused and never reopened. Every `run.sh` command moves `ready` and `cancelled` runs that ended more than a day ago off the dashboard into its History section.
 
 ## Steps
 

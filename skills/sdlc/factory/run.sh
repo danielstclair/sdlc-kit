@@ -79,15 +79,18 @@ write_state() {
     && mv "$H/state.json.$$" "$H/state.json"
 }
 
+# Serves only www/ (the page and a state.json link), never the logs, tickets or diffs beside it.
 dashboard() {
-  cp "$PLUGIN_ROOT/skills/sdlc/factory/dashboard.html" "$H/index.html"
+  mkdir -p "$H/www"
+  cp "$PLUGIN_ROOT/skills/sdlc/factory/dashboard.html" "$H/www/index.html"
+  ln -sf ../state.json "$H/www/state.json"
   alive "$(cat "$H/dashboard.pid" 2>/dev/null)" && return
   local port="${SDLC_FACTORY_PORT:-7433}" pid
-  python3 -u -m http.server "$port" --bind 127.0.0.1 --directory "$H" > "$H/server.log" 2>&1 &
+  python3 -u -m http.server "$port" --bind 127.0.0.1 --directory "$H/www" > "$H/server.log" 2>&1 &
   pid=$!
   sleep 0.5
   if ! alive "$pid"; then
-    python3 -u -m http.server 0 --bind 127.0.0.1 --directory "$H" > "$H/server.log" 2>&1 &
+    python3 -u -m http.server 0 --bind 127.0.0.1 --directory "$H/www" > "$H/server.log" 2>&1 &
     pid=$! port=
     for _ in $(seq 50); do
       port=$(sed -n 's/.* port \([0-9]*\) .*/\1/p' "$H/server.log")

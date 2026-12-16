@@ -4,7 +4,6 @@ description: "Pick what to work on now: at most 3 picks from review requests, my
 when_to_use:
   - /daily-triage
   - what should I work on
-  - what's next
   - daily triage
   - pick my next task
 model: sonnet

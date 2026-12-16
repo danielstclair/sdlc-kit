@@ -121,6 +121,9 @@ check "gh failure -> pr unknown, never none" 'grep -qx "pr: unknown (gh unavaila
 printf '#!/bin/sh\nexit 0\n' > "$T/bin/gh"
 out=$(PATH="$T/bin:$PATH" bash $RESUME WEB-30 $T/repo)
 check "gh ok with no PR -> pr none" 'grep -qx "pr: none" <<<"$out"'
+jq '.repo = null' "$SDLC_KIT_HOME/runs/run-later.json" > "$T/r.json" && mv "$T/r.json" "$SDLC_KIT_HOME/runs/run-later.json"
+out=$(PATH="$T/bin:$PATH" bash $RESUME WEB-30 $T/repo)
+check "no recorded repo -> taken from REPO's origin" 'grep -qx "pr: none" <<<"$out"'
 bash $STAGE ci WEB-31 --recipe agent-team
 check "agent-team state ignored" '! bash $RESUME WEB-31 $T/repo >/dev/null'
 

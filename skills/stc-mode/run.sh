@@ -29,7 +29,10 @@ usage_of() {
 transcript_of() {
   local hits=("$TRANSCRIPTS"/*/*.jsonl)
   [ ${#hits[@]} -gt 0 ] || return 0
-  grep -lF "stc-mode/run.sh on $1 " "${hits[@]}" 2>/dev/null | xargs ls -t 2>/dev/null | head -1
+  local f
+  grep -lF "stc-mode/run.sh on $1 " "${hits[@]}" 2>/dev/null | while IFS= read -r f; do
+    printf '%s\t%s\n' "$(stat -f %m "$f" 2>/dev/null || stat -c %Y "$f")" "$f"
+  done | sort -rn | head -1 | cut -f2-
 }
 
 step_tokens() {

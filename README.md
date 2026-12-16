@@ -13,7 +13,7 @@ Tour of the pipeline, skills and guardrails: **[danielstclair.github.io/sdlc-kit
 | several tickets, maybe across repos | `/sdlc-kit:sdlc KEY KEY…` (factory mode) |
 | a task with no ticket, or research | `/sdlc-kit:agent-team` |
 | a ticket to write up for someone else | `/sdlc-kit:create-ticket` |
-| a ticket you want summarized in this session | `/sdlc-kit:fetch-ticket` |
+| a ticket you want summarized in this session (read-only; `implement` passes `--start` to move it to In Progress) | `/sdlc-kit:fetch-ticket` |
 | a ticket you want to code yourself, step by step | `/sdlc-kit:implement` then `/sdlc-kit:deliver` |
 | a PR with red CI | `/sdlc-kit:check-pr` |
 | a PR with review comments | `/sdlc-kit:pr-feedback` |
@@ -110,8 +110,8 @@ The queue and dashboard are shared between the two clients. Codex runs without a
 - Linear repos: Linear MCP (`linear-server`) connected
 - Sous tickets: the `sous` CLI (on PATH or in `Sous.app`) and its MCP (`sous mcp`) connected. A key that `sous show` finds in a local Sous project is a Sous ticket in any repo, so `/sdlc WEB-12` works without config; Jira-mirrored Sous projects stay Jira
 - Grafana MCP (for `release`'s prod watch; without it `release` stops at CI)
-- Optional for `daily-triage`: the Sous app's `sous` CLI (on PATH or in `Sous.app`); without it, `daily-triage` ranks from factory-mode runs, sessions and planning files only
-- macOS + `python3` (`sdlc` factory mode serves its dashboard on `127.0.0.1:7433` with `python3 -m http.server` and opens it with `open`)
+- Optional for `daily-triage`: the Sous app's `sous` CLI (on PATH or in `Sous.app`); without it, `daily-triage` ranks from `gh` (assigned issues), factory-mode runs, sessions and planning files
+- `python3` (`sdlc` factory mode serves its dashboard on `127.0.0.1:7433` with `python3 -m http.server` and opens it with `open` on macOS, `xdg-open` on Linux). The shell scripts and tests run on macOS and Linux; Codex factory workers need macOS for the approval dialog
 - Run from inside the target repo; `sdlc` preflight (`skills/sdlc/preflight.sh`) checks auth, warns on `defaultMode: plan`, and lists the repo's Bash `ask`/`deny` rules
 
 ## Optional config

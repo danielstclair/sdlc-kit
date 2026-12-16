@@ -117,7 +117,7 @@ refs_ok() {
   done
 }
 check "skill: every sdlc-kit:<x> exists" 'refs_ok'
-for s in "git status --porcelain" "git stash pop" "git diff --cached" "re-source" "cherry-pick" "away.sh on" "away.sh off" "--allow-branch-push" "PROVE-IT:" "Decided by consultant" "Parked for you" 'isolation: "worktree"' "-2"; do
+for s in "status --porcelain" "git stash pop" "diff --cached" "cherry-pick --abort" "re-source" "cherry-pick" "away.sh on" "away.sh off" "--allow-branch-push" "PROVE-IT:" "Decided by consultant" "Parked for you" 'isolation: "worktree"' "-2"; do
   check "skill: mentions $s" 'grep -qF -- '"'$s'"' $SK'
 done
 
