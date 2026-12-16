@@ -1,0 +1,140 @@
+#!/usr/bin/env bash
+#   The user's asks as state: what they asked for, forbade or approved, with the conditions they set, kept outside the
+#   conversation so a long run or a compaction can't drop them. Ledgers live in $SDLC_KIT_HOME/asks/<ledger>.json.
+#   Ledger: --ledger L, else $SDLC_ASKS_LEDGER, else repo-<owner>_<name> from the origin of --dir (default cwd), else default.
+#   Targets: owner/repo#N (a PR), owner/repo@branch, owner/repo (covers both), a pattern ending in *, or *.
+#
+#   asks.sh add [--ledger L] [--dir D] < ask.json      → prints the new id (A<n>). ask.json:
+#       {"words":"<the user's words verbatim, or the picked option's label + description>","kind":"goal|constraint|approval|prohibition|preference",
+#        "actions":["merge"],"targets":["owner/repo#15"],"conditions":["review fixed","CI green"],"source":"<the question, if any>"}
+#       actions: merge|push|release|publish|destroy (empty or * = every action)
+#   asks.sh list [--ledger L] [--dir D] [--all] [--json] → the ledger's open asks (--all: every status)
+#   asks.sh open [--dir D]                              → open asks of every ledger for this repo (resume, after compaction)
+#   asks.sh meet <id> <n|condition text> <target> --evidence E [--sha S] [--ledger L] → one condition met for one target
+#   asks.sh satisfy|withdraw <id> --evidence E [--ledger L] → close an ask (withdraw: evidence is the user's words)
+#   asks.sh check <action> <target> [--sha S]           → every open ask, in any ledger, that governs the action on the target;
+#       exit 1 when a prohibition matches or a condition is unmet for that target (or was met at another sha than S); none = nothing governs
+#   asks.sh hook                                        → SessionStart hook (resume, compact): open asks for the session's repo as context
+set -uo pipefail
+usage() { echo "usage: asks.sh add|list|open|meet|satisfy|withdraw|check|hook … (see the header of $0)" >&2; exit 2; }
+home="${SDLC_KIT_HOME:-$HOME/.claude/sdlc-kit}/asks"
+now() { date -u +%Y-%m-%dT%H:%M:%SZ; }
+
+cmd=${1:-}; [ -n "$cmd" ] || usage; shift
+ledger="${SDLC_ASKS_LEDGER:-}" dir=. evidence="" sha="" all="" json="" pos=()
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --ledger) ledger=${2:-}; shift 2 ;;
+    --dir) dir=${2:-.}; shift 2 ;;
+    --evidence) evidence=${2:-}; shift 2 ;;
+    --sha) sha=${2:-}; shift 2 ;;
+    --all) all=1; shift ;;
+    --json) json=1; shift ;;
+    --*) usage ;;
+    *) pos+=("$1"); shift ;;
+  esac
+done
+
+repo_of() {
+  git -C "$1" remote get-url origin 2>/dev/null | sed -nE 's#.*github\.com[:/]+([^/]+/[^/]+)$#\1#p' | sed -E 's#\.git/?$##; s#/$##'
+}
+repo=$(repo_of "$dir")
+[ -n "$ledger" ] || { [ -n "$repo" ] && ledger="repo-${repo//\//_}"; } || true
+ledger=$(printf '%s' "${ledger:-default}" | tr -c 'A-Za-z0-9._-' '-')
+file="$home/$ledger.json"
+
+save() { local tmp; tmp=$(mktemp "$home/.tmp.XXXXXX") && cat > "$tmp" && mv "$tmp" "$file"; }
+load() { [ -f "$file" ] && cat "$file" || jq -n --arg l "$ledger" --arg r "$repo" '{ledger:$l, repo:(if $r == "" then null else $r end), asks:[]}'; }
+need_open() {
+  jq -e --arg id "$1" '.asks[] | select(.id == $id and .status == "open")' "$file" >/dev/null 2>&1 \
+    || { echo "asks.sh: no open ask $1 in ledger $ledger" >&2; exit 1; }
+}
+
+# shellcheck disable=SC2016
+FMT='def fmt: "\(.id) \(.kind) [\(.ledger)]: \(.words | tojson)"
+    + (if (.actions | length) > 0 or (.targets | length) > 0 then "\n  scope: \((.actions | join(",")) // "") \(.targets | join(" "))" else "" end)
+    + ([.conditions[] | "\n  condition: \(.text)" + ([.met | to_entries[] | " | met for \(.key): \(.value.evidence)"] | join(""))] | join(""))
+    + (if .status != "open" then "\n  \(.status): \(.evidence)" else "" end);'
+
+case "$cmd" in
+  add)
+    [ ${#pos[@]} = 0 ] || usage
+    ask=$(jq -ce 'select(type == "object" and (.words | type == "string") and (.words | length) > 0
+      and (.kind | IN("goal", "constraint", "approval", "prohibition", "preference")))' 2>/dev/null) \
+      || { echo "asks.sh add: stdin must be a JSON object with words and kind (goal|constraint|approval|prohibition|preference)" >&2; exit 2; }
+    mkdir -p "$home"
+    out=$(load | jq --argjson a "$ask" --arg at "$(now)" --arg r "$repo" '
+      (.asks | map(.id | ltrimstr("A") | tonumber) | max // 0) as $n
+      | .asks += [{id: "A\($n + 1)", words: $a.words, kind: $a.kind, source: ($a.source // null),
+          actions: ($a.actions // []), targets: ($a.targets // []),
+          conditions: [($a.conditions // [])[] | {text: ., met: {}}],
+          repo: (if $r == "" then null else $r end), status: "open", evidence: null, created_at: $at, updated_at: $at}]') || exit 1
+    save <<<"$out" && jq -r '.asks[-1].id' "$file"
+    ;;
+  list)
+    [ -f "$file" ] || { [ -n "$json" ] && echo '[]' || echo none; exit 0; }
+    if [ -n "$json" ]; then
+      jq --arg all "$all" '[.ledger as $l | .asks[] | select($all != "" or .status == "open") | . + {ledger: $l}]' "$file"
+    else
+      jq -r --arg all "$all" "$FMT"'[.ledger as $l | .asks[] | select($all != "" or .status == "open") | . + {ledger: $l} | fmt]
+        | if length == 0 then "none" else join("\n") end' "$file"
+    fi
+    ;;
+  open)
+    files=$(ls "$home"/*.json 2>/dev/null) || { echo none; exit 0; }
+    # shellcheck disable=SC2086
+    jq -rs --arg r "$repo" "$FMT"'[.[] | .ledger as $l | .asks[] | select(.status == "open" and ($r == "" or .repo == null or .repo == $r))
+      | . + {ledger: $l} | fmt] | if length == 0 then "none" else join("\n") end' $files
+    ;;
+  meet)
+    [ ${#pos[@]} = 3 ] && [ -n "$evidence" ] || usage
+    need_open "${pos[0]}"
+    out=$(jq --arg id "${pos[0]}" --arg c "${pos[1]}" --arg t "${pos[2]}" --arg e "$evidence" --arg s "$sha" --arg at "$(now)" '
+      .asks |= map(if .id != $id then . else
+        (if ($c | test("^[0-9]+$")) then ($c | tonumber) - 1 else ([.conditions[].text] | index($c)) end) as $i
+        | if $i == null or $i < 0 or $i >= (.conditions | length) then error("no condition \($c) on \($id)") else . end
+        | .conditions[$i].met[$t] = {evidence: $e, sha: (if $s == "" then null else $s end), at: $at} | .updated_at = $at end)' "$file") \
+      || { echo "asks.sh meet: no condition ${pos[1]} on ${pos[0]}" >&2; exit 1; }
+    save <<<"$out" && echo "${pos[0]}: met"
+    ;;
+  satisfy|withdraw)
+    [ ${#pos[@]} = 1 ] && [ -n "$evidence" ] || usage
+    need_open "${pos[0]}"
+    status=satisfied; [ "$cmd" = withdraw ] && status=withdrawn
+    out=$(jq --arg id "${pos[0]}" --arg s "$status" --arg e "$evidence" --arg at "$(now)" '
+      .asks |= map(if .id == $id then .status = $s | .evidence = $e | .updated_at = $at else . end)' "$file") || exit 1
+    save <<<"$out" && echo "${pos[0]}: $status"
+    ;;
+  check)
+    [ ${#pos[@]} = 2 ] || usage
+    files=$(ls "$home"/*.json 2>/dev/null) || { echo none; exit 0; }
+    # shellcheck disable=SC2086,SC2016
+    out=$(jq -rs --arg a "${pos[0]}" --arg t "${pos[1]}" --arg s "$sha" '
+      def covers($t): . as $p | $p == "*" or $p == $t or ($p | endswith("*")) and ($t | startswith($p | rtrimstr("*")))
+        or ($t | startswith($p + "#")) or ($t | startswith($p + "@"));
+      def state: .met[$t] as $m
+        | if $m == null then {ok: false, line: "unmet: \(.text)"}
+          elif $s != "" and $m.sha != null and $m.sha != $s then {ok: false, line: "unmet: \(.text) (met at \($m.sha[0:7]), head is now \($s[0:7]))"}
+          else {ok: true, line: "met:   \(.text) — \($m.evidence)"} end;
+      [.[] | .ledger as $l | .asks[] | select(.status == "open")
+        | select((.actions | length) == 0 or (.actions | index("*")) or (.actions | index($a)))
+        | select((.targets | length) == 0 or any(.targets[]; covers($t)))
+        | . + {ledger: $l}
+        | .states = ([.conditions[] | state] + (if .kind == "prohibition" then [{ok: false, line: "prohibited"}] else [] end))]
+      | if length == 0 then "none" else
+          (map("\(.id) \(.kind) [\(.ledger)]: \(.words | tojson)" + ([.states[] | "\n  \(.line)"] | join(""))) | join("\n"))
+          + "\n" + (if any(.[].states[]; .ok | not) then "UNMET" else "OK" end)
+        end' $files) || exit 2
+    echo "$out"
+    [ "$(tail -1 <<<"$out")" != UNMET ]
+    ;;
+  hook)
+    input=$(cat)
+    cwd=$(jq -r '.cwd // "."' <<<"$input" 2>/dev/null)
+    open=$(bash "$0" open --dir "${cwd:-.}")
+    [ "$open" = none ] && exit 0
+    jq -cn --arg c "Open asks from the sdlc-kit asks ledger (the user's instructions, constraints and approvals, kept as state). Re-read them now and honor every condition; run \`bash ${0} check <action> <target>\` before any merge, push to a shared branch, release, publish or delete:
+$open" '{hookSpecificOutput:{hookEventName:"SessionStart",additionalContext:$c}}'
+    ;;
+  *) usage ;;
+esac

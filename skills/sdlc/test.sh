@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# shellcheck disable=SC2016,SC2034,SC2329
+# shellcheck disable=SC2016,SC2034,SC2120,SC2329
 set -uo pipefail
 
 PLUGIN="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -165,6 +165,35 @@ g checkout -q main; printf 'main\n' > "$P/c.txt"; g commit -q -am clash; g updat
 g checkout -q WEB-40; g merge -q --no-edit origin/main >/dev/null 2>&1
 printf 'feat+main\n' > "$P/c.txt"; g commit -q -am resolve
 check "new id after a conflict resolution" '[ "$(bash $PID $P main)" != "$id3" ]'
+
+echo "# asks.sh"
+ASKS="$PLUGIN/skills/sdlc/asks.sh"
+export ASKS
+add() { bash $ASKS add "$@"; }
+approval='{"words":"Merge each one myself once its review is fixed and CI is green","kind":"approval","actions":["merge"],"targets":["example-org/demo-app"],"conditions":["review fixed","CI green"],"source":"How should the PRs merge?"}'
+check "add prints the first id" '[ "$(add <<<"$approval")" = A1 ]'
+check "ledger keyed by the repo, words verbatim" 'jq -e ".ledger == \"repo-example-org_demo-app\" and .asks[0].words == \"Merge each one myself once its review is fixed and CI is green\" and .asks[0].status == \"open\" and .asks[0].repo == \"example-org/demo-app\"" $SDLC_KIT_HOME/asks/repo-example-org_demo-app.json >/dev/null'
+check "add refuses an unknown kind" '! add <<<"{\"words\":\"x\",\"kind\":\"wish\"}" 2>/dev/null'
+check "add refuses empty words" '! add <<<"{\"words\":\"\",\"kind\":\"goal\"}" 2>/dev/null'
+check "unmet conditions → exit 1, each named" 'out=$(bash $ASKS check merge example-org/demo-app#15); [ $? = 1 ] && grep -q "unmet: review fixed" <<<"$out" && grep -q "unmet: CI green" <<<"$out"'
+check "other repo → none, exit 0" '[ "$(bash $ASKS check merge org/other#15)" = none ]'
+check "other action → none" '[ "$(bash $ASKS check push example-org/demo-app@main)" = none ]'
+check "meet by index and by text" 'bash $ASKS meet A1 2 example-org/demo-app#15 --sha aaaaaaaa1 --evidence "ci.sh wait pass" >/dev/null && bash $ASKS meet A1 "review fixed" example-org/demo-app#15 --sha aaaaaaaa1 --evidence "deep review, fixes pushed" >/dev/null'
+check "all met at that head → exit 0" 'out=$(bash $ASKS check merge example-org/demo-app#15 --sha aaaaaaaa1); [ $? = 0 ] && grep -q "met:   CI green — ci.sh wait pass" <<<"$out"'
+check "met at an older head → unmet" 'out=$(bash $ASKS check merge example-org/demo-app#15 --sha bbbbbbbb2); [ $? = 1 ] && grep -q "met at aaaaaaa, head is now bbbbbbb" <<<"$out"'
+check "conditions are met per target" '! bash $ASKS check merge example-org/demo-app#16 >/dev/null'
+check "meet needs evidence" '! bash $ASKS meet A1 1 example-org/demo-app#16 2>/dev/null'
+check "meet on a missing condition fails" '! bash $ASKS meet A1 9 example-org/demo-app#16 --evidence x 2>/dev/null'
+check "prohibition blocks its action" 'add <<<"{\"words\":\"never push to build\",\"kind\":\"prohibition\",\"actions\":[\"push\"],\"targets\":[\"example-org/demo-app@build\"]}" >/dev/null; out=$(bash $ASKS check push example-org/demo-app@build); [ $? = 1 ] && grep -q prohibited <<<"$out"'
+check "pattern with * matches" 'add --ledger other <<<"{\"words\":\"no releases this week\",\"kind\":\"prohibition\",\"actions\":[\"release\"],\"targets\":[\"example-org/*\"]}" >/dev/null; ! bash $ASKS check release example-org/demo-app#3 >/dev/null'
+check "check reads every ledger" 'out=$(bash $ASKS check release example-org/demo-app#3); grep -q "\[other\]" <<<"$out"'
+check "withdraw closes it" 'bash $ASKS withdraw A1 --ledger other --evidence "user: releases are fine again" >/dev/null && [ "$(bash $ASKS check release example-org/demo-app#3)" = none ]'
+check "satisfy needs an open ask" 'bash $ASKS satisfy A2 --evidence done >/dev/null && ! bash $ASKS satisfy A2 --evidence again 2>/dev/null'
+check "list shows open asks only; --all shows closed" '[ "$(bash $ASKS list --json | jq length)" = 1 ] && [ "$(bash $ASKS list --all --json | jq length)" = 2 ]'
+check "open lists every ledger for this repo" 'bash $ASKS open | grep -q "^A1 approval \[repo-example-org_demo-app\]"'
+check "hook: SessionStart context names the open asks" 'jq -cn --arg d "$T/repo" "{cwd:\$d}" | bash $ASKS hook | jq -e ".hookSpecificOutput.hookEventName == \"SessionStart\" and (.hookSpecificOutput.additionalContext | contains(\"review fixed\"))" >/dev/null'
+check "hook: silent with nothing open" 'bash $ASKS satisfy A1 --evidence merged >/dev/null; [ -z "$(jq -cn --arg d "$T/repo" "{cwd:\$d}" | bash $ASKS hook)" ]'
+check "SDLC_ASKS_LEDGER names the ledger" 'SDLC_ASKS_LEDGER=sdlc-WEB-1 add <<<"{\"words\":\"x\",\"kind\":\"goal\"}" >/dev/null && [ -f $SDLC_KIT_HOME/asks/sdlc-WEB-1.json ]'
 
 echo "# stations"
 SJ="$PLUGIN/skills/sdlc/stations.json" AJ="$PLUGIN/skills/agent-team/stations.json"
