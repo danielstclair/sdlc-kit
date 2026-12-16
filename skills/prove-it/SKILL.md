@@ -1,7 +1,7 @@
 ---
 name: prove-it
 description: "Prove a change works the way it is used: a fresh prover agent finds how the repo verifies changes and drives it black-box (Playwright with video for UI, dry runs for workflows, local server or authorized QA deploy for APIs), ending in a PROVE-IT verdict with evidence. Run by implement step 9.6 and agent-team's prove station."
-argument-hint: "[KEY | \"acceptance criteria\"] [--base <ref>] [--allow-qa-deploy]"
+argument-hint: "[KEY | \"acceptance criteria\"] [--base <ref>] [--allow-qa-deploy] [--post]"
 when_to_use:
   - /prove-it
   - prove it works
@@ -22,6 +22,7 @@ A thin launcher. The procedure lives in the `prover` agent; this skill gathers i
 - A ticket key (`[A-Z]+-\d+` or `GH-<n>`), or acceptance criteria in plain words. Neither → the ticket key in the branch name; none → build ACs from the branch's commit messages (`git -C <DIR> log origin/<base>..HEAD --format=%B`) and say so.
 - `--base <ref>`: the base. Default `git -C <DIR> symbolic-ref refs/remotes/origin/HEAD` (short name). Run `git -C <DIR> fetch origin <base>` first; the prover always gets `origin/<base>`, never a possibly stale local branch.
 - `--allow-qa-deploy`, or the user saying in plain words that deploying to QA is fine: the prompter's deploy authorization. Production is never authorized.
+- `--post`, or the user asking to post the findings on the PR: run step 8.
 
 ## Steps
 
@@ -38,6 +39,12 @@ A thin launcher. The procedure lives in the `prover` agent; this skill gathers i
 6. **Verdict.** Parse the `PROVE-IT:` line. Show: strategy and its source, per-AC result, findings with repro, evidence dir. `pass: null` → state the reason; it is not a failure.
 7. **Keep the spec?** Only when `e2e_suite` is set and `pass` is true: ask (AskUserQuestion: "Copy the proof spec into `<e2e_suite>`?" yes / no). Yes → copy it, adapt it to the suite's conventions, run it there green. Never commit; the caller does.
 
+8. **Post to the PR.** Only with `--post`. Post the evidence itself, not paths to it, and push nothing until the user says post:
+   1. Write the comment: the verdict table (one row per AC, result and proof), findings with repro, then the evidence, each file written as `{{EVIDENCE}}<path>?raw=true` with `<path>` relative to the run folder. Visual states go in tables of `| state | base | branch | diff |` with `<img width="280">` cells, captioned from `shots/captions.json`, changed states first. Other screenshots and GIFs go inline in rows of up to four. Videos are links, since GitHub only inlines uploaded ones. End with a line saying `proof-assets/<KEY or slug>` holds evidence only and can be deleted once the PR closes.
+   2. Show the draft with the files it will upload and ask (AskUserQuestion: "Push this evidence and post it on `<n>`?" post / don't post). Don't post → stop; nothing left the machine.
+   3. `bash ${CLAUDE_PLUGIN_ROOT}/skills/prove-it/pr-evidence.sh <DIR> <KEY or slug> <run folder>` pushes the run's images and videos to branch `proof-assets/<KEY or slug>` and prints the URL prefix `https://github.com/<owner/repo>/blob/<sha>/proof/<KEY or slug>/<run>/`. Replace every `{{EVIDENCE}}` with it; `<owner/repo>` is the part after `github.com/`. No output → the run has no images or videos: drop the evidence lines.
+   4. `gh pr comment <n> --repo <owner/repo> --body-file <draft>`.
+
 Report only. prove-it never fixes the change; the caller decides (`implement` gets one fix round).
 
 Last line, for callers: the prover's `PROVE-IT:` JSON line, unchanged, with `"evidence_dir":"<path>"` added.
@@ -48,3 +55,4 @@ Unattended = inside an [unattended run](../sdlc/SKILL.md#unattended-runs) past i
 - Step 4: `Mode: unattended`. `Deploy` is `qa authorized` only when the run's original prompt or the approved ticket said so; the prover may also find the repo's own permission.
 - Step 5: `NEEDS-APPROVAL` is never reached (an unattended prover does not ask). `NEEDS-PUSH` → answer "refused": pushing belongs to `deliver`, so the prover falls back to `needs QA deploy`.
 - Step 7: skip; list the suite path under the report's next steps.
+- Step 8: skip; `deliver` puts the evidence in the PR body.
