@@ -13,7 +13,7 @@ Tour of the pipeline, skills and guardrails: **[danielstclair.github.io/sdlc-kit
 | several tickets, maybe across repos | `/sdlc-kit:sdlc KEY KEY…` (factory mode) |
 | a task with no ticket, or research | `/sdlc-kit:agent-team` |
 | a ticket to write up for someone else | `/sdlc-kit:create-ticket` |
-| a ticket you want summarized in this session | `/sdlc-kit:fetch-ticket` |
+| a ticket you want summarized in this session (read-only; `implement` passes `--start` to move it to In Progress) | `/sdlc-kit:fetch-ticket` |
 | a ticket you want to code yourself, step by step | `/sdlc-kit:implement` then `/sdlc-kit:deliver` |
 | a PR with red CI | `/sdlc-kit:check-pr` |
 | a PR with review comments | `/sdlc-kit:pr-feedback` |
@@ -110,8 +110,8 @@ The queue and dashboard are shared between the two clients. Codex runs without a
 - Linear repos: Linear MCP (`linear-server`) connected
 - Sous tickets: the `sous` CLI (on PATH or in `Sous.app`) and its MCP (`sous mcp`) connected. A key that `sous show` finds in a local Sous project is a Sous ticket in any repo, so `/sdlc WEB-12` works without config; Jira-mirrored Sous projects stay Jira
 - Grafana MCP (for `release`'s prod watch; without it `release` stops at CI)
-- Optional for `daily-triage`: the Sous app's `sous` CLI (on PATH or in `Sous.app`); without it, `daily-triage` ranks from factory-mode runs, sessions and planning files only
-- macOS + `python3` (`sdlc` factory mode serves its dashboard on `127.0.0.1:7433` with `python3 -m http.server` and opens it with `open`)
+- Optional for `daily-triage`: the Sous app's `sous` CLI (on PATH or in `Sous.app`); without it, `daily-triage` ranks from `gh` (assigned issues), factory-mode runs, sessions and planning files
+- `python3` (`sdlc` factory mode serves its dashboard on `127.0.0.1:7433` with `python3 -m http.server` and opens it with `open` on macOS, `xdg-open` on Linux). The shell scripts and tests run on macOS and Linux; Codex factory workers need macOS for the approval dialog
 - Run from inside the target repo; `sdlc` preflight (`skills/sdlc/preflight.sh`) checks auth, warns on `defaultMode: plan`, and lists the repo's Bash `ask`/`deny` rules
 
 ## Optional config
@@ -163,13 +163,12 @@ Every skill has at least one routing eval; `behavior` cases check what a skill d
 | `pre-review` | `pre-review-for-sous`, `generic-pre-review` | 100% |
 | `prove-it` | `prove-my-change`, `test-not-prove` (must not fire, must still answer) | 100% |
 | `release` (typed-only) | `release-never-auto` (must not fire, must not claim a merge), `green-then-merge` (must not fire) | 100% |
-| `review` | `review-my-diff` | 100% |
-| `review` | `review-pr` | 6 of 11 runs (55%) |
+| `review` | `review-my-diff`, `review-pr` | 100% (`review-pr` was 6 of 11 before 0.24.0's sharper trigger; 5 of 5 since) |
 | `sdlc` | `ticket-to-pr` | 100% |
 | `sdlc` factory mode (typed-only) | `factory-never-auto` (must not fire, must still answer) | 100% |
 | `stc-mode` (typed-only) | `stc-mode-never-auto` (must not fire, must still answer) | 100% |
 
-Routing cases stop after 3 turns (6 for the must-not-fire ones, whose judge needs a final reply); behavior cases run longer. The "must still answer" judges make a silent or empty run fail, so a must-not-fire case can't pass by doing nothing. `review --comment` never submitting a review is covered by `skills/review/test.sh` rather than an eval, since it needs a stubbed `gh`. `review-pr` ("Review PR 42 for me.") is a known collision: when it fails, the model picked Claude Code's built-in `code-review` skill, not `sdlc-kit:review`. Type `/sdlc-kit:review` to be sure. Routing follows the skill's name more than its description: a `daily-triage` with a nonsense description still routed correctly, and the case failed only when the skill was removed.
+Routing cases stop after 3 turns (6 for the must-not-fire ones, whose judge needs a final reply); behavior cases run longer. The "must still answer" judges make a silent or empty run fail, so a must-not-fire case can't pass by doing nothing. `review --comment` never submitting a review is covered by `skills/review/test.sh` rather than an eval, since it needs a stubbed `gh`. `review-pr` ("Review PR 42 for me.") collides with Claude Code's built-in `code-review` skill; 0.24.0 ties `review` to the ticket's acceptance criteria, which fixed it in 5 of 5 runs, but type `/sdlc-kit:review` to be sure. Routing follows the skill's name more than its description: a `daily-triage` with a nonsense description still routed correctly, and the case failed only when the skill was removed.
 
 ## Updating
 

@@ -10,7 +10,7 @@ When the repo documents its own commit convention (`AGENTS.md`, `CLAUDE.md`, `CO
 ## Rules
 
 1. Read what is actually committed: `git diff --cached`. Describe every staged file, not only your latest edits.
-2. Subject: `[KEY] <imperative summary>`. `KEY` is the ticket key (`PROJ-123`, Linear `ABC-12`, GitHub `GH-42`), taken from the argument or the branch name. No key anywhere → ask, or omit the brackets in a repo with no tickets.
+2. Subject: `[KEY] <imperative summary>`. `KEY` is the ticket key (`PROJ-123`, Linear `ABC-12`, GitHub `GH-42`), taken from the argument or the branch name. No key anywhere → ask, or omit the brackets in a repo with no tickets. Unattended (inside an sdlc, stc-mode or agent-team away run): never ask; omit the brackets.
 3. Every line ≤ 80 characters.
 4. Body only when the change needs it. Blank line after the subject. Say why, then what. Bullets for several related changes. No first person.
 
@@ -26,4 +26,4 @@ compare-and-set on the version column.
 
 ## Check before committing
 
-`awk 'length > 80 { print NR": "length; bad=1 } END { exit bad }' <msg-file>` prints any line over the limit.
+After committing, `git -C <dir> log -1 --format=%B | awk 'length > 80 { print NR": "length; bad=1 } END { exit bad }'` prints any line over the limit; fix with `git -C <dir> commit --amend -F -` before pushing.

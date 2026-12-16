@@ -78,7 +78,7 @@ Wait for one confirmation (AskUserQuestion: "Open this PR?" yes / edit / cancel)
 
 ### 6. Ship
 
-1. Commit, if dirty (`git -C <DIR> commit -F - <<'EOF'`), then, with a ticket key, `bash ${CLAUDE_PLUGIN_ROOT}/skills/sdlc/patch-id.sh <DIR> <base> refresh <KEY>` (fix-mode commits are the kit's own).
+1. Commit, if dirty: `git -C <DIR> add -- <each file this run changed>` (never `-A` or `.`; leave stray files such as `node_modules.relink/` or `.prove-it/` unstaged and name them in the report), then `git -C <DIR> commit -F - <<'EOF'`, then, with a ticket key, `bash ${CLAUDE_PLUGIN_ROOT}/skills/sdlc/patch-id.sh <DIR> <base> refresh <KEY>` (fix-mode commits are the kit's own).
 2. `git -C <DIR> push -u origin HEAD` — its own Bash call.
 3. `gh pr list --repo <org/name> --head <branch> --state open --json url --jq '.[0].url'`. A URL → that PR already exists (an earlier run of this ticket): capture it and skip to step 7.
 4. `gh pr create --repo <org/name> --head <branch> --base <base> --title "<title>" --body-file - <<'EOF'` with the body on stdin (no temp file: `.git/` and `.claude/` writes are refused as sensitive), as its own Bash call. Capture the PR URL.

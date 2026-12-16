@@ -3,7 +3,7 @@
 #   Prints KEY's latest sdlc run state (from stage.sh) and whether its worktree, branch and open PR still exist.
 #   Exit 1 when no run state exists for KEY.
 python3 -I - "$@" <<'PY'
-import glob, json, os, subprocess, sys
+import glob, json, os, re, subprocess, sys
 
 key, repo = sys.argv[1:3]
 home = os.environ.get("SDLC_KIT_HOME") or os.path.expanduser("~/.claude/sdlc-kit")
@@ -30,7 +30,10 @@ def out(*cmd):
 wt = os.path.join(repo, ".claude", "worktrees", key)
 on_branch = out("git", "-C", wt, "rev-parse", "--abbrev-ref", "HEAD") == key if os.path.isdir(wt) else False
 branch = out("git", "-C", repo, "rev-parse", "--verify", "--quiet", f"refs/heads/{key}")
-pr = "unknown (repo unknown)"
+if not d.get("repo"):
+    m = re.search(r"github\.com[:/]+([^/]+/[^/]+?)(?:\.git)?/?$", out("git", "-C", repo, "remote", "get-url", "origin"))
+    d["repo"] = m.group(1) if m else None
+pr = "unknown (no GitHub origin in REPO)"
 if d.get("repo"):
     try:
         r = subprocess.run(["gh", "pr", "list", "--repo", d["repo"], "--head", key, "--state", "open", "--json", "url", "--jq", ".[0].url"], capture_output=True, text=True, timeout=30)

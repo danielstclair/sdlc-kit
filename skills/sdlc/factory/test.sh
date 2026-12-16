@@ -291,6 +291,7 @@ check "cancel marks cancelled and disarms the guard" '[ "$(stage B-2)" = cancell
 bash "$RUN" retry B-2 >/dev/null
 check "retry requeues" '[ "$(stage B-2)" = queued ]'
 check "dashboard serves state.json" 'url=$(bash $RUN dashboard) && curl -fs "${url}state.json" | jq -e ".tickets | length == 4" >/dev/null'
+check "dashboard does not serve logs" 'url=$(bash $RUN dashboard) && ! curl -fs "${url}logs/A-1.log" >/dev/null && ! curl -fs "${url}queue" >/dev/null'
 check "status shows a table" 'bash $RUN status | grep -q "A-1.*ready"'
 
 echo "# the pass"

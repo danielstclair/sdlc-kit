@@ -12,7 +12,7 @@
       {
         "matcher": "Bash",
         "hooks": [
-          { "type": "command", "command": "bash \"${CLAUDE_PLUGIN_ROOT}/skills/check-pr/on-pr-create.sh\"" }
+          { "type": "command", "command": "bash \"${CLAUDE_PLUGIN_ROOT}/skills/check-pr/on-pr-create.sh\"", "timeout": 10 }
         ]
       }
     ]

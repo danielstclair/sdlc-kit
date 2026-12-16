@@ -158,6 +158,8 @@ function steps(stage, last) {
     STAGES.slice(1).map((_, i) => h('div', { className: `step ${i + 1 < at ? 'done' : i + 1 === at ? 'now' : ''}` })));
 }
 
+const gh = u => typeof u === 'string' && /^https:\/\/github\.com\//.test(u) ? u : null;
+
 function badges(t) {
   const o = t.handoff || {};
   const stageClass = t.stage === 'ready' ? 'ok' : t.stage === 'failed' ? 'bad' : t.stage === 'needs-you' ? 'warn' : 'stage';
@@ -165,7 +167,7 @@ function badges(t) {
   const prNum = o.pr && o.pr.match(/\/pull\/(\d+)/);
   return h('div', { className: 'meta' },
     h('span', { className: `badge ${stageClass}`, textContent: LABEL[t.stage] || t.stage }),
-    o.pr && h('a', { className: 'badge stage', href: o.pr, target: '_blank', rel: 'noopener', textContent: prNum ? `PR #${prNum[1]}` : 'PR' }),
+    gh(o.pr) && h('a', { className: 'badge stage', href: gh(o.pr), target: '_blank', rel: 'noopener', textContent: prNum ? `PR #${prNum[1]}` : 'PR' }),
     ci && h('span', { className: `badge ${ci[0]}`, textContent: ci[1] }),
     t.ticket?.status && h('span', { className: 'badge', textContent: t.ticket.status }),
     (t.warnings || []).map(w => h('span', { className: 'badge warn', textContent: w })),
@@ -200,7 +202,7 @@ function card(t, now) {
   const elapsed = t.started ? duration((t.ended || now) - t.started) : '';
   return h('article', { className: `card ${t.stage}` },
     h('div', { className: 'top' },
-      h('div', {}, (t.url ? h('a', { className: 'key', href: t.url, target: '_blank', rel: 'noopener', textContent: t.key }) : h('span', { className: 'key', textContent: t.key })),
+      h('div', {}, (gh(t.url) ? h('a', { className: 'key', href: gh(t.url), target: '_blank', rel: 'noopener', textContent: t.key }) : h('span', { className: 'key', textContent: t.key })),
         h('span', { className: 'repo', textContent: t.repo })),
       h('span', { className: 'elapsed', textContent: elapsed })),
     steps(t.stage, t.last_stage),
@@ -231,7 +233,7 @@ function render(s) {
   $('history').querySelector('tbody').replaceChildren(...hist.slice().reverse().map(t => h('tr', {},
     h('td', { textContent: t.key }), h('td', { textContent: t.repo }), h('td', { textContent: t.batch }),
     h('td', { textContent: LABEL[t.stage] || t.stage }),
-    h('td', {}, t.handoff?.pr ? h('a', { href: t.handoff.pr, target: '_blank', rel: 'noopener', textContent: t.handoff.pr }) : '—'))));
+    h('td', {}, gh(t.handoff?.pr) ? h('a', { href: gh(t.handoff.pr), target: '_blank', rel: 'noopener', textContent: t.handoff.pr }) : '—'))));
   const pending = tickets.filter(t => !TERMINAL.has(t.stage)).length;
   document.title = pending ? `sdlc-factory · ${pending} in flight` : `sdlc-factory · ${n(['ready'])} ready`;
 }

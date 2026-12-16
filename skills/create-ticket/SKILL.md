@@ -33,7 +33,7 @@ Create or update a Jira issue via the `acli` CLI, a Linear issue via the Linear 
 
 **Repo config:** default Jira project and components, Linear team and Sous project come from the repo's `.claude/sdlc.json` (`jq -r ".jira.project, .jira.components, .linear.team, .sous.project" <repo>/.claude/sdlc.json`), else from a `Jira project: <KEY>` / `Jira components: <a, b>` / `Linear team: <key>` / `Sous project: <KEY>` line in `AGENTS.md` or `CLAUDE.md`; none → ask the user. **Jira site:** the `Site:` line of `acli jira auth status` (else the `url` from Atlassian MCP `getAccessibleAtlassianResources`); ticket URLs are `https://<site>/browse/<KEY>`.
 
-**Tracker:** run `bash ${CLAUDE_PLUGIN_ROOT}/skills/sdlc/tracker.sh . [<KEY>]` (the key when updating) — `jira`, `linear`, `github` or `sous` (env `SDLC_TRACKER`, then a task in a local Sous project, then `tracker` in the repo’s `.claude/sdlc.json`, then an `Issue tracker:` line in its `AGENTS.md` or `CLAUDE.md`, default `jira`). A Jira/Linear/GitHub issue URL the user gives overrides it. The template, AC/testing rules, quality gate and Create step 1 are the same for all; for Linear, GitHub or Sous, read `trackers/<tracker>.md` next to this file and apply it in place of the Jira-specific fields and commands.
+**Tracker:** run `bash ${CLAUDE_PLUGIN_ROOT}/skills/sdlc/tracker.sh . [<KEY>]` (the key when updating) — `jira`, `linear`, `github` or `sous` (env `SDLC_TRACKER`, then a task in a local Sous project, then `tracker` in the repo’s `.claude/sdlc.json`, then an `Issue tracker:` line in its `AGENTS.md` or `CLAUDE.md`, default `jira`). A Jira/Linear/GitHub issue URL the user gives overrides it. The template, AC/testing rules, quality gate and Create step 1 are the same for all; for Linear, GitHub or Sous, read `trackers/<tracker>.md` next to this file and apply it in place of the Jira-specific fields; every tracker's create and update commands live in its `trackers/<tracker>.md`.
 
 **The reader is another agent with none of this session's context.** It will run `/implement KEY` from inside a repo: it reads the description, writes one failing test per acceptance criterion, and `review` later grades the diff against the same criteria. Everything that agent needs must be in the ticket.
 
@@ -104,7 +104,7 @@ Run in Create step 1, and from `sdlc` check mode on an existing ticket. Not for 
 
 **Pre-checks** — each hit goes to the user (AskUserQuestion) before going on:
 1. **Already implemented?** Grep the repo for the domain concept the ACs describe (its names, routes, messages, config keys). The behavior already exists → show where (file:line).
-2. **Previously rejected?** Read `.out-of-scope/*.md` only when that dir exists. Search the tracker for a closed match on the same terms: Jira `acli jira workitem search --jql "project = <P> AND resolution = \"Won't Do\" AND text ~ \"<terms>\"" --json` (double-quoted, so the apostrophe in `Won't` survives the shell); Linear `list_issues` (`query: <terms>`, `state: canceled`); GitHub `gh issue list --repo <owner/repo> --state closed --search "<terms> reason:not-planned"`. A match → show it and why it was dropped.
+2. **Previously rejected?** Read `.out-of-scope/*.md` only when that dir exists. Search the tracker for a closed match on the same terms: Jira `acli jira workitem search --jql "project = <P> AND resolution = \"Won't Do\" AND text ~ \"<terms>\"" --json` (double-quoted, so the apostrophe in `Won't` survives the shell); Linear `list_issues` (`query: <terms>`, `state: canceled`); GitHub `gh issue list --repo <owner/repo> --state closed --search "<terms> reason:not-planned"`; Sous `sous search "<terms>" --project <KEY> --archived` (discarded or archived tasks). A match → show it and why it was dropped.
 3. **Bug reproduces?** Bugs only: run the repro through the scoped test command (or the Steps to reproduce command). It passes → the bug isn't shown yet; ask before writing it up.
 
 **Classify**, then label the ticket with the kit-owned label (create the label when the tracker lacks it):
@@ -174,72 +174,7 @@ Then AskUserQuestion: "Create this ticket?" yes / edit / cancel. `edit` → take
 
 ### Step 4 — Create
 
-Convert the markdown description to Atlassian Document Format (ADF) JSON, write it to a `.json` temp file in the scratchpad directory, and pass it with `--description-file`. acli does not render markdown, so build the ADF nodes yourself:
-
-| Markdown | ADF node |
-|----------|----------|
-| paragraph | `{"type":"paragraph","content":[...text]}` |
-| `## Heading` | `{"type":"heading","attrs":{"level":2},"content":[...]}` |
-| `- item` | `bulletList` → `listItem` → `paragraph` |
-| `1. item` | `orderedList` → `listItem` → `paragraph` |
-| `**bold**` / `*italic*` / `` `code` `` | text with `"marks":[{"type":"strong"}]` / `em` / `code` |
-| `[text](url)` | text with `"marks":[{"type":"link","attrs":{"href":"url"}}]` |
-| fenced code | `{"type":"codeBlock","attrs":{"language":"ts"},"content":[{"type":"text","text":"..."}]}` |
-
-Render each `AC<n> — ...` and `T<n> [...] ...` line as its own paragraph with the ID in `strong`, followed by its bullet list (for ACs). Keep the `[AC<n> · type]` tag and the trailing file path as plain text (file in `code`): `fetch-ticket` echoes these lines verbatim and `deliver` matches the IDs. This keeps each item a separate node, which makes targeted updates possible.
-
-Example:
-
-```json
-{
-  "type": "doc",
-  "version": 1,
-  "content": [
-    { "type": "heading", "attrs": { "level": 2 }, "content": [{ "type": "text", "text": "Acceptance criteria" }] },
-    { "type": "paragraph", "content": [
-      { "type": "text", "text": "AC1", "marks": [{ "type": "strong" }] },
-      { "type": "text", "text": " — Retries failed order sync up to 3 times" }
-    ]},
-    { "type": "bulletList", "content": [
-      { "type": "listItem", "content": [{ "type": "paragraph", "content": [{ "type": "text", "text": "Given the sync endpoint returns 503" }] }] },
-      { "type": "listItem", "content": [{ "type": "paragraph", "content": [{ "type": "text", "text": "When an order sync runs" }] }] },
-      { "type": "listItem", "content": [{ "type": "paragraph", "content": [{ "type": "text", "text": "Then it retries 3 times before marking the order failed" }] }] },
-      { "type": "listItem", "content": [{ "type": "paragraph", "content": [{ "type": "text", "text": "Verified by: unit — retry count and final status" }] }] }
-    ]}
-  ]
-}
-```
-
-Run `python3 -m json.tool <tmpfile>` before calling acli to catch invalid JSON.
-
-```bash
-acli jira workitem create \
-  --project "<project>" \
-  --type "<type>" \
-  --summary "<summary>" \
-  --label "<labels>" \
-  --parent "<parent-key>" \
-  --description-file "<tmpfile>" \
-  --json
-```
-
-Omit `--parent` / `--label` when not set. Read the new key from the JSON output.
-
-acli can't set components or sprint, so set them right after with the Atlassian MCP's `editJiraIssue` tool (its full name depends on how the server is connected; ToolSearch `editJiraIssue`):
-
-```json
-{ "components": [{ "name": "<component>" }], "<sprint field id>": <sprint id> }
-```
-
-Omit the sprint field when no sprint applies.
-
-For each link, run (outward = the issue the verb applies from, e.g. `NEW blocks PROJ-12` → `--out NEW --in PROJ-12`):
-
-```bash
-acli jira workitem link create --out "<outward-key>" --in "<inward-key>" --type "<Blocks|Relates|...>" --yes
-```
-
-If unsure of the type name, list valid ones with `acli jira workitem link type`.
+Create it with the tracker's commands: `trackers/<tracker>.md` (Jira: `trackers/jira.md`, **Create**).
 
 ### Step 5 — Output
 
@@ -255,7 +190,7 @@ Pick up with: /implement <KEY> (run from inside <repo>)
 
 ### Step 1 — Load existing ticket
 
-To read it: `acli jira workitem view <KEY> --fields summary,description,labels --json | jq -r -f ${CLAUDE_PLUGIN_ROOT}/skills/fetch-ticket/adf.jq` (markdown; never write your own ADF flattener). Fetch the raw `--json` (ADF) only when step 3 edits it. Show the current summary and an outline of the description: section headings, plus AC and T IDs.
+Load it with the tracker's commands (Jira: `trackers/jira.md`, **Update: load**). Show the current summary and an outline of the description: section headings, plus AC and T IDs.
 
 ### Step 2 — Gather changes
 
@@ -267,9 +202,9 @@ Use what the user already said; otherwise ask. Supported targets:
 - **Restructure to template**: when the ticket lacks Acceptance criteria, Testing, or Pointers, offer to rewrite the description into the template, keeping existing content
 - Summary, labels, type, links
 
-### Step 3 — Edit the ADF in place
+### Step 3 — Edit in place
 
-For section edits, change only that section: find the `heading` node whose text matches the section, then replace the nodes between it and the next `heading`. Leave every other node as fetched. If the section is missing, insert it at its template position. Follow the stable-ID rules, and continue numbering from the highest existing ID.
+Change only the targeted sections and leave everything else as fetched. If a section is missing, insert it at its template position. Follow the stable-ID rules, and continue numbering from the highest existing ID. Jira: `trackers/jira.md`, **Update: edit**.
 
 ### Step 4 — Gate, then preview
 
@@ -279,18 +214,7 @@ Show a before/after of the changed sections only, with the same targeted edit re
 
 ### Step 5 — Update
 
-Pass only the changed fields. `--yes` is required to skip the interactive prompt.
-
-```bash
-acli jira workitem edit --key "<KEY>" --yes \
-  --summary "<summary>" \
-  --description-file "<tmpfile>" \
-  --labels "<labels>" \
-  --remove-labels "<labels>" \
-  --type "<type>"
-```
-
-The description file holds the full edited ADF document. Validate it with `python3 -m json.tool` first. To add labels without losing existing ones, pass the existing labels along with the new ones in `--labels`. Then verify the result with `view`.
+Pass only the changed fields, with the tracker's commands (Jira: `trackers/jira.md`, **Update: write**). Then verify the result by reading it back.
 
 ### Step 6 — Output
 
@@ -303,7 +227,7 @@ URL: https://<site>/browse/<KEY>
 
 ## Error handling
 
-If `acli` exits non-zero, show its stderr and offer retry or cancel.
+If a tracker command exits non-zero, show its stderr and offer retry or cancel.
 
 ---
 

@@ -1,6 +1,6 @@
 ---
 name: review
-description: "Review a diff at three levels: quick (correctness), standard (+ standards and spec, verified), deep (+ security, blast radius, lenses). --focus adds a lens, --comment drafts a pending GitHub review, --fix hands findings to implement."
+description: "Review a PR, branch or diff, checked against its ticket's acceptance criteria, at three levels: quick (correctness), standard (+ standards and spec, verified), deep (+ security, blast radius, lenses). --focus adds a lens, --comment drafts a pending GitHub review, --fix hands findings to implement."
 argument-hint: "[quick|standard|deep] [PR | branch | path] [--focus a11y|perf|design|\"text\"]... [--comment] [--fix]"
 when_to_use:
   - /review
@@ -8,6 +8,8 @@ when_to_use:
   - review this PR
   - review my diff
   - deep review
+  - review PR against its ticket
+  - check this PR against the acceptance criteria
 ---
 
 # review — three levels, separate axes, verified findings

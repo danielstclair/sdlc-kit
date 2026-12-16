@@ -1,6 +1,6 @@
 ---
 name: sdlc
-description: "Take a feature from ticket to reviewed PR with a single human gate: the ticket preview. Then implement in a worktree, deliver, and fix CI and review feedback unattended. Typed with several tickets, runs them in parallel as factory mode. Jira, Linear, GitHub or Sous."
+description: "Take a feature from ticket to reviewed PR with one approval gate, the ticket preview (plus the few questions listed under Hard stops). Then implement in a worktree, deliver, and fix CI and review feedback unattended. Typed with several tickets, runs them in parallel as factory mode. Jira, Linear, GitHub or Sous."
 argument-hint: "[KEY | EPIC-KEY | \"what to build\"] | [--away] [MAX=n] KEY[@/repo/path]... | status | retry KEY | cancel KEY | clear | resume | away off"
 when_to_use:
   - /sdlc
@@ -15,19 +15,19 @@ On Codex, follow the [Codex runtime notes](../codex.md) for tool calls and skill
 
 ## Dispatch
 
-Factory mode runs several tickets as background cooks. It starts only from a command the user typed, never from your own reading of a request:
+Factory mode runs several tickets as background cooks. It starts only from a command the user typed, never from your own reading of a request. First row that matches wins:
 
-- The user's own message is `/sdlc`, `/sdlc-kit:sdlc` or the `/sdlc-factory` alias, and its arguments are exactly one of these, with nothing else:
-  - `status`, `clear`, `resume` or `away off` alone, or `retry <KEY>` or `cancel <KEY>`;
-  - an optional `--away`, an optional `MAX=n` and items, each a bare ticket key, a `KEY@/abs/path` or a separately quoted description, where there are two or more items, or the one item is a `KEY@/abs/path`, or `--away` or `MAX=n` is given;
+| How you got here | Arguments | Do |
+|---|---|---|
+| The user's own message is `/sdlc`, `/sdlc-kit:sdlc` or `/sdlc-factory` | exactly `status`, `clear`, `resume`, `away off`, `retry <KEY>` or `cancel <KEY>` | Read [`factory.md`](factory.md), follow it, stop reading here |
+| same | only items (bare keys, `KEY@/abs/path`, separately quoted descriptions) plus optional `--away` / `MAX=n`, and: two or more items, or one `KEY@/abs/path`, or `--away` or `MAX=n` given | same |
+| same | exactly one bare Jira key whose issue type is `Epic` | **Epic** below |
+| `/stc-mode` or `/sdlc-kit:stc-mode` handed you two or more tickets | — | Read [`factory.md`](factory.md) with them as items (stc-mode hands off before its own gate, so factory's gate phase is the only approval) |
+| A factory worker prompt (`Factory run. Cook <KEY> in repo <dir>.`) | — | Single-ticket run, as a factory run |
+| Any other way (the model picked this skill), and the request names several tickets | — | Print `Several tickets run in parallel only when you type it: /sdlc <KEY> <KEY>…` and stop. Never read `factory.md` |
+| Anything else | — | Single-ticket run |
 
-  → Read [`factory.md`](factory.md) and follow it with those arguments. Stop reading here.
-- The user's own message is `/stc-mode` or `/sdlc-kit:stc-mode`, and stc-mode handed this skill two or more tickets → the same. stc-mode hands off before its own gate, so factory's gate phase is the only approval.
-- The user's own message is `/sdlc` (or an alias above) with exactly one bare Jira key, and `acli jira workitem view <KEY> --fields issuetype --json | jq -r .fields.issuetype.name` prints `Epic` → list its open children with `acli jira workitem search --jql "parent = <KEY> AND statusCategory != Done" --fields key,summary,status --json --paginate`, then ask (AskUserQuestion: "<KEY> is an epic with N open tickets: <keys>. Run them in parallel in factory mode?"; options `Factory mode (Recommended)`, `Factory mode, away`, `Just the epic`, `Stop`). Factory mode → Read [`factory.md`](factory.md) and follow it with the child keys as items (plus `--away` for the away option); this answer is the user's command. `Just the epic` → the single-ticket run below. No open children → say so and run the single-ticket run below.
-- Anything else, such as one bare key or a description that mentions ticket keys or starts with a subcommand word, → the single-ticket run below.
-- You reached this skill any other way and the request names several tickets → do not start factory mode and do not read `factory.md`. Print `Several tickets run in parallel only when you type it: /sdlc <KEY> <KEY>…` and stop.
-- A factory worker prompt (`Factory run. Cook <KEY> in repo <dir>.`) → the single-ticket run below, as a factory run.
-- Otherwise → the single-ticket run below.
+**Epic:** check the type with `acli jira workitem view <KEY> --fields issuetype --json | jq -r .fields.issuetype.name`. List its open children with `acli jira workitem search --jql "parent = <KEY> AND statusCategory != Done" --fields key,summary,status --json --paginate`, then ask (AskUserQuestion: "<KEY> is an epic with N open tickets: <keys>. Run them in parallel in factory mode?"; options `Factory mode (Recommended)`, `Factory mode, away`, `Just the epic`, `Stop`). Factory mode → Read [`factory.md`](factory.md) with the child keys as items (plus `--away` for the away option); this answer is the user's command. `Just the epic`, or no open children (say so) → the single-ticket run.
 
 ## Single-ticket run
 
@@ -107,13 +107,13 @@ Plain `/sdlc <KEY>` only; factory mode resumes its own runs (`/sdlc resume`).
 
 Ask once (AskUserQuestion: "<KEY> stopped at <stage>. Resume at <phase>?" resume / restart / cancel); when a need is missing, name it in the question and drop the resume option. Resume → phase 0, then the phase from the table; the approval given in the earlier run stands, so skip phase 1. Restart → a normal start (`implement --worktree` reuses any worktree and branch that exist).
 
-`pr: unknown …` means gh could not answer, so a PR may exist; never go on to a phase that can create one (2, 3) on that. Attended: say gh is unavailable (suggest `gh auth login`) and ask (AskUserQuestion: "Can't tell whether <KEY> has a PR." retry after auth / continue and create a PR / stop). Unattended: `stage.sh <stage> <KEY> --note "stopped: PR state unknown (gh unavailable); next: gh auth login, then /sdlc <KEY>"` and stop.
+`pr: unknown (no GitHub origin in REPO)` → `REPO` has no GitHub `origin`: say so and stop. `pr: unknown (gh unavailable)` means gh could not answer, so a PR may exist; never go on to a phase that can create one (2, 3) on that. Attended: say gh is unavailable (suggest `gh auth login`) and ask (AskUserQuestion: "Can't tell whether <KEY> has a PR." retry after auth / continue and create a PR / stop). Unattended: `stage.sh <stage> <KEY> --note "stopped: PR state unknown (gh unavailable); next: gh auth login, then /sdlc <KEY>"` and stop.
 
 **Pause.** When the user says pause or stop, or the session has to end mid-run: run `bash ${CLAUDE_PLUGIN_ROOT}/skills/sdlc/stage.sh <current stage> <KEY> --note "done: <…>; next: <…>; open: <questions or none>"`, print the note, and end the turn. Not a hard stop: no `failed`, no handoff. `/sdlc <KEY>` picks it up; the next stage call clears the note.
 
 ## Hard stops
 
-Stop, run `bash ${CLAUDE_PLUGIN_ROOT}/skills/sdlc/stage.sh failed <KEY>`, run phase 5 step 0 (denials into the report), send a `PushNotification` naming the blocker (when that tool exists in the session), and print the phase 5 report so far (including the `SDLC-HANDOFF` line) with the blocker as the first `Needs you` line and in `blockers`. The report is the run's last message: factory mode stores only that, so a stop without a report is invisible. Never guess past these:
+Stop, run `bash ${CLAUDE_PLUGIN_ROOT}/skills/sdlc/stage.sh failed <KEY>`, run phase 5 step 1 (denials into the report), send a `PushNotification` naming the blocker (when that tool exists in the session), and print the phase 5 report so far (including the `SDLC-HANDOFF` line) with the blocker as the first `Needs you` line and in `blockers`. The report is the run's last message: factory mode stores only that, so a stop without a report is invisible. Never guess past these:
 - Any phase 0 check fails
 - A guard hook denial, or any other denied tool call (see Command rules)
 - Repo named in the ticket's Pointers is a different repo from this one. Compare IDs, not names, so renames pass: `gh api repos/<pointer repo> --jq .node_id` ≠ `gh api repos/<org/name of REPO> --jq .node_id` (`git -C <REPO> remote get-url origin` gives the name)
@@ -175,17 +175,16 @@ Before phase 5, run `bash ${CLAUDE_PLUGIN_ROOT}/skills/check-pr/ci.sh feedback <
 
 ### 5. Report
 
-0. Factory run: Read `/tmp/sdlc-guard/<KEY>.denied` (missing file = no denials); each line goes under `Needs you`. Leave the markers: `run.sh finish` reads and removes them.
-`bash ${CLAUDE_PLUGIN_ROOT}/skills/sdlc/stage.sh done <KEY>`, then:
+1. Factory run: Read `/tmp/sdlc-guard/<KEY>.denied` (missing file = no denials); each line goes under `Needs you`. Leave the markers: `run.sh finish` reads and removes them.
+2. `bash ${CLAUDE_PLUGIN_ROOT}/skills/sdlc/stage.sh done <KEY>`.
+3. Plain `/sdlc` with CI `pass` and nothing under `Needs you` (the factory's `finish` does this for its runs): forget the run's state, `bash ${CLAUDE_PLUGIN_ROOT}/skills/sdlc/patch-id.sh clear <KEY>` and `bash ${CLAUDE_PLUGIN_ROOT}/skills/check-pr/ci.sh sig-clear <repo> <pr>`. Otherwise keep it for a resumed run.
 
-0.5. Plain `/sdlc` with CI `pass` and nothing under `Needs you` (the factory's `finish` does this for its runs): forget the run's state, `bash ${CLAUDE_PLUGIN_ROOT}/skills/sdlc/patch-id.sh clear <KEY>` and `bash ${CLAUDE_PLUGIN_ROOT}/skills/check-pr/ci.sh sig-clear <repo> <pr>`. Otherwise keep it for a resumed run.
-
-1. Move the ticket to **In Review**. Bookkeeping, never a blocker: record `moved` (did the move succeed) and the resulting `status` for the handoff's `ticket`. None matches → `moved: false`, note it in the report.
+4. Move the ticket to **In Review**. Bookkeeping, never a blocker: record `moved` (did the move succeed) and the resulting `status` for the handoff's `ticket`. None matches → `moved: false`, note it in the report.
    - **Jira:** `getTransitionsForJiraIssue`, then apply (`transitionJiraIssue`, by transition **id**) the one whose target status name contains "Review" (e.g. transition "Ready for Review" → status "Peer Review"). Match on the target status, never on the transition name.
    - **Linear:** `list_issue_statuses` (`team`: the issue's team), pick the status whose name contains "Review", apply with `save_issue` (`id: <KEY>`, `state: <status id>`).
    - **GitHub:** no status to move: the open PR's `Closes #<n>` is the link. `moved: true` when the PR body has that line; report the status as `In Review (PR open)`.
    - **Sous:** from `mcp__sous__list_projects`, the first lane, in the task's project's lane order, whose name contains "Review"; apply with `mcp__sous__update_task` (`id: <KEY>`, `status: <lane name>`). No such lane → leave the status, `moved: false`.
-2. Print the report and, when the tool exists, send a short `PushNotification` (done + PR URL):
+5. Print the report and, when the tool exists, send a short `PushNotification` (done + PR URL):
 
 ```
 SDLC: <KEY> — <summary>
@@ -206,7 +205,7 @@ Needs you:
 
 Ticket URL: Jira `<JIRA_SITE>/browse/<KEY>`; Linear the issue's `url` (`get_issue`); GitHub `https://github.com/<owner/repo>/issues/<n>`; Sous has no URL: print `<KEY> (Sous)`. Omit `Needs you` when empty.
 
-3. The report's last line is the machine-readable handoff, one line of compact JSON (factory mode parses it; `ready` needs `pr`, `ci: "pass"`, no `blockers`, `needs_human: 0`, and its own check that the PR is open, not a draft, with no failing or pending checks; `ticket.moved: false` is only a warning):
+6. The report's last line is the machine-readable handoff, one line of compact JSON (factory mode parses it; `ready` needs `pr`, `ci: "pass"`, no `blockers`, `needs_human: 0`, and its own check that the PR is open, not a draft, with no failing or pending checks; `ticket.moved: false` is only a warning):
 
 ```
 SDLC-HANDOFF: {"key":"<KEY>","pr":"<url or empty>","diffstat":"<git diff --shortstat origin/<base>...HEAD>","ci":"pass|fail|none","ticket":{"moved":true,"status":"<status or null>"},"review":{"rounds":0,"applied":0,"skipped":0,"needs_human":0},"expo":{"findings":0,"applied":0,"skipped":0},"findings":[{"item":"<file:line — one line>","result":"applied|skipped|needs-human"}],"verify":["<manual T# or step to check by hand>"],"blockers":[{"blocker":"<exact blocker>","fix":"<exact fix>"}]}
