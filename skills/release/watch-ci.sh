@@ -2,7 +2,9 @@
 # watch-ci.sh <owner/repo> <pr> — waits for merge (queue or direct), then for every workflow run on the merge commit.
 # Prints KEY=VALUE lines; the last RESULT= line is the outcome.
 # Exit: 0 deployed · 10 merge queue failed / PR closed · 20 post-merge run failed · 30 timeout · 40 no post-merge runs
+#       50 gh kept failing (RESULT=error)
 set -euo pipefail
+trap 'echo "RESULT=error"; exit 50' ERR
 
 REPO=$1
 PR=$2
@@ -10,6 +12,10 @@ INTERVAL=${INTERVAL:-30}
 TIMEOUT=${TIMEOUT:-5400}
 NO_RUNS_GRACE=${NO_RUNS_GRACE:-300}
 deadline=$(( $(date +%s) + TIMEOUT ))
+started=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+
+# A network blip mid-watch must not end a 90-minute wait.
+gh() { local _; for _ in 1 2 3 4; do command gh "$@" && return; sleep "${RETRY_SLEEP:-10}"; done; command gh "$@"; }
 
 tick() {
   [ "$(date +%s)" -lt "$deadline" ] || { echo "RESULT=timeout"; exit 30; }
@@ -23,8 +29,8 @@ while :; do
   [ "$state" = MERGED ] && break
   [ "$state" = CLOSED ] && { echo "RESULT=closed"; exit 10; }
   mq=$(gh run list --repo "$REPO" --event merge_group --limit 50 \
-         --json databaseId,headBranch,conclusion,url \
-         --jq "[.[] | select((.headBranch | test(\"/pr-$PR-\")) and .conclusion == \"failure\")][0] // empty")
+         --json databaseId,headBranch,conclusion,url,createdAt \
+         --jq "[.[] | select((.headBranch | test(\"/pr-$PR-\")) and .conclusion == \"failure\" and .createdAt >= \"$started\")][0] // empty")
   if [ -n "$mq" ]; then
     echo "RUN_ID=$(field databaseId "$mq")"
     echo "RUN_URL=$(field url "$mq")"
@@ -41,7 +47,7 @@ echo "BASE=$BASE"
 merged_at=$(date +%s)
 while :; do
   runs=$(gh run list --repo "$REPO" --branch "$BASE" --commit "$SHA" --event push --limit 50 \
-           --json databaseId,workflowName,status,conclusion,url,updatedAt)
+           --json databaseId,workflowName,status,conclusion,url,updatedAt,createdAt)
   count=$(jq length <<<"$runs")
   if [ "$count" -eq 0 ] && [ $(( $(date +%s) - merged_at )) -gt "$NO_RUNS_GRACE" ]; then
     echo "RESULT=no_runs"
@@ -54,11 +60,12 @@ done
 # Concurrency groups cancel a pending run when a newer merge lands; the newer run ships our commit too.
 for wf in $(jq -r '[.[] | select(.conclusion == "cancelled") | .workflowName] | unique | .[] | @base64' <<<"$runs"); do
   wf=$(base64 --decode <<<"$wf")
+  ours=$(jq -r --arg wf "$wf" '[.[] | select(.workflowName == $wf) | .createdAt] | max' <<<"$runs")
   echo "OVERLAP=1"
   while :; do
     newer=$(gh run list --repo "$REPO" --branch "$BASE" --event push --workflow "$wf" --limit 10 \
-              --json databaseId,status,conclusion,url,updatedAt,headSha \
-              --jq '[.[] | select(.conclusion != "cancelled")][0] // empty')
+              --json databaseId,status,conclusion,url,updatedAt,headSha,createdAt \
+              --jq "[.[] | select(.conclusion != \"cancelled\" and .createdAt > \"$ours\")][0] // empty")
     [ -n "$newer" ] && [ "$(field status "$newer")" = completed ] && break
     tick
   done

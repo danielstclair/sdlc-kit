@@ -109,6 +109,10 @@ check "push plus gh pr create --base main allowed" '[ -z "$(g "git -C $WT push -
 check "git -C <wt> push from a main cwd allowed" '[ -z "$(g "git -C $WT push -u origin HEAD" "$A")" ]'
 check "push to main denied" 'g "git -C $WT push origin HEAD:main" | grep -q "base branch"'
 check "force push denied" 'g "git -C $WT push --force" | grep -q "force"'
+check "push to refs/heads/main denied" 'g "git -C $WT push origin HEAD:refs/heads/main" | grep -q "base branch"'
+check "push on a later line checked" 'g "$(printf "git -C $WT status\ngit -C $WT push --force")" | grep -q "force"'
+check "git -c k=v rebase denied" 'g "git -c core.editor=true -C $WT rebase main" | grep -q "rebasing"'
+check "pushing a branch named like a base suffix allowed" '[ -z "$(g "git -C $WT push origin HEAD:A-1-dev-fix")" ]'
 check "repo deny rule honored" 'g "rm -rf $WT/x" "$WT" | grep -q "\"deny\".*Bash(rm \*)"'
 check "repo ask rule matches git -C x commit" 'g "git -C $WT commit -F -" | grep -q "\"ask\".*git commit"'
 check "(cd <wt> && …) resolves the worktree and its rules" 'g "(cd $WT && git commit -F -)" "$A" | grep -q "\"ask\".*git commit"'
@@ -227,6 +231,11 @@ check "claim returns MAX keys with their dirs" '[ "$c1" = "A-1	$A
 A-2	$A" ]'
 check "claim arms the guard and sets preflight" '[ -f $SDLC_GUARD_DIR/A-1.unattended ] && [ "$(stage A-1)" = preflight ] && [ "$(run A-1 owner)" = $owner ]'
 check "machine-wide cap: another session gets nothing" '[ -z "$(SDLC_FACTORY_OWNER=$$ bash $RUN claim)" ]'
+check "claim arms a repo-wide factory marker" '[ "$(cat $SDLC_GUARD_DIR/factory-A-1.run)" = "$(git -C $A rev-parse --path-format=absolute --git-common-dir)" ]'
+check "gh pr merge --repo from the parent checkout denied" 'g "gh pr merge 7 --repo org/a --squash" "$A" | grep -q "\"deny\".*merging"'
+check "push to main from the parent checkout denied" 'g "git push origin HEAD:refs/heads/main" "$A" | grep -q "\"deny\""'
+check "unrelated dir stays silent" '[ -z "$(g "gh pr merge 7 --repo org/a" "$T")" ]'
+rm -f "$SDLC_GUARD_DIR"/A-*.denied
 bash "$RUN" away on >/dev/null
 check "away on arms live runs and shows in state" '[ -f $SDLC_GUARD_DIR/A-1.away ] && [ -f $SDLC_GUARD_DIR/A-2.away ] && [ "$(jq .away $SDLC_FACTORY_HOME/state.json)" = true ] && grep -q "away mode" <<<"$(bash $RUN status)"'
 bash "$RUN" away off >/dev/null
@@ -259,7 +268,10 @@ check "legacy jira field parses as ticket, no warning" '[ "$(fin "$legacy")" = "
 check "finish: handoff → ready, markers removed" '[ "$(stage A-1)" = ready ] && [ "$(run A-1 handoff.pr)" = https://github.com/org/a/pull/7 ] && [ ! -f $SDLC_GUARD_DIR/A-1.unattended ]'
 out=$(printf 'SDLC: A-2 stopped\nSDLC-HANDOFF: {"pr":"","ci":"none","jira":"In Work","blockers":[]}\n' | bash "$RUN" finish A-2)
 check "finish: guard denial → needs-you, kept in logs" '[ "$out" = "A-2 needs-you" ] && [ "$(run A-2 "blockers[0].blocker")" = "guard: pushing to a base branch" ] && [ -f $SDLC_FACTORY_HOME/logs/A-2.denied ] && [ ! -f $SDLC_GUARD_DIR/A-2.denied ]'
+true & dead=$!; wait "$dead"
+mkdir "$SDLC_FACTORY_HOME/lock" && echo "$dead" > "$SDLC_FACTORY_HOME/lock/pid"
 c2=$(SDLC_FACTORY_OWNER=$owner bash "$RUN" claim)
+check "lock held by a dead process is taken over" '[ ! -d $SDLC_FACTORY_HOME/lock ]'
 check "freed slots refill" '[ "$(cut -f1 <<<"$c2" | tr "\n" " ")" = "B-1 B-2 " ]'
 echo "no handoff here" | bash "$RUN" finish B-1 >/dev/null
 check "finish: no handoff → needs-you" '[ "$(stage B-1)" = needs-you ]'
@@ -268,7 +280,7 @@ c3=$(SDLC_FACTORY_OWNER=$$ bash "$RUN" claim)
 check "dead owner's run is re-queued and re-claimed" '[ "$c3" = "B-2	$B" ] && [ "$(run B-2 owner)" = $$ ]'
 check "retry refuses a live run" '! bash $RUN retry B-2 >/dev/null'
 bash "$RUN" cancel B-2 >/dev/null
-check "cancel marks cancelled and disarms the guard" '[ "$(stage B-2)" = cancelled ] && [ ! -f $SDLC_GUARD_DIR/B-2.unattended ]'
+check "cancel marks cancelled and disarms the guard" '[ "$(stage B-2)" = cancelled ] && [ ! -f $SDLC_GUARD_DIR/B-2.unattended ] && [ ! -f $SDLC_GUARD_DIR/factory-B-2.run ]'
 bash "$RUN" retry B-2 >/dev/null
 check "retry requeues" '[ "$(stage B-2)" = queued ]'
 check "dashboard serves state.json" 'url=$(bash $RUN dashboard) && curl -fs "${url}state.json" | jq -e ".tickets | length == 4" >/dev/null'

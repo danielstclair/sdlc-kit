@@ -1,7 +1,7 @@
 ---
 name: pr-feedback
 description: "Address PR review comments, bot or human: verify each against the code, one gate on the verdict table, apply the approved ones via implement, push, and reply on the PR. Also run by check-pr."
-argument-hint: "[PR number | PR URL | KEY]"
+argument-hint: "[PR number | PR URL | KEY] [--dir <checkout>]"
 when_to_use:
   - address PR feedback
   - address PR comments
@@ -24,6 +24,8 @@ External feedback is a suggestion to verify, not an order. Bots and humans are t
 - a PR URL (`https://github.com/<owner>/<repo>/pull/<n>`) or bare number
 - a ticket key (`[A-Z]+-\d+`, Jira or Linear; GitHub issue `GH-<n>`)
 - nothing → the current branch's PR
+
+`--dir <checkout>` (check-pr passes its `REPO_DIR`) names the checkout to work in. Without it, `DIR` = `git rev-parse --show-toplevel`. Every git command below runs as `git -C <DIR> …`: a caller's cwd is often not the checkout.
 
 One human gate: the **verdict table** (step 4). Everything after it runs unprompted.
 
@@ -65,10 +67,10 @@ Extract the PR from the URL, or from the branch's open PR. Nothing found → fal
 #### 1d. Preconditions
 
 ```bash
-gh pr view ${PR} --repo ${OWNER}/${REPO} --json title,headRefName,state
+gh pr view ${PR} --repo ${OWNER}/${REPO} --json title,headRefName,baseRefName,state
 ```
 
-Current branch must equal `headRefName`, and `git status --porcelain` must be empty. Otherwise **stop** and report — changes are made and pushed from this checkout.
+`git -C <DIR> rev-parse --abbrev-ref HEAD` must equal `headRefName`, and `git -C <DIR> status --porcelain` must be empty. Otherwise **stop** and report — changes are made and pushed from this checkout. `<base>` = `baseRefName`.
 
 ### 2. Fetch feedback (Sonnet subagent)
 
@@ -148,15 +150,15 @@ Delete repro tests for unapproved items. Nothing approved → skip to step 6 (re
 
 ### 5. Implement
 
-Invoke the **`implement`** skill in **review mode** with the approved items (id, file:line, action, repro test path). It returns after green local checks and a local commit, with the self-review patch-id refreshed to cover it.
+Invoke the **`implement`** skill in **review mode** with `DIR`, `<base>` and the approved items (id, file:line, action, repro test path). It returns after green local checks and a local commit, with the self-review patch-id refreshed to cover it.
 
 ### 6. Push and reply
 
-`git push` (only if step 5 committed).
+`git -C <DIR> push` (only if step 5 committed).
 
 Then reply — no gratitude, no performative agreement, one or two sentences of technical substance:
-- **Thread items** (applied, `invalid`, `needs-human`): `gh api repos/${OWNER}/${REPO}/pulls/comments/${COMMENT_ID}/replies -f body='<reply>'` — applied: what changed; invalid: the evidence; needs-human: the open question.
-- **Review/general items**: one `gh pr comment ${PR} --repo ${OWNER}/${REPO} --body '<reply>'` covering them all.
+- **Thread items** (applied, `invalid`, `needs-human`): `gh api repos/${OWNER}/${REPO}/pulls/comments/${COMMENT_ID}/replies -F body=@- <<'EOF'` with the reply, then `EOF` — applied: what changed; invalid: the evidence; needs-human: the open question.
+- **Review/general items**: one `gh pr comment ${PR} --repo ${OWNER}/${REPO} --body-file - <<'EOF'` … `EOF` covering them all. Quoted heredocs keep apostrophes, backticks and `$` in replies intact.
 
 Do not resolve threads — the reviewer does that. `expo` items get no GitHub reply: they live only in the summary and the `sdlc` handoff.
 

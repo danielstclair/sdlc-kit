@@ -1,14 +1,14 @@
 ---
 name: fetch-ticket
-description: "Fetch one Jira, Linear, GitHub or Sous ticket and distill it (summary, acceptance criteria, comments, links) into the conversation, moving a not-started ticket to In Progress. Used by implement."
-argument-hint: "[KEY | #42 | owner/repo#42 | ticket URL]"
+description: "Fetch one Jira, Linear, GitHub or Sous ticket and distill it (summary, acceptance criteria, comments, links) into the conversation. Read-only unless called with --start (implement does), which also moves a not-started ticket to In Progress."
+argument-hint: "[KEY | #42 | owner/repo#42 | ticket URL] [--start]"
 ---
 
 # Fetch a Ticket (Jira, Linear, GitHub or Sous)
 
 On Codex, follow the [Codex runtime notes](../codex.md) for tool calls and skill paths.
 
-**Arguments:** `$ARGUMENTS` — a ticket key (`[A-Z]+-\d+`; GitHub issues are `GH-<n>`), a GitHub ref (`#42`, `owner/repo#42`), or a Jira/Linear/GitHub issue URL. Missing → the first such key in `git branch --show-current`. Still none, or malformed → ask for a valid key.
+**Arguments:** `$ARGUMENTS` — a ticket key (`[A-Z]+-\d+`; GitHub issues are `GH-<n>`), a GitHub ref (`#42`, `owner/repo#42`), or a Jira/Linear/GitHub issue URL. Missing → the first such key in `git branch --show-current`. Still none, or malformed → ask for a valid key. `--start` → also run step 2; without it the ticket is only read (a user asking to read or summarize a ticket never changes its status).
 
 | Name | Value |
 |------|-------|
@@ -36,7 +36,7 @@ Distill, don't dump:
 
 Done when a short summary of what the ticket requires is echoed, with every `AC<n>` and `T<n>` line **verbatim** (IDs, `[AC<n> · type]` tags, `Verified by`), since `implement`'s test author and `deliver`'s AC trace match on those exact IDs.
 
-### 2. Status
+### 2. Status (only with `--start`)
 
 Branch on the ticket's current status category (Jira status category / Linear `statusType` / Sous `status`). **GitHub** has only open/closed: open and not assigned to you → `gh issue edit <n> --repo <owner/repo> --add-assignee @me` (that is its In Progress); closed → ask before `gh issue reopen`.
 

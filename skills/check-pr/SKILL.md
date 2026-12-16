@@ -51,9 +51,9 @@ Run every command below as its own plain call: no shell functions, loops, or `VA
 
    Then:
    ```bash
-   gh pr view <PR> --repo <REPO> --json headRefName,headRefOid --jq '.headRefName + " " + .headRefOid'
+   gh pr view <PR> --repo <REPO> --json headRefName,headRefOid,baseRefName --jq '.headRefName + " " + .headRefOid + " " + .baseRefName'
    ```
-   → `BRANCH` and `HEAD_SHA`.
+   → `BRANCH`, `HEAD_SHA` and `<base>`. `<KEY>` = the first `[A-Z][A-Z0-9]*-[0-9]+` match in `BRANCH` (none → no key; skip the steps that need one).
 
 2. **Resolve REPO_DIR** (the local checkout to fix in), first match wins:
 
@@ -119,14 +119,14 @@ Run every command below as its own plain call: no shell functions, loops, or `VA
    > Fix these CI failures on the checkout at `<REPO_DIR>` (branch `<BRANCH>`), then verify locally before pushing. First `git -C <REPO_DIR> fetch origin <BRANCH>`; if `git -C <REPO_DIR> rev-parse HEAD` ≠ `git -C <REPO_DIR> rev-parse origin/<BRANCH>`, stop and return `outcome: "preempted"` (someone pushed meanwhile). Note `git -C <REPO_DIR> status --porcelain` now, so you can tell your files from ones already there.
    > Find how this project runs its checks: the failing job's workflow under `<REPO_DIR>/.github/workflows/` (or the provider's config) and the step commands in the diagnosis, then the repo's docs and manifests (AGENTS.md, CLAUDE.md, CONTRIBUTING, README, Makefile, justfile, Taskfile, package.json scripts, pyproject/tox/noxfile, Cargo.toml, go.mod, Gradle/Maven, …). Run commands against `<REPO_DIR>` with `-C`/`--prefix`/`--manifest-path`-style flags, not `cd`, where the tool allows.
    > Fix every `fixable` failure, tests included. Prefer the project's own formatter/autofixer on only the failing files, then edit by hand what remains. Hard rules: never delete, skip, or weaken tests or assertions; never disable lint rules or add ignore/suppress comments; never loosen types (`any`, casts) just to pass; never edit CI config to bypass a check.
-   > Then re-run every check CI runs that can run locally, not only the ones that failed (a partial re-run lets a different failure through to CI; a format script that rewrites files is not a gate, run its check mode). List the ones that cannot run locally (secrets, services, other OS) in `notRunLocally`. All green → `git -C <REPO_DIR> add <edited files>` (never `-A`), commit `fix: resolve CI check failures`, `git -C <REPO_DIR> push origin HEAD:<BRANCH>`, return `outcome: "success"`. Anything still red → `git -C <REPO_DIR> checkout -- <files you edited>`, remove only files you created (`git -C <REPO_DIR> clean -f -- <those files>`), return `outcome: "failed"` with `remainingErrors`.
+   > Then re-run every check CI runs that can run locally, not only the ones that failed (a partial re-run lets a different failure through to CI; a format script that rewrites files is not a gate, run its check mode). List the ones that cannot run locally (secrets, services, other OS) in `notRunLocally`. All green → `git -C <REPO_DIR> add <edited files>` (never `-A`), commit with `git -C <REPO_DIR> commit -F -` and the message `[<KEY>] Fix CI check failures` (no key → the repo's own convention, see `commit-messages`), `git -C <REPO_DIR> push origin HEAD:<BRANCH>`, return `outcome: "success"`. Anything still red → `git -C <REPO_DIR> checkout -- <files you edited>` for only the files that were clean in your porcelain note (leave files that were already modified as they are, and name them in `remainingErrors`), remove only files you created (`git -C <REPO_DIR> clean -f -- <those files>`), return `outcome: "failed"` with `remainingErrors`.
    > Return JSON only: `{ "outcome": "success"|"failed"|"preempted", "filesModified": [...], "summary": "...", "notRunLocally": [...], "remainingErrors": [...] }`.
 
    `failed` → back to 6b with the same diagnosis (its signature now reads `seen`, so the next tier runs). `success` → when `BRANCH` holds a ticket key, `bash ${CLAUDE_PLUGIN_ROOT}/skills/sdlc/patch-id.sh <REPO_DIR> <base> refresh <KEY>` (the kit's own fix keeps the self-review verdict current; a base merge alone still reads `same`), then step 7. `preempted` → step 7.
 
 7. **Review feedback** (only if `FEEDBACK_COUNT` > 0):
    - `REPO_DIR` empty, or its branch ≠ `BRANCH` → **report-only**: note the open feedback count and tell the user to run `/pr-feedback <PR>` from a checkout of the branch.
-   - Otherwise `git -C <REPO_DIR> pull --ff-only` (picks up a step 6 push), then invoke the **`pr-feedback`** skill with the PR URL. It gates at its verdict table (interactive) or applies `valid`/`partial` (unattended), then implements, pushes, and replies.
+   - Otherwise `git -C <REPO_DIR> pull --ff-only` (picks up a step 6 push), then invoke the **`pr-feedback`** skill with the PR URL and `--dir <REPO_DIR>`. It gates at its verdict table (interactive) or applies `valid`/`partial` (unattended), then implements, pushes, and replies.
 
    It returns `applied` (id, file:line, change), `skipped` (id, file:line, verdict, reason), `checks`, and `pushed`.
 
@@ -142,8 +142,11 @@ Run every command below as its own plain call: no shell functions, loops, or `VA
     - Next steps if CI is still red or only reportable failures remain
 
     ```bash
-    gh pr comment ${PR} --repo ${REPO} --body "..."
+    gh pr comment ${PR} --repo ${REPO} --body-file - <<'EOF'
+    <body>
+    EOF
     ```
+    The quoted heredoc keeps backticks and `$` in the markdown from running as shell.
 
     Then summarize the same information in-conversation and **quit**.
 

@@ -35,7 +35,7 @@ Entered when `deliver` hands over a diagnosis of red local checks. The work is a
 ## Review mode
 
 Entered when `pr-feedback` hands over review items the user already approved at its verdict gate. The work is on the PR's head branch with a clean tree (apart from any repro tests `pr-feedback` left).
-- Skip steps 1.3, 2–5. No plan gate — the verdict table was the gate. Ticket key = first `[A-Z]+-\d+` in the branch name.
+- Skip steps 1.3, 2–5. No plan gate — the verdict table was the gate. Ticket key = first `[A-Z]+-\d+` in the branch name. `DIR` and `<base>` are the ones `pr-feedback` hands over.
 - Steps 6–7 as normal.
 - Step 8 per item: a bug item with a repro test uses it as the failing test; other bug items get a new failing test; rename/refactor/style items need no new test.
 - Step 9: run `deliver` step 3's local checks (test + lint + typecheck), not just the suite. Fix until green.
@@ -52,7 +52,7 @@ Never use `EnterWorktree` (inside a subagent it refuses, or targets the parent s
 1. `MAIN` = the repo path after `--worktree`, else `git rev-parse --show-toplevel`. `git -C <MAIN> rev-parse --is-inside-work-tree` fails → stop; ask for the repo path.
 2. Base branch = `git -C <MAIN> symbolic-ref refs/remotes/origin/HEAD` (short name). Confirm it (AskUserQuestion: "Base branch for <KEY>?" `<detected>` / other).
 3. `git -C <MAIN> fetch origin`.
-4. Prune finished worktrees: for each `git -C <MAIN> worktree list --porcelain` entry under `<MAIN>/.claude/worktrees/`, look up its branch's PR (`gh pr list --repo <org/name> --head <branch> --state all --json state --jq '.[0].state'`). `MERGED` or `CLOSED` → `git -C <MAIN> worktree remove <path>` then `git -C <MAIN> branch -D <branch>`. A dirty tree refuses removal: list it in the report and keep it. A `locked` entry whose reason names a pid: `ps -p <pid>` finds nothing → `git -C <MAIN> worktree unlock <path>` first; a live pid → keep it.
+4. Prune finished worktrees: for each `git -C <MAIN> worktree list --porcelain` entry under `<MAIN>/.claude/worktrees/`, look up its branch's PR (`gh pr list --repo <org/name> --head <branch> --state all --json state --jq '.[0].state'`). `MERGED` → `git -C <MAIN> worktree remove <path>` then `git -C <MAIN> branch -D <branch>`. `CLOSED` → the same only when `git -C <MAIN> log --oneline <branch> --not --remotes` prints nothing; otherwise it holds unpushed work: list it in the report and keep it. A dirty tree refuses removal: list it in the report and keep it. A `locked` entry whose reason names a pid: `ps -p <pid>` finds nothing → `git -C <MAIN> worktree unlock <path>` first; a live pid → keep it.
 
 ### W2. Create the worktree
 
@@ -87,7 +87,7 @@ Follow in order. Do not skip steps. Stop and surface the problem whenever a prec
 
 ### 2–3. Fetch the ticket and set status
 
-Apply the **`fetch-ticket`** skill with the key. It distills the ticket and moves a not-started ticket to In Progress.
+Apply the **`fetch-ticket`** skill with the key and `--start`. It distills the ticket and moves a not-started ticket to In Progress.
 
 ### 4. Branch
 

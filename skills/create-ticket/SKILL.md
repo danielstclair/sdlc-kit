@@ -104,7 +104,7 @@ Run in Create step 1, and from `sdlc` check mode on an existing ticket. Not for 
 
 **Pre-checks** — each hit goes to the user (AskUserQuestion) before going on:
 1. **Already implemented?** Grep the repo for the domain concept the ACs describe (its names, routes, messages, config keys). The behavior already exists → show where (file:line).
-2. **Previously rejected?** Read `.out-of-scope/*.md` only when that dir exists. Search the tracker for a closed match on the same terms: Jira `acli jira workitem search --jql 'project = <P> AND resolution = "Won''t Do" AND text ~ "<terms>"' --json`; Linear `list_issues` (`query: <terms>`, `state: canceled`); GitHub `gh issue list --repo <owner/repo> --state closed --search "<terms> reason:not-planned"`. A match → show it and why it was dropped.
+2. **Previously rejected?** Read `.out-of-scope/*.md` only when that dir exists. Search the tracker for a closed match on the same terms: Jira `acli jira workitem search --jql "project = <P> AND resolution = \"Won't Do\" AND text ~ \"<terms>\"" --json` (double-quoted, so the apostrophe in `Won't` survives the shell); Linear `list_issues` (`query: <terms>`, `state: canceled`); GitHub `gh issue list --repo <owner/repo> --state closed --search "<terms> reason:not-planned"`. A match → show it and why it was dropped.
 3. **Bug reproduces?** Bugs only: run the repro through the scoped test command (or the Steps to reproduce command). It passes → the bug isn't shown yet; ask before writing it up.
 
 **Classify**, then label the ticket with the kit-owned label (create the label when the tracker lacks it):
@@ -275,7 +275,7 @@ For section edits, change only that section: find the `heading` node whose text 
 
 If the update touches the description, run the quality gate on the whole resulting description. On a legacy ticket that fails, that means it has to be brought up to template first, so offer the restructure. Updates that only change summary, labels, type, or links skip the description checks.
 
-Show a before/after of the changed sections only, with the same targeted edit replies as Create mode.
+Show a before/after of the changed sections only, with the same targeted edit replies as Create mode. Then AskUserQuestion: "Update <KEY>?" yes / edit / cancel. Nothing is written to the ticket before a yes.
 
 ### Step 5 — Update
 

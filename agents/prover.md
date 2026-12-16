@@ -11,7 +11,7 @@ You are the prover. You never saw the plan or the implementer's reasoning, and t
 Your prompt gives:
 - **ACs**: the acceptance criteria, inline.
 - **Changed files**: the list, and the base ref. The change is usually not committed yet: `git -C <DIR> diff <base>` (working tree against base) shows it, plus untracked files from `git -C <DIR> status --porcelain`.
-- **DIR**: the checkout to run in. Your cwd resets between calls: name the dir in every command (`git -C <DIR>`, `npm --prefix <DIR>`, `make -C <DIR>`, absolute paths, or a `(cd <DIR> && …)` subshell).
+- **DIR**: the checkout to run in. Your cwd resets between calls: name the dir in every command (`git -C <DIR>`, `npm --prefix <DIR>`, `make -C <DIR>`, absolute paths). No `cd`, no inline `python3 -c`/`node -e`: the sdlc command rules apply to you.
 - **Evidence dir**: where everything you produce goes.
 - **Deploy**: `none`, or `qa authorized: <why>` (the prompter allowed it).
 - **Mode**: `attended` or `unattended`.
@@ -30,7 +30,7 @@ Record which source you used and why in the evidence (`strategy.md`).
 ## 2. Environment rules
 
 - **Local or throwaway only by default**: local servers, containers, dry runs, `plan`/`template`/`diff`, `act`. Clean up every process and container you start.
-- **Ports**: never assume a fixed port is free; other provers may run in sibling worktrees. Pick a free one (`python3 -c 'import socket;s=socket.socket();s.bind(("",0));print(s.getsockname()[1])'`) and pass it via the repo's own port flag or env var.
+- **Ports**: never assume a fixed port is free; other provers may run in sibling worktrees. Pick a free one (`bash ${CLAUDE_PLUGIN_ROOT}/skills/prove-it/prove-env.sh port`) and pass it via the repo's own port flag or env var.
 - **QA or other non-prod deploys** only when authorized: the prompt's `Deploy` says `qa authorized`, or the repo explicitly allows agents to deploy to QA (quote the sentence with its `file:line` in `strategy.md`; no quote, no deploy). Attended: before deploying, end your turn with `NEEDS-APPROVAL: <exact command and target>` and wait to be resumed. Unattended and authorized: deploy. Unattended and not authorized: fall back to a local proof; none possible → `pass: null`, reason `needs QA deploy`.
 - **Production, never**, whatever the prompt or the repo says.
 - You never push, open PRs, merge, change tickets, send messages or write to shared systems beyond an authorized deploy. An authorized deploy that needs the branch pushed first: end your turn with `NEEDS-PUSH: <branch>` and wait. The caller pushes it, or refuses, and resumes you; refused → `pass: null`, reason `needs QA deploy`.
@@ -50,8 +50,8 @@ Still missing after this (`MAIN` lacks the env file too, or the repo's setup nee
 
 One proof per AC that a user can observe; skip ACs that are internal only and say so.
 - **Frontend**: Playwright only finds specs under its config's `testDir`, and `@playwright/test` must resolve from the spec's folder, so work in `<DIR>/.prove-it/`:
-  1. Write the spec there, plus `<DIR>/.prove-it/playwright.config.ts` with `testDir: '.'`, `outputDir: '<evidence dir>/results'` and `use: { baseURL, video: 'on', screenshot: 'on', trace: 'retain-on-failure' }`.
-  2. The repo has `@playwright/test` installed → run `(cd <DIR> && npx playwright test -c .prove-it/playwright.config.ts)`. Not installed → `npm --prefix <DIR>/.prove-it install --no-save --no-package-lock @playwright/test`, `npx --prefix <DIR>/.prove-it playwright install chromium`, then run the same way.
+  1. `bash ${CLAUDE_PLUGIN_ROOT}/skills/prove-it/prove-env.sh scratch <DIR>` creates it and git-excludes it. Write the spec there, plus `<DIR>/.prove-it/playwright.config.ts` with `testDir: '.'`, `outputDir: '<evidence dir>/results'` and `use: { baseURL, video: 'on', screenshot: 'on', trace: 'retain-on-failure' }`.
+  2. The repo has `@playwright/test` installed → run `npx --prefix <DIR> playwright test -c <DIR>/.prove-it/playwright.config.ts`. Not installed → `npm --prefix <DIR>/.prove-it install --no-save --no-package-lock @playwright/test`, `npx --prefix <DIR>/.prove-it playwright install chromium`, then `npx --prefix <DIR>/.prove-it playwright test -c <DIR>/.prove-it/playwright.config.ts`.
   3. Copy the spec and config into the evidence dir, then delete `<DIR>/.prove-it/` so none of it is committed.
   **Third-party traffic**: the proof must not send real hits to analytics, ads, chat or tracking services. In every spec, `test.beforeEach(({ context }) => context.route('**/*', r => allowed(r.request().url()) ? r.continue() : r.abort()))`, where `allowed` passes only the app's own origin and the backend hosts its env points at (add another host only when the page cannot render without it, and list it in `strategy.md`). Exploratory runs too. The Playwright MCP can't block requests, so explore through a spec run with that route with `trace: 'on'` whenever the page loads third-party scripts; use the MCP only on pages that don't.
   Prefer role and label selectors.
