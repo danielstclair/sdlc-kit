@@ -57,6 +57,26 @@ check "off removes marker and denials" '[ ! -f $G/team-fix-login.away ] && [ ! -
 check "push allowed after off" '[ -z "$(g "git push")" ]'
 check "off with nothing armed is silent" '[ -z "$(bash $AWAY off fix-login)" ]'
 
+echo "# guard away --allow-branch-push"
+check "on with a bad 4th arg exits 1" '! bash $AWAY on fix-login $A --sideways >/dev/null 2>&1'
+check "no flag, push of the team branch denied" 'bash $AWAY on fix-login $A >/dev/null && g "git push -u origin team/fix-login" | grep -q "\"deny\""'
+bash "$AWAY" off fix-login >/dev/null
+bash "$AWAY" on fix-login "$A" --allow-branch-push >/dev/null
+check "flag writes the allowed branch" '[ "$(cat $G/team-fix-login.allow-push)" = team/fix-login ]'
+check "push of the team branch allowed" '[ -z "$(g "git push -u origin team/fix-login")" ]'
+check "push of the team branch via -C allowed" '[ -z "$(g "git -C $A push origin team/fix-login" "$T")" ]'
+check "push of another branch denied" 'g "git push origin team/other" | grep -q "\"deny\""'
+check "bare push denied" 'g "git push" | grep -q "\"deny\""'
+check "force push of the team branch denied" 'g "git push -f origin team/fix-login" | grep -q "\"deny\""'
+check "refspec to main denied" 'g "git push origin team/fix-login:main" | grep -q "\"deny\""'
+check "chained push denied" 'g "git push origin team/fix-login && git push origin main" | grep -q "\"deny\""'
+check "gh pr create still denied" 'g "gh pr create --title t" | grep -q "\"deny\""'
+bash "$AWAY" off fix-login >/dev/null
+check "off removes the allow-push file" '[ ! -f $G/team-fix-login.allow-push ]'
+bash "$AWAY" on fix-login "$A" --allow-branch-push >/dev/null
+check "re-arming without the flag drops the exemption" 'bash $AWAY on fix-login $A >/dev/null && [ ! -f $G/team-fix-login.allow-push ] && g "git push origin team/fix-login" | grep -q "\"deny\""'
+bash "$AWAY" off fix-login >/dev/null
+
 echo "# agents"
 fm() { awk '/^---$/{n++; next} n==1' "$PLUGIN/agents/$1.md" | grep -E "^$2:" | sed -E "s/^$2: *//"; }
 body() { awk '/^---$/{n++; next} n>=2' "$PLUGIN/agents/$1.md"; }
@@ -74,6 +94,11 @@ agent tester sonnet high "Read, Grep, Glob, Edit, Write, Bash" "TESTS:"
 agent verifier sonnet xhigh "Read, Grep, Glob, Bash, WebSearch, WebFetch" "VERDICT:"
 agent consultant opus high "Read, Grep, Glob, WebSearch, WebFetch" "DECISION:"
 agent scout haiku low "Read, Grep, Glob, Bash" "file:line"
+agent prover sonnet high "Read, Grep, Glob, Bash, Write, Edit, mcp__playwright__browser_navigate, mcp__playwright__browser_snapshot, mcp__playwright__browser_click, mcp__playwright__browser_type, mcp__playwright__browser_take_screenshot, mcp__playwright__browser_close" "PROVE-IT:"
+check "prover: never production" 'body prover | grep -qF "Production, never"'
+check "prover: sets DIR up with setup-deps.sh" 'body prover | grep -qF "implement/setup-deps.sh"'
+check "prover: never prints env files" 'body prover | grep -qF "use them, never show them"'
+check "prover: blocks third-party hosts" 'body prover | grep -qF "context.route"'
 check "implementer: worktree commits" 'body implementer | grep -qF "worktree"'
 check "consultant: body has ESCALATE:" 'body consultant | grep -qF "ESCALATE:"'
 
@@ -90,7 +115,7 @@ refs_ok() {
   done
 }
 check "skill: every sdlc-kit:<x> exists" 'refs_ok'
-for s in "git status --porcelain" "git stash pop" "git diff --cached" "re-source" "cherry-pick" "away.sh on" "away.sh off" "Decided by consultant" "Parked for you" 'isolation: "worktree"' "-2"; do
+for s in "git status --porcelain" "git stash pop" "git diff --cached" "re-source" "cherry-pick" "away.sh on" "away.sh off" "--allow-branch-push" "PROVE-IT:" "Decided by consultant" "Parked for you" 'isolation: "worktree"' "-2"; do
   check "skill: mentions $s" 'grep -qF -- '"'$s'"' $SK'
 done
 

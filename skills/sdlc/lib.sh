@@ -65,5 +65,5 @@ arm_marker() {
 disarm_marker() {
   local base="${SDLC_GUARD_DIR:-/tmp/sdlc-guard}/${1%.*}"
   [ -f "$base.denied" ] && cat "$base.denied"
-  rm -f "${SDLC_GUARD_DIR:-/tmp/sdlc-guard}/$1" "$base.denied" "$base.allow-workflows"
+  rm -f "${SDLC_GUARD_DIR:-/tmp/sdlc-guard}/$1" "$base.denied" "$base.allow-workflows" "$base.allow-push"
 }

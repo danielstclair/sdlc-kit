@@ -139,7 +139,10 @@ id2=$(bash $PID $P main)
 check "new id after a fix commit" '[ "$id2" != "$id1" ] && [ "$(bash $PID $P main check WEB-40)" = changed ]'
 check "refresh re-records a recorded verdict" '[ "$(bash $PID $P main refresh WEB-40)" = "$id2" ] && [ "$(bash $PID $P main check WEB-40)" = same ]'
 check "refresh records nothing without a verdict" 'bash $PID $P main refresh WEB-42 >/dev/null; [ "$(bash $PID $P main check WEB-42)" = none ]'
+check "proof verdict is kept apart from self-review" 'bash $PID $P main record WEB-40 proof >/dev/null && [ "$(bash $PID $P main check WEB-40 proof)" = same ] && [ "$(bash $PID $P main check WEB-43)" = none ]'
+check "a 5th arg other than proof is usage" '! bash $PID $P main check WEB-40 nope 2>/dev/null'
 check "clear forgets the verdict" 'bash $PID clear WEB-40 && [ "$(bash $PID $P main check WEB-40)" = none ]'
+check "clear forgets the proof verdict too" '[ "$(bash $PID $P main check WEB-40 proof)" = none ]'
 g checkout -q main; printf 'main\n' > "$P/c.txt"; g commit -q -am clash; g update-ref refs/remotes/origin/main main
 g checkout -q WEB-40; g merge -q --no-edit origin/main >/dev/null 2>&1
 printf 'feat+main\n' > "$P/c.txt"; g commit -q -am resolve
@@ -165,7 +168,8 @@ kinds={l["kind"] for l in d["legs"]}
 if len(sys.argv)>3: assert {"loop","shortcut"}<=kinds
 '
 check "sdlc stations valid" 'python3 -c "$shape" $SJ preflight,implementing,at-the-pass,pr-open,ci,fixing-review,done'
-check "agent-team stations valid with loop and shortcut" 'python3 -c "$shape" $AJ read-order,explore,plan,cook,pass,done x'
+check "agent-team stations valid with loop and shortcut" 'python3 -c "$shape" $AJ read-order,explore,plan,cook,pass,prove,done x'
+check "agent-team has prove->cook loop and pass->done shortcut" 'python3 -c "import json,sys;L={(l[\"from\"],l[\"to\"],l[\"kind\"]) for l in json.load(open(sys.argv[1]))[\"legs\"]};sys.exit(0 if {(\"pass\",\"prove\",\"main\"),(\"prove\",\"cook\",\"loop\"),(\"prove\",\"done\",\"main\"),(\"pass\",\"done\",\"shortcut\")}<=L else 1)" $AJ'
 check "agent-team has pass->cook loop" 'python3 -c "import json,sys;d=json.load(open(sys.argv[1]));sys.exit(0 if any(l[\"from\"]==\"pass\" and l[\"to\"]==\"cook\" and l[\"kind\"]==\"loop\" for l in d[\"legs\"]) else 1)" $AJ'
 check "agent-team has read-order->cook shortcut" 'python3 -c "import json,sys;d=json.load(open(sys.argv[1]));sys.exit(0 if any(l[\"from\"]==\"read-order\" and l[\"to\"]==\"cook\" and l[\"kind\"]==\"shortcut\" for l in d[\"legs\"]) else 1)" $AJ'
 
