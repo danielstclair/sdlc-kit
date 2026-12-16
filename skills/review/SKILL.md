@@ -1,6 +1,6 @@
 ---
 name: review
-description: "Review a diff at three levels: quick (correctness), standard (+ standards and spec, verified), deep (+ security, blast radius, lenses). --focus adds a lens, --comment drafts to Sous, --fix hands findings to implement."
+description: "Review a diff at three levels: quick (correctness), standard (+ standards and spec, verified), deep (+ security, blast radius, lenses). --focus adds a lens, --comment drafts a pending GitHub review, --fix hands findings to implement."
 argument-hint: "[quick|standard|deep] [PR | branch | path] [--focus a11y|perf|design|\"text\"]... [--comment] [--fix]"
 when_to_use:
   - /review
@@ -83,7 +83,7 @@ Close with one sentence per axis naming its worst finding, or "clean".
 
 ### 6. `--comment`
 
-Needs a `PR`; without one, say so and skip. Make one `mcp__sous__add_review_comments` call with `pr` (`owner/repo#N`) and `comments` = `[{path, line, body}]` for every reported finding with severity `medium` or `high`. Each `line` is a new-side line in that file's diff. Body: `[<axis>] <issue> — <fix>`. Nothing posts to GitHub.
+Needs a `PR`; without one, say so and skip. Pipe `[{path, line, body}]` for every reported finding with severity `medium` or `high` into `bash ${CLAUDE_PLUGIN_ROOT}/skills/review/pending-review.sh <owner/repo> <N>`. Body: `[<axis>] <issue> — <fix>`. The script opens one pending GitHub review pinned to the PR head: findings on diff lines become inline comments, the rest a list in the review body. Print its output line. A pending review is visible only to the user until they submit it on GitHub; never submit it. Exit 1 means the user already has a pending review on the PR: print the output and skip. `commented` counts the findings sent.
 
 ### 7. `--fix`
 
