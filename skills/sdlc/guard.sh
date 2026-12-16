@@ -7,7 +7,8 @@
 # (in-session workers share the parent's cwd). Silent otherwise. Markers live outside .git.
 # Every denial is appended to /tmp/sdlc-guard/<KEY>.denied so `run.sh finish` can name it.
 # Workers run under the parent session's settings, so the target repo's own .claude/settings.json
-# Bash deny/ask rules are enforced here (`git -C x commit` counts as `git commit`).
+# Bash deny/ask rules are enforced here (`git -C x commit` counts as `git commit`); with <KEY>.away (factory away mode)
+# an ask rule denies instead, so no run waits on a human.
 # ponytail: Bash writes to .env* (redirects, cp) are not caught; only Edit/Write are.
 
 set -uo pipefail
@@ -106,6 +107,7 @@ case "$tool" in
       while IFS= read -r seg; do
         [ -n "$seg" ] && rule_matches "$body" "$seg" || continue
         [ "$kind" = deny ] && deny "repo rule $rule in $repo_settings"
+        [ -f "$mark.away" ] && decide deny "repo rule $rule in $repo_settings needs a human, and the factory is in away mode" "Hard-stop and name it under 'Needs you' in the report."
         if [ "$runtime" = codex ]; then
           python3 "$(dirname "$0")/confirm.py" "$repo_settings" "$rule" "$dir" "$cmd" && exit 0
           deny "approval declined or unavailable for repo rule $rule in $repo_settings"

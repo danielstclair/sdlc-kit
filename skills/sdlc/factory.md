@@ -8,8 +8,8 @@ On Codex, follow the [Codex runtime notes](../codex.md) for tool calls and skill
 
 **Arguments:** the `/sdlc` arguments — one of:
 - `status` → `bash $RUN status`; print its output, then the **Status** extras.
-- `retry KEY` → `bash $RUN retry KEY`, then step 5 for it. `cancel KEY` → stop its `cook-KEY` and `expo-KEY` workers, then run `bash $RUN cancel KEY` to disarm the guard. If a live worker is owned by another session, direct the user to cancel it from that session. `clear` → `bash $RUN clear`. Print the output.
-- Optional `MAX=n` (default `2`, cap `3`, machine-wide), then any mix of ticket keys (Jira, Linear or GitHub `GH-<n>`, which resolves in the cwd repo unless given `@path`), `KEY@/abs/repo/path`, and quoted descriptions.
+- `retry KEY` → `bash $RUN retry KEY`, then step 5 for it. `cancel KEY` → stop its `cook-KEY` and `expo-KEY` workers, then run `bash $RUN cancel KEY` to disarm the guard. If a live worker is owned by another session, direct the user to cancel it from that session. `clear` → `bash $RUN clear`. `away off` → `bash $RUN away off`. Print the output.
+- Optional `--away` (see **Away mode**), optional `MAX=n` (`1`–`3`, machine-wide; asked for at step 4 when omitted), then any mix of ticket keys (Jira, Linear or GitHub `GH-<n>`, which resolves in the cwd repo unless given `@path`), `KEY@/abs/repo/path`, and quoted descriptions.
 - `resume` → re-queue runs orphaned by a crash, reboot or closed session: step 5.
 
 ## Codex dispatch
@@ -18,7 +18,7 @@ Workers need an interactive local Codex session on macOS with subagent tools and
 
 Use Codex's spawn, wait, follow-up, and stop tools for the corresponding steps below. Keep the agent IDs by ticket and role. Include the bundled `agents/cook.md` or `agents/expo.md` body in each prompt. Give the expediter fresh context with only its role and the three paths from `pass`. Use a read-only role if available and give it read-only instructions. Close finished agents after their role is done so queued work can reuse the slots. Stop the cook and expediter before cancelling a live run.
 
-Each cook first runs the same guard probe and stops with a handoff blocker if it fails. Use the workflow's shell commands for Git and GitHub mutations, with the shell tool's working directory set to the ticket worktree once it exists. For edits, use `apply_patch` on the ticket worktree. The parent handles ticket previews and decisions as usual. Repo Bash `ask` rules show a macOS **SDLC Factory command approval** dialog with the matching rule, directory, and command. Only the user chooses **Run Once** or **Deny**. Codex sandbox and tool approvals still use Codex's usual flow.
+Each cook first runs the same guard probe and stops with a handoff blocker if it fails. Use the workflow's shell commands for Git and GitHub mutations, with the shell tool's working directory set to the ticket worktree once it exists. For edits, use `apply_patch` on the ticket worktree. The parent handles ticket previews and decisions as usual. Repo Bash `ask` rules show a macOS **SDLC Factory command approval** dialog with the matching rule, directory, and command (in away mode they deny instead). Only the user chooses **Run Once** or **Deny**. Codex sandbox and tool approvals still use Codex's usual flow.
 
 ## The kitchen
 
@@ -48,13 +48,13 @@ Cooks and expediters are background subagents of this session and share its perm
 | `expo/<KEY>.*` | the pass: `ticket.md` + `diff` the expediter reads, `patch` the diff's patch-id, `json` its findings until the cook's `pr-feedback` takes them (`taken.json`) |
 | `logs/<KEY>.log` | the worker's final report. Older runs kept as `<KEY>.<timestamp>.log`; `.denied` lists guard denials |
 | `state.json` | everything above in one file; the dashboard reads it |
-| `history.jsonl` | tickets of batches archived by `clear` |
+| `history.jsonl` | tickets archived by `clear`, or automatically once `ready` or `cancelled` for more than `SDLC_FACTORY_CLEAR_AFTER` seconds (default 86400, one day); `needs-you` and `failed` runs stay queued for `retry` |
 | `repos.json` | `{"org/name": "/abs/path"}` cache for repo resolution |
 | `max`, `lock`, `dashboard.url`, `dashboard.pid` | throttle, claim lock, live dashboard |
 
 **Throttle**: `bash $RUN claim [MAX]` prints `KEY<TAB>dir` for each queued key this session may start, keeping at most `MAX` live runs across every session on the machine. A run is live while its owner process is. Codex uses the no-owner rule, which considers the run live while its stage file changed in the last `SDLC_FACTORY_STALE` seconds (default 2h). Claiming writes `/tmp/sdlc-guard/<KEY>.unattended`, which arms the guard and marks the run as a factory run; `finish` and `cancel` remove it.
 
-**Dashboard**: `$H/index.html` served on `127.0.0.1:${SDLC_FACTORY_PORT:-7433}` (random port if taken), polling `state.json`. `bash $RUN dashboard` starts it once and prints its URL; a live one is reused and never reopened.
+**Dashboard**: `$H/index.html` served on `127.0.0.1:${SDLC_FACTORY_PORT:-7433}` (random port if taken), polling `state.json`. `bash $RUN dashboard` starts it once and prints its URL; a live one is reused and never reopened. Every `run.sh` command moves `ready` and `cancelled` runs that ended more than a day ago off the dashboard into its History section.
 
 ## Steps
 
@@ -80,6 +80,10 @@ For each `KEY@dir`: `bash $RUN preflight <dir> <KEY>` — per key, not per repo,
 ### 4. Enqueue
 
 `bash $RUN enqueue KEY@dir KEY@dir …` — one call, one batch id. A key already in the queue is skipped: use `retry`.
+
+No `MAX=n` in the arguments → ask the human once, after enqueueing (AskUserQuestion: "How many runs at once, machine-wide? Each run's permission prompts come to you."; options `1`, `2 (Recommended)`, `3`). Pass the answer to step 5.2's `claim`. `resume`, `retry` and refills after a `finish` never ask: they keep the current max.
+
+Then `bash $RUN away on` when the arguments had `--away`, else `bash $RUN away off`. `resume`, `retry` and refills keep the current mode.
 
 ### 5. Claim and dispatch
 
@@ -114,13 +118,23 @@ When no worker of this session is running, print `bash $RUN status`, then:
 - `Check progress: /sdlc status` · `Re-run: /sdlc retry KEY` · `Stop one: /sdlc cancel KEY` · `Archive finished batches: /sdlc clear`
 - `After a crash, reboot or closed session: /sdlc resume re-queues orphaned runs`
 
+## Away mode
+
+`--away`: the human approves every ticket and picks `MAX` up front, then leaves. Steps 1–4 stay attended; from step 5 nothing waits on them.
+
+- `run.sh away on` arms `$G/<KEY>.away` for every live and future claim (`finish`, `cancel` and `away off` remove it). The guard then denies a repo `ask` rule instead of prompting, on Codex too, so the cook hard-stops `needs-you` with the rule as its blocker.
+- Judgment questions you can answer from the ticket or the code: answer them as usual. Anything you would escalate goes into the run's `needs-you` blockers (and the Sous `add_todo`), never a question in chat.
+- Each `finish` that prints `needs-you` or `failed`, and the step 7 report: send a `PushNotification` naming the key and its first blocker (or "factory done: N ready, M need you") when that tool exists.
+- Claude Code's own permission prompts are outside the guard and still wait. When asking for `MAX`, say so once: "Away mode can't answer Claude Code's own permission prompts; switch to a permission mode that won't prompt before you leave."
+- The human runs `/sdlc away off` when back; any new batch without `--away` also turns it off.
+
 ## Status extras
 
 For each `needs-you`/`failed` key print its `blockers` from `runs/<KEY>.json` (blocker → fix). For each `ready` key print the PR URL, its `warnings` (an `expo-stale` one means a human should read what changed after the pass), its `verify` steps, and its handoff's `expo` counts (found · applied · skipped).
 
 ## Caveats
 
-- Workers' permission prompts arrive interleaved; each names its `cook-<KEY>` or `expo-<KEY>` worker. Keep `MAX` at 2 unless the human wants more.
+- Workers' permission prompts arrive interleaved; each names its `cook-<KEY>` or `expo-<KEY>` worker.
 - Factory runs never rebase: `deliver`/`check-pr` merge `origin/<base>` and push plainly; a conflict ends the run `needs-you`.
 - A re-run key reuses its worktree, branch and open PR (`implement` step W2, `deliver` step 6), and goes through the pass again.
 - One pass per run. A cook that keeps pushing review fixes is checked by the bots and the human, not by a second expediter.
