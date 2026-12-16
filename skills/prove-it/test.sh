@@ -25,22 +25,31 @@ echo
 echo "# pr-evidence.sh"
 EV="$(cd "$(dirname "$0")" && pwd)/pr-evidence.sh"
 git init -q --bare "$T/remote.git"
-git -C "$T/wt" remote add origin "$T/remote.git"
+git -C "$T/wt" remote add origin https://github.com/o/r.git
+git -C "$T/wt" config url."$T/remote.git".insteadOf https://github.com/o/r.git
+export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t
+tip() { git -C "$T/remote.git" rev-parse "proof-assets/$1"; }
 mkdir -p "$T/proof/20261216-120000/shots/base" "$T/proof/20261216-120000/shots/branch"
 printf 'a' > "$T/proof/20261216-120000/shots/base/x.png"
 printf 'b' > "$T/proof/20261216-120000/shots/branch/x.png"
 printf 'v' > "$T/proof/20261216-120000/run.webm"
 printf 's' > "$T/proof/20261216-120000/strategy.md"
-first=$(GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t bash "$EV" "$T/wt" K-1 "$T/proof/20261216-120000")
+first=$(bash "$EV" "$T/wt" K-1 "$T/proof/20261216-120000")
 check "pushes images and videos under proof/<KEY>/<run>/" '[ "$(git -C $T/remote.git ls-tree -r --name-only proof-assets/K-1 | tr "\n" " ")" = "proof/K-1/20261216-120000/run.webm proof/K-1/20261216-120000/shots/base/x.png proof/K-1/20261216-120000/shots/branch/x.png " ]'
-check "prints the pushed commit" '[ "$first" = "$(git -C $T/remote.git rev-parse proof-assets/K-1)" ]'
+check "prints the URL prefix of the pushed run" '[ "$first" = "https://github.com/o/r/blob/$(tip K-1)/proof/K-1/20261216-120000/" ]'
 check "leaves the checkout clean" '[ -z "$(git -C $T/wt status --porcelain)" ]'
 mkdir -p "$T/proof/20261217-090000"
 printf 'c' > "$T/proof/20261217-090000/y.png"
-second=$(GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t bash "$EV" "$T/wt" K-1 "$T/proof/20261217-090000")
-check "second run stacks on the first, keeping old links" '[ "$(git -C $T/remote.git rev-parse "$second^")" = "$first" ] && git -C $T/remote.git cat-file -e "$second:proof/K-1/20261216-120000/run.webm"'
+second=$(bash "$EV" "$T/wt" K-1 "$T/proof/20261217-090000")
+check "second run stacks on the first, keeping old links" 'old=${first#*/blob/}; old=${old%%/*}; [ "$(git -C $T/remote.git rev-parse "$(tip K-1)^")" = "$old" ] && git -C $T/remote.git cat-file -e "$(tip K-1):proof/K-1/20261216-120000/run.webm"'
+mkdir -p "$T/team/slug/proof"
+printf 'd' > "$T/team/slug/proof/z.png"
+third=$(bash "$EV" "$T/wt" feat-x "$T/team/slug/proof")
+check "untimestamped folder: printed prefix names the files" 'git -C $T/remote.git cat-file -e "$(tip feat-x):${third#*/blob/*/}z.png"'
 mkdir -p "$T/empty"
-check "no media exits 1" 'bash $EV $T/wt K-1 $T/empty 2>/dev/null; [ $? = 1 ]'
+before=$(tip K-1)
+out=$(bash "$EV" "$T/wt" K-1 "$T/empty" 2>/dev/null); code=$?
+check "no media: prints nothing, exits 0, pushes nothing" '[ $code = 0 ] && [ -z "$out" ] && [ "$(tip K-1)" = "$before" ]'
 
 echo
 [ "$fails" -eq 0 ] && echo "all passed" || echo "$fails failed"

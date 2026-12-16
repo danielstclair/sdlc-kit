@@ -39,10 +39,11 @@ A thin launcher. The procedure lives in the `prover` agent; this skill gathers i
 6. **Verdict.** Parse the `PROVE-IT:` line. Show: strategy and its source, per-AC result, findings with repro, evidence dir. `pass: null` → state the reason; it is not a failure.
 7. **Keep the spec?** Only when `e2e_suite` is set and `pass` is true: ask (AskUserQuestion: "Copy the proof spec into `<e2e_suite>`?" yes / no). Yes → copy it, adapt it to the suite's conventions, run it there green. Never commit; the caller does.
 
-8. **Post to the PR.** Only with `--post`. Post the evidence itself, not paths to it:
-   1. `bash ${CLAUDE_PLUGIN_ROOT}/skills/prove-it/pr-evidence.sh <DIR> <KEY or slug> <run folder>` pushes the run's images and videos to branch `proof-assets/<KEY>` and prints `<sha>`. Embed each file as `https://github.com/<owner/repo>/blob/<sha>/proof/<KEY>/<run>/<path>?raw=true`, with `<owner/repo>` from `gh repo view --json nameWithOwner -q .nameWithOwner`.
-   2. Write the comment: the verdict table (one row per AC, result and proof), findings with repro, then the evidence. Visual states go in tables of `| state | base | branch | diff |` with `<img width="280">` cells, captioned from `shots/captions.json`, changed states first. Other screenshots and GIFs go inline in rows of up to four. Videos are links, since GitHub only inlines uploaded ones. End with a line saying `proof-assets/<KEY>` holds evidence only and can be deleted once the PR closes.
-   3. Show the draft and ask (AskUserQuestion: "Post this on `<owner/repo>#<n>`?" post / don't post), then `gh pr comment <n> --repo <owner/repo> --body-file <draft>`.
+8. **Post to the PR.** Only with `--post`. Post the evidence itself, not paths to it, and push nothing until the user says post:
+   1. Write the comment: the verdict table (one row per AC, result and proof), findings with repro, then the evidence, each file written as `{{EVIDENCE}}<path>?raw=true` with `<path>` relative to the run folder. Visual states go in tables of `| state | base | branch | diff |` with `<img width="280">` cells, captioned from `shots/captions.json`, changed states first. Other screenshots and GIFs go inline in rows of up to four. Videos are links, since GitHub only inlines uploaded ones. End with a line saying `proof-assets/<KEY or slug>` holds evidence only and can be deleted once the PR closes.
+   2. Show the draft with the files it will upload and ask (AskUserQuestion: "Push this evidence and post it on `<n>`?" post / don't post). Don't post → stop; nothing left the machine.
+   3. `bash ${CLAUDE_PLUGIN_ROOT}/skills/prove-it/pr-evidence.sh <DIR> <KEY or slug> <run folder>` pushes the run's images and videos to branch `proof-assets/<KEY or slug>` and prints the URL prefix `https://github.com/<owner/repo>/blob/<sha>/proof/<KEY or slug>/<run>/`. Replace every `{{EVIDENCE}}` with it; `<owner/repo>` is the part after `github.com/`. No output → the run has no images or videos: drop the evidence lines.
+   4. `gh pr comment <n> --repo <owner/repo> --body-file <draft>`.
 
 Report only. prove-it never fixes the change; the caller decides (`implement` gets one fix round).
 
