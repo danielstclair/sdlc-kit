@@ -195,6 +195,48 @@ check "hook: SessionStart context names the open asks" 'jq -cn --arg d "$T/repo"
 check "hook: silent with nothing open" 'bash $ASKS satisfy A1 --evidence merged >/dev/null; [ -z "$(jq -cn --arg d "$T/repo" "{cwd:\$d}" | bash $ASKS hook)" ]'
 check "SDLC_ASKS_LEDGER names the ledger" 'SDLC_ASKS_LEDGER=sdlc-WEB-1 add <<<"{\"words\":\"x\",\"kind\":\"goal\"}" >/dev/null && [ -f $SDLC_KIT_HOME/asks/sdlc-WEB-1.json ]'
 
+echo "# merge-gate.sh"
+GATE="$PLUGIN/skills/sdlc/merge-gate.sh" MARK="$PLUGIN/skills/review/reviewed.sh"
+mkdir -p "$T/gatebin"
+cat > "$T/gatebin/gh" <<'EOF'
+#!/usr/bin/env bash
+jqx=. prev=
+for a in "$@"; do [ "$prev" = --jq ] && jqx=$a; prev=$a; done
+case "$*" in
+  "pr view"*) [ -n "${GATE_PR_FAIL:-}" ] && exit 1
+    echo "{\"number\":15,\"url\":\"https://github.com/example-org/demo-app/pull/15\",\"headRefOid\":\"${GATE_HEAD:-head1111}\",\"baseRefName\":\"${GATE_BASE:-build}\"}" | jq -r "$jqx" ;;
+  *compare/*) echo "{\"merge_base_commit\":{\"sha\":\"${GATE_MB:-mb000000}\"}}" | jq -r "$jqx" ;;
+  *branches/*) echo "{\"protected\":${GATE_PROTECTED:-false}}" | jq -r "$jqx" ;;
+  "api repos/"*) echo '{"default_branch":"build"}' | jq -r "$jqx" ;;
+esac
+EOF
+chmod +x "$T/gatebin/gh"
+export GATE MARK GP="$T/gatebin:$PATH"
+gate() { jq -cn --arg c "$1" --arg d "$T/repo" '{tool_name:"Bash",tool_input:{command:$c},cwd:$d}' | PATH=$GP bash $GATE; }
+rm -rf "$SDLC_KIT_HOME/asks"
+check "silent for other commands" '[ -z "$(gate "gh pr view 15")" ] && [ -z "$(gate "git merge --no-edit origin/main")" ]'
+check "merge into the default branch without a review → deny" 'gate "gh pr merge 15 --squash" | jq -e ".hookSpecificOutput.permissionDecision == \"deny\" and (.hookSpecificOutput.permissionDecisionReason | contains(\"no review\"))" >/dev/null'
+bash $MARK mark example-org/demo-app 15 deep head1111 mb000000 >/dev/null
+check "review marker on the current head → allowed" '[ -z "$(gate "gh pr merge 15 --squash --repo example-org/demo-app")" ]'
+check "head moved since the review → deny" 'GATE_HEAD=head2222 gate "gh pr merge 15 --squash" | grep -q "stale: reviewed head111"'
+check "review over a different range → deny" 'GATE_MB=mb999999 gate "gh pr merge 15" | grep -q "review the whole range"'
+check "feature base, unprotected → no review needed" '[ -z "$(GATE_HEAD=head3333 GATE_BASE=feature gate "gh pr merge 15")" ]'
+check "protected base needs a review" 'GATE_HEAD=head3333 GATE_BASE=release GATE_PROTECTED=true gate "gh pr merge 15" | grep -q deny'
+add <<<"$approval" >/dev/null
+check "unmet ask condition → deny naming it" 'gate "gh pr merge 15 --squash" | jq -r .hookSpecificOutput.permissionDecisionReason | grep -q "unmet: review fixed"'
+check "API merge is gated" 'gate "gh api -X PUT repos/example-org/demo-app/pulls/15/merge" | grep -q "unmet: CI green"'
+check "release merge.sh --head is gated" 'gate "bash /p/skills/release/merge.sh example-org/demo-app 15 --head head1111" | grep -q deny'
+check "merge.sh --dry-run is not a merge" '[ -z "$(gate "bash /p/skills/release/merge.sh example-org/demo-app 15 --dry-run")" ]'
+check "quoted subject does not hide the PR" 'gate "gh pr merge --subject \"fix 15 things\" 15" | grep -q deny'
+bash $ASKS meet A1 1 example-org/demo-app#15 --sha head1111 --evidence "deep review" >/dev/null
+bash $ASKS meet A1 2 example-org/demo-app#15 --sha head1111 --evidence "ci pass" >/dev/null
+check "conditions met and reviewed → allowed" '[ -z "$(gate "gh pr merge 15 --squash")" ]'
+check "unresolvable PR → deny (fails closed)" 'GATE_PR_FAIL=1 gate "gh pr merge 15" | grep -q "could not resolve"'
+check "GraphQL merge mutation → deny" 'gate "gh api graphql -f query=\"mutation{mergePullRequest(input:{}){clientMutationId}}\"" | grep -q GraphQL'
+check "SDLC_MERGE_GATE=off in the hook env → allowed" '[ -z "$(GATE_HEAD=head9999 SDLC_MERGE_GATE=off gate "gh pr merge 15")" ]'
+check "SDLC_MERGE_GATE=off in the command does not count" 'GATE_HEAD=head9999 gate "SDLC_MERGE_GATE=off gh pr merge 15" | grep -q deny'
+check "hooks.json wires the gate and the SessionStart asks hook" 'jq -e "[.hooks.PreToolUse[].hooks[].command] | any(test(\"merge-gate.sh\"))" $PLUGIN/hooks/hooks.json >/dev/null && jq -e ".hooks.SessionStart[0].matcher == \"resume|compact\"" $PLUGIN/hooks/hooks.json >/dev/null'
+
 echo "# stations"
 SJ="$PLUGIN/skills/sdlc/stations.json" AJ="$PLUGIN/skills/agent-team/stations.json"
 export SJ AJ
