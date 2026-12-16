@@ -79,13 +79,13 @@ Run in background, wait for the exit notification — don't poll:
 bash ${CLAUDE_PLUGIN_ROOT}/skills/release/watch-ci.sh $REPO $PR
 ```
 
-It waits for the merge, then for every `push` workflow run on the merge commit. Parse its `KEY=VALUE` output.
+It waits for the merge, then for every `push` workflow run on the merge commit. On a merge-queue repo it fails as soon as the PR has been out of the queue for two polls while still open, so a re-enqueue after a failure is watched afresh. Parse its `KEY=VALUE` output.
 
 | `RESULT` | Action |
 |---|---|
 | `deployed` | Continue. Note `MERGE_SHA`, `T0`, the `RUN=` lines. `OVERLAP=1` → a newer merge shipped ours (`DEPLOYED_SHA`); start a suspect list from `gh api repos/$REPO/compare/$MERGE_SHA...$DEPLOYED_SHA --jq '.commits[].commit.message'`. |
 | `no_runs` | Repo has no post-merge workflows. Say so; T0 = merge time (`gh pr view $PR --repo $REPO --json mergedAt`); continue. |
-| `mq_failed` | `gh run view $RUN_ID --repo $REPO --log-failed`, summarize root cause + link. Looks flaky (e2e only, unrelated to the diff) → offer re-enqueue (step 3); else offer `/check-pr`. Stop. |
+| `mq_failed` | The PR left the queue unmerged (a check failed or was cancelled, a job timed out, or it was dequeued). `RUN_ID` is the PR's newest merge-queue run since the watch began: `gh run view $RUN_ID --repo $REPO --log-failed`, summarize root cause + link. No `RUN_ID` → no such run was found (it left before one started: conflict, manual dequeue; or the run fell outside the newest 100); say so and link the PR. Looks flaky (e2e only, unrelated to the diff) → offer re-enqueue (step 3); else offer `/check-pr`. Stop. |
 | `deploy_failed` | Same log summary for the failed run. Skip the prod watch. Go to step 8 with the failure as the finding. |
 | `closed` / `timeout` | Report, stop. |
 | `error` | `gh` kept failing (auth, network). Report the last error, stop. |

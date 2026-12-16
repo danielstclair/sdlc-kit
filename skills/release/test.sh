@@ -23,6 +23,7 @@ for a in "$@"; do [ "$prev" = --jq ] && jqx=$a; prev=$a; done
 fx() { if [ -n "$jqx" ]; then jq -r "$jqx" "$F/$1"; else cat "$F/$1"; fi; }
 case "$*" in
   "api graphql"*enqueuePullRequest*) echo POSITION=1 ;;
+  "api graphql"*mergeQueueEntry*) fx member.json ;;
   "api graphql"*) fx queue.json ;;
   "api repos/"*) fx repo.json ;;
   "pr view"*) fx pr.json ;;
@@ -52,17 +53,30 @@ check "enqueue is pinned to the approved head" 'out=$(M --head deadbeef) && grep
 
 echo "# watch-ci.sh"
 W() { bash "$DIR/watch-ci.sh" o/r 7; }
+pr_state() { printf '{"data":{"repository":{"pullRequest":{"state":"%s","mergeQueueEntry":%s}}}}' "$1" "${2:-null}" > "$F/member.json"; }
 ok_run() { printf '{"databaseId":%s,"workflowName":"%s","status":"completed","conclusion":"%s","url":"u%s","updatedAt":"2030-01-01T00:00:00Z","createdAt":"%s","headSha":"%s"}' "$1" "$2" "$3" "$1" "$4" "${5:-abc}"; }
+mq_run() { printf '{"databaseId":%s,"headBranch":"gh-readonly-queue/main/pr-7-%s","conclusion":"%s","url":"mq%s","createdAt":"%s"}' "$1" "$1" "$2" "$1" "$3"; }
+pr_state MERGED
 echo "[$(ok_run 1 deploy success 2030-01-01T00:00:00Z)]" > "$F/runs.json"
 echo '[]' > "$F/mq.json"
 check "all runs green → deployed" 'out=$(W); [ $? = 0 ] && grep -qx RESULT=deployed <<<"$out" && grep -qx MERGE_SHA=abc <<<"$out"'
 
-echo '{"state":"OPEN"}' > "$F/pr.json"
-echo '[{"databaseId":9,"headBranch":"gh-readonly-queue/main/pr-7-x","conclusion":"failure","url":"old","createdAt":"2000-01-01T00:00:00Z"}]' > "$F/mq.json"
-check "a merge-queue failure from before this watch is ignored" 'out=$(TIMEOUT=0 W); [ $? = 30 ] && grep -qx RESULT=timeout <<<"$out"'
-echo '[{"databaseId":9,"headBranch":"gh-readonly-queue/main/pr-7-x","conclusion":"failure","url":"new","createdAt":"2999-01-01T00:00:00Z"}]' > "$F/mq.json"
-check "a fresh merge-queue failure → mq_failed" 'out=$(W); [ $? = 10 ] && grep -qx RESULT=mq_failed <<<"$out" && grep -qx RUN_URL=new <<<"$out"'
-echo '{"state":"MERGED","baseRefName":"main","mergeCommit":{"oid":"abc"}}' > "$F/pr.json"
+queue
+echo "[$(mq_run 8 failure 2030-01-01T00:00:00Z)]" > "$F/mq.json"
+pr_state OPEN '{"id":"E"}'
+check "re-enqueued PR still queued keeps waiting past an earlier failed run" 'out=$(TIMEOUT=1 W); [ $? = 30 ] && grep -qx RESULT=timeout <<<"$out" && ! grep -q RUN_ID <<<"$out"'
+echo "[$(mq_run 8 failure 2030-01-01T00:00:00Z),$(mq_run 9 cancelled 2030-01-02T00:00:00Z)]" > "$F/mq.json"
+pr_state OPEN
+check "PR out of the queue after a cancelled run → mq_failed with the newest run" 'out=$(W); [ $? = 10 ] && grep -qx RESULT=mq_failed <<<"$out" && grep -qx RUN_ID=9 <<<"$out" && grep -qx RUN_URL=mq9 <<<"$out"'
+echo "[$(mq_run 6 failure 2000-01-01T00:00:00Z)]" > "$F/mq.json"
+check "PR out of the queue with no queue run since the watch began → mq_failed without RUN_ID" 'out=$(W); [ $? = 10 ] && grep -qx RESULT=mq_failed <<<"$out" && ! grep -q RUN_ID <<<"$out"'
+check "one poll out of the queue is not yet a failure" 'out=$(TIMEOUT=0 W); [ $? = 30 ] && grep -qx RESULT=timeout <<<"$out"'
+noqueue
+echo "[$(mq_run 9 failure 2030-01-02T00:00:00Z)]" > "$F/mq.json"
+check "repo without a merge queue waits for the direct merge" 'out=$(TIMEOUT=1 W); [ $? = 30 ] && grep -qx RESULT=timeout <<<"$out"'
+pr_state CLOSED
+check "closed PR → closed" 'out=$(W); [ $? = 10 ] && grep -qx RESULT=closed <<<"$out"'
+pr_state MERGED
 
 echo "[$(ok_run 1 deploy cancelled 2030-01-01T00:00:00Z)]" > "$F/runs.json"
 echo "[$(ok_run 2 deploy success 2020-01-01T00:00:00Z old)]" > "$F/newer.json"
