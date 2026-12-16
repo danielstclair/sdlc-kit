@@ -76,7 +76,7 @@ Run every command below as its own plain call: no shell functions, loops, or `VA
    bash ${CLAUDE_PLUGIN_ROOT}/skills/check-pr/ci.sh feedback <REPO> <PR>
    ```
 
-   Prints `FEEDBACK_COUNT` = unresolved review threads + `CHANGES_REQUESTED` reviews + bot inline comments with no reply from us (`gh api repos/<o>/<r>/pulls/<n>/comments`, catches `unblocked[bot]`) + Claude PR review bot verdict comments (it posts `## ✅ Approved`, `## 💬 Approved with comments`, … as an issue comment, not a review; step 3 already waited for its check). Other summary-only bot comments don't count, so green PRs stay zero-token; `pr-feedback` still reads review bodies and general comments once it runs.
+   Prints `FEEDBACK_COUNT` = unresolved review threads + `CHANGES_REQUESTED` reviews + bot inline comments with no reply from us (`gh api repos/<o>/<r>/pulls/<n>/comments`, catches `unblocked[bot]`) + Claude PR review bot verdict comments (it posts `## ✅ Approved`, `## 💬 Approved with comments`, … as an issue comment, not a review; step 3 already waited for its check). Each reviewer counts once, by their latest approve / request-changes decision. Exit 1 means a `gh` call failed: report it and stop, never read it as 0. Other summary-only bot comments don't count, so green PRs stay zero-token; `pr-feedback` still reads review bodies and general comments once it runs.
 
 5. **Gate on CI result:**
    - `fail` → CI fix (step 6).

@@ -62,7 +62,8 @@ check "newest plan without a calendar" 'grep -q "^=== plan 2027-Q1-plan.md" <<<"
 check "plan keeps status lines, drops driver lines and Deferred" 'grep -q "In Work" <<<"$out" && ! grep -q "Driver" <<<"$out" && ! grep -q "deferred item" <<<"$out"'
 check "weekly keeps Blockers and Next Week only" 'grep -q "next thing" <<<"$out" && ! grep -q "^## Shipped" <<<"$out"'
 
-printf '| `2026-Q4` | P1 | %s | %s | 12 |\n' "$(date -v-10d '+%b %d, %Y')" "$(date -v+10d '+%b %d, %Y')" > "$P/CLAUDE.md"
+days() { date -v"$1"d '+%b %d, %Y' 2>/dev/null || date -d "$1 days" '+%b %d, %Y'; }
+printf '| `2026-Q4` | P1 | %s | %s | 12 |\n' "$(days -10)" "$(days +10)" > "$P/CLAUDE.md"
 out=$(DAILY_TRIAGE_PLANNING_DIR="$P" run)
 check "calendar table picks today's plan" 'grep -q "^=== plan 2026-Q4-plan.md (fiscal quarter from CLAUDE.md: 2026-Q4)" <<<"$out"'
 check "DAILY_TRIAGE_PLANNING_DIR works from any dir" 'grep -q "old plan item" <<<"$out"'

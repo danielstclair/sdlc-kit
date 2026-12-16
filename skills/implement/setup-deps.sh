@@ -6,10 +6,12 @@
 # none known → skip with an OK line.
 #   setup-deps.sh <main checkout pkg dir> <worktree pkg dir>
 # Exit 2 = LavaMoat allowScripts policy gap (npm ci fails the same way): report it, don't retry.
+# relink exit 3 = a plain `npm rebuild` failed: falls back to npm ci.
 set -uo pipefail
 main=$1 dir=$2 here="$(cd "$(dirname "$0")" && pwd)"
 want=$(cat "$dir/.nvmrc" "$dir/../.nvmrc" 2>/dev/null | head -1 | tr -d 'v \n')
 has() { [ -e "$dir/$1" ]; }
+clone() { if [ "$(uname)" = Darwin ]; then cp -c "$@"; else cp --reflink=auto "$@"; fi; }
 
 use_nvmrc_node() {
   bin="$(ls -d "$HOME/.nvm/versions/node/v${want}"* 2>/dev/null | sort -V | tail -1)/bin"
@@ -39,12 +41,12 @@ if ! has package-lock.json; then
   exit 0
 fi
 
-use_nvmrc_node
+[ -n "$want" ] && use_nvmrc_node
 bun="${BUN:-$(command -v bun || echo /opt/homebrew/bin/bun)}"
 lock="$dir/package-lock.json" via=
 
 if cmp -s "$main/package-lock.json" "$lock" && [ "$main/node_modules" -nt "$main/package-lock.json" ]; then
-  rm -rf "$dir/node_modules" && cp -c -R "$main/node_modules" "$dir/" && via=clone
+  rm -rf "$dir/node_modules" && clone -R "$main/node_modules" "$dir/" && via=clone
 elif [ -x "$bun" ] && grep -qE '"lockfileVersion": *[23]' "$lock" && "$bun" install --cwd "$dir" --no-save --ignore-scripts; then
   node "$here/relink-npm-layout.mjs" "$dir"; rc=$?
   [ $rc = 2 ] && { echo "FAIL relink exit 2: LavaMoat allowScripts policy gap (npm ci fails the same way)"; exit 2; }

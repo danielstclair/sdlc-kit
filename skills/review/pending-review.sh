@@ -23,9 +23,10 @@ fi
 
 head=$(gh pr view "$n" --repo "$repo" --json headRefOid --jq .headRefOid)
 
+# shortcut: octal escapes in quoted (non-ASCII) paths stay escaped, so those files' comments go in the body; decode if it matters.
 commentable=$(gh pr diff "$n" --repo "$repo" | awk '
   /^diff --git / { header = 1; next }
-  header && /^\+\+\+ / { path = substr($0, 7); next }
+  header && /^\+\+\+ / { path = substr($0, 5); sub(/\t$/, "", path); if (path ~ /^"/) { path = substr(path, 2, length(path) - 2); gsub(/\\"/, "\"", path); gsub(/\\\\/, "\\", path) } sub(/^b\//, "", path); next }
   /^@@/ { header = 0; split($3, a, ","); line = substr(a[1], 2) + 0; next }
   header { next }
   /^-/ { next }
