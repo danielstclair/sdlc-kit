@@ -112,6 +112,9 @@ check "force push denied" 'g "git -C $WT push --force" | grep -q "force"'
 check "repo deny rule honored" 'g "rm -rf $WT/x" "$WT" | grep -q "\"deny\".*Bash(rm \*)"'
 check "repo ask rule matches git -C x commit" 'g "git -C $WT commit -F -" | grep -q "\"ask\".*git commit"'
 check "(cd <wt> && …) resolves the worktree and its rules" 'g "(cd $WT && git commit -F -)" "$A" | grep -q "\"ask\".*git commit"'
+touch "$SDLC_GUARD_DIR/A-1.away"
+check "away mode: repo ask rule denies instead of prompting" 'g "git -C $WT commit -F -" | grep -q "\"deny\".*away mode" && grep -q "away mode" $SDLC_GUARD_DIR/A-1.denied'
+rm -f "$SDLC_GUARD_DIR/A-1.away"
 check "go -C <wt> resolves the worktree; later segments checked" 'g "go -C $WT vet ./... && rm -rf $WT/x" "$A" | grep -q "\"deny\".*Bash(rm \*)"'
 check "cargo --manifest-path resolves the worktree" 'g "cargo test --manifest-path $WT/Cargo.toml && rm -rf $WT/x" "$A" | grep -q "\"deny\""'
 check "denials logged" 'grep -q "repo rule Bash(rm \*)" $SDLC_GUARD_DIR/A-1.denied'
@@ -137,6 +140,9 @@ check "Codex asks about the exact command" 'grep -qx "git commit -F -" "$SDLC_TE
 check "Codex denies a rejected prompt" 'SDLC_TEST_APPROVAL=1 codex_guard Bash "git commit -F -" | grep -q "\"deny\".*Bash(git commit"'
 check "Codex denies an unavailable prompt" 'SDLC_TEST_APPROVAL=124 codex_guard Bash "git commit -F -" | grep -q "\"deny\".*Bash(git commit"'
 check "Codex hard-denies without prompting" 'rm -f "$SDLC_TEST_APPROVAL_LOG"; codex_guard Bash "rm -rf x" | grep -q "\"deny\"" && [ ! -f "$SDLC_TEST_APPROVAL_LOG" ]'
+touch "$SDLC_GUARD_DIR/A-1.away"
+check "away mode: Codex denies without the approval dialog" 'rm -f "$SDLC_TEST_APPROVAL_LOG"; SDLC_TEST_APPROVAL=0 codex_guard Bash "git commit -F -" | grep -q "\"deny\".*away mode" && [ ! -f "$SDLC_TEST_APPROVAL_LOG" ]'
+rm -f "$SDLC_GUARD_DIR/A-1.away"
 patch=$'*** Begin Patch\n*** Update File: README.md\n*** Move to: .env.local\n*** End Patch'
 check "Codex protects a patch move destination" 'codex_guard apply_patch "$patch" | grep -q "\"deny\".*\.env.local"'
 patch=$'*** Begin Patch\n*** Add File: README.md\n*** Add File: .github/workflows/build.yml\n*** End Patch'
@@ -221,6 +227,10 @@ check "claim returns MAX keys with their dirs" '[ "$c1" = "A-1	$A
 A-2	$A" ]'
 check "claim arms the guard and sets preflight" '[ -f $SDLC_GUARD_DIR/A-1.unattended ] && [ "$(stage A-1)" = preflight ] && [ "$(run A-1 owner)" = $owner ]'
 check "machine-wide cap: another session gets nothing" '[ -z "$(SDLC_FACTORY_OWNER=$$ bash $RUN claim)" ]'
+bash "$RUN" away on >/dev/null
+check "away on arms live runs and shows in state" '[ -f $SDLC_GUARD_DIR/A-1.away ] && [ -f $SDLC_GUARD_DIR/A-2.away ] && [ "$(jq .away $SDLC_FACTORY_HOME/state.json)" = true ] && grep -q "away mode" <<<"$(bash $RUN status)"'
+bash "$RUN" away off >/dev/null
+check "away off disarms them" '[ ! -f $SDLC_GUARD_DIR/A-1.away ] && [ "$(jq .away $SDLC_FACTORY_HOME/state.json)" = false ]'
 bash "$PLUGIN/skills/sdlc/stage.sh" implementing A-1
 bash "$PLUGIN/skills/sdlc/stage.sh" implementing B-1
 check "stage.sh writes only for a factory run" '[ "$(stage A-1)" = implementing ] && [ "$(stage B-1)" = queued ]'
@@ -305,6 +315,16 @@ SDLC_FACTORY_HOME=$H2 bash "$RUN" enqueue "GH-7@$A" "A-9@$A" >/dev/null
 SDLC_FACTORY_HOME=$H2 bash "$RUN" status >/dev/null
 tkt() { jq -r ".tickets[] | select(.key == \"$1\") | .url" "$H2/state.json"; }
 check "state.json links GH-<n> to its issue; other keys unlinked" '[ "$(tkt GH-7)" = https://github.com/org/a/issues/7 ] && [ "$(tkt A-9)" = null ]'
+SDLC_FACTORY_HOME=$H2 bash "$RUN" enqueue "A-10@$A" "A-11@$A" >/dev/null
+SDLC_FACTORY_HOME=$H2 bash "$RUN" cancel A-9 >/dev/null
+SDLC_FACTORY_HOME=$H2 bash "$RUN" cancel A-10 >/dev/null
+age() { jq '.ended = now - 90000' "$H2/runs/$1.json" > "$H2/runs/$1.tmp" && mv "$H2/runs/$1.tmp" "$H2/runs/$1.json"; }
+age A-9
+echo needs-you > "$H2/stage/A-11"; echo '{}' > "$H2/runs/A-11.json"; age A-11
+SDLC_FACTORY_HOME=$H2 bash "$RUN" status >/dev/null
+check "ready/cancelled runs older than a day leave the dashboard for history" \
+  '[ "$(jq -r "[.tickets[].key] | join(\" \")" $H2/state.json)" = "GH-7 A-10 A-11" ] && [ "$(jq -r ".history[].key" $H2/state.json)" = A-9 ]'
+check "an old needs-you run stays queued and retryable" 'SDLC_FACTORY_HOME=$H2 bash $RUN retry A-11 | grep -q "requeued A-11"'
 
 echo
 [ "$fails" -eq 0 ] && echo "all passed" || echo "$fails failed"
