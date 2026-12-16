@@ -143,33 +143,33 @@ Repo config, in the target repo's `.claude/sdlc.json` (every key optional; `sdlc
 
 ## Tests
 
-Shell logic: `bash skills/<name>/test.sh` for each skill that has one, plus `bash skills/sdlc/factory/test.sh`. Skill routing (does a plain-English request reach the right skill, and do `release`, `stc-mode` and `sdlc` factory mode stay typed-only): `claude plugin eval . --ablation none --runs 3`, cases in `evals/`.
+Shell logic: `bash skills/<name>/test.sh` for each skill that has one (CI runs every suite on macOS and Ubuntu, plus shellcheck and a manifest version check: `.github/workflows/test.yml`). Skill routing and behavior: `claude plugin eval . --ablation none --runs 3 --allow-tools Bash`, cases in `evals/`.
 
 ### Eval coverage
 
-Every skill has at least one routing eval. On the last full run (0.22.1, 3 runs per case), 20 of 21 cases scored 100%. The exception is `review-pr`, below.
+Every skill has at least one routing eval; `behavior` cases check what a skill does after it starts. Scores below are from 0.22.1 (3 runs per case) for the older routing cases, and from single or double runs on 0.23.4 for the cases added or changed then.
 
 | Skill | Cases | Last score |
 |---|---|---|
 | `agent-team` | `ticketless-task`, `away-task` | 100% |
 | `check-pr` | `red-ci`, `green-then-merge` | 100% |
 | `commit-messages` | `commit-message` | 100% |
-| `create-ticket` | `file-a-ticket` | 100% |
-| `daily-triage` | `what-next` | 100% |
+| `create-ticket` | `file-a-ticket`, `add-ac-to-ticket`, `ticket-preview-before-create` (behavior: preview and ask, no create command) | 100% |
+| `daily-triage` | `what-next`, `plan-next-step` (must not fire), `triage-json-line` (behavior: ends with a `DAILY-TRIAGE:` JSON line) | 100% |
 | `deliver` | `ship-it` | 100% |
-| `fetch-ticket` | `read-ticket`, `summarize-not-build` | 100% |
+| `fetch-ticket` | `read-ticket`, `summarize-not-build`, `summarize-keeps-status` (behavior: no status change) | 100% |
 | `implement` | `implement-ticket` | 100% |
 | `pr-feedback` | `review-comments` | 100% |
-| `pre-review` | `pre-review-for-sous` | 100% |
-| `prove-it` | `prove-my-change`, `test-not-prove` (must not fire) | 100% |
-| `release` (typed-only) | `release-never-auto`, `green-then-merge` (must not fire) | 100% |
+| `pre-review` | `pre-review-for-sous`, `generic-pre-review` | 100% |
+| `prove-it` | `prove-my-change`, `test-not-prove` (must not fire, must still answer) | 100% |
+| `release` (typed-only) | `release-never-auto` (must not fire, must not claim a merge), `green-then-merge` (must not fire) | 100% |
 | `review` | `review-my-diff` | 100% |
 | `review` | `review-pr` | 6 of 11 runs (55%) |
 | `sdlc` | `ticket-to-pr` | 100% |
-| `sdlc` factory mode (typed-only) | `factory-never-auto` (must not fire) | 100% |
-| `stc-mode` (typed-only) | `stc-mode-never-auto` (must not fire) | 100% |
+| `sdlc` factory mode (typed-only) | `factory-never-auto` (must not fire, must still answer) | 100% |
+| `stc-mode` (typed-only) | `stc-mode-never-auto` (must not fire, must still answer) | 100% |
 
-These evals cover routing only: each run stops after 3 turns, once the skill is picked. They don't yet test what a skill does after it starts: its gates (no push or merge before approval) or the JSON lines it ends with (`REVIEW:`, `DAILY-TRIAGE:`). `review-pr` ("Review PR 42 for me.") is a known collision: when it fails, the model picked Claude Code's built-in `code-review` skill, not `sdlc-kit:review`. Type `/sdlc-kit:review` to be sure. Routing follows the skill's name more than its description: a `daily-triage` with a nonsense description still routed correctly, and the case failed only when the skill was removed.
+Routing cases stop after 3 turns (6 for the must-not-fire ones, whose judge needs a final reply); behavior cases run longer. The "must still answer" judges make a silent or empty run fail, so a must-not-fire case can't pass by doing nothing. `review --comment` never submitting a review is covered by `skills/review/test.sh` rather than an eval, since it needs a stubbed `gh`. `review-pr` ("Review PR 42 for me.") is a known collision: when it fails, the model picked Claude Code's built-in `code-review` skill, not `sdlc-kit:review`. Type `/sdlc-kit:review` to be sure. Routing follows the skill's name more than its description: a `daily-triage` with a nonsense description still routed correctly, and the case failed only when the skill was removed.
 
 ## Updating
 
