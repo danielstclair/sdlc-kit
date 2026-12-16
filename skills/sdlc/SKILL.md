@@ -122,6 +122,7 @@ Stop, run `bash ${CLAUDE_PLUGIN_ROOT}/skills/sdlc/stage.sh failed <KEY>`, run ph
 - Factory run on a ticket labelled `ready-for-human` (phase 1)
 - Merge conflict with base (`deliver` 2, `check-pr` autonomous sync)
 - Local checks still red after `MAX_FIX_ATTEMPTS`
+- Proof still failing after its fix round (`implement` 9.6, `deliver` 4c): the findings and evidence dir go under `Needs you`
 
 ## Phases
 
@@ -146,7 +147,7 @@ Above any preview's reply line, add: `Approving starts the autonomous run: imple
 
 ### 2. Implement — `implement --worktree`
 
-`bash ${CLAUDE_PLUGIN_ROOT}/skills/sdlc/stage.sh implementing <KEY>`. Check the repo-mismatch hard stop, then apply `implement` with `<KEY> --worktree <REPO>`. Capture its worktree path `WT` and base. In a factory run, when the ticket's Pointers list a file under `.github/workflows/`, `touch /tmp/sdlc-guard/<KEY>.allow-workflows` (the approved ticket is the permission).
+`bash ${CLAUDE_PLUGIN_ROOT}/skills/sdlc/stage.sh implementing <KEY>`. Check the repo-mismatch hard stop, then apply `implement` with `<KEY> --worktree <REPO>`. Capture its worktree path `WT` and base. `implement` proves the change black-box (its step 9.6, `prove-it` unattended) before committing; in a factory run each cook's prover picks its own free ports, so sibling worktrees don't collide. In a factory run, when the ticket's Pointers list a file under `.github/workflows/`, `touch /tmp/sdlc-guard/<KEY>.allow-workflows` (the approved ticket is the permission).
 
 ### 3. Deliver — `deliver`
 

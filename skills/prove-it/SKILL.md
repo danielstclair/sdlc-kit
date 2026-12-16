@@ -26,13 +26,13 @@ A thin launcher. The procedure lives in the `prover` agent; this skill gathers i
 ## Steps
 
 1. **ACs.** A key → `sdlc-kit:fetch-ticket` (reuse ACs already in this session). Keep the AC lines verbatim, with their `T#`s.
-2. **Inputs.** Changed files: `git -C <DIR> diff --name-only origin/<base>...HEAD` plus uncommitted (`git -C <DIR> status --porcelain`). Empty → stop: nothing to prove. Evidence dir, created with `mkdir -p`:
+2. **Inputs.** Changed files: `git -C <DIR> diff --name-only origin/<base>...HEAD` plus uncommitted (`git -C <DIR> status --porcelain`). Empty → print `PROVE-IT: {"pass":null,"strategy":"none","reason":"no changes"}` and stop. Evidence dir, created with `mkdir -p`:
    - caller-given (agent-team: `<AGENT_TEAM_HOME>/<slug>/proof/`), else
    - a key → `${SDLC_KIT_HOME:-$HOME/.claude/sdlc-kit}/proofs/<KEY>/`, else
    - `${SDLC_KIT_HOME:-$HOME/.claude/sdlc-kit}/proofs/<branch with / as ->/`.
 3. **Model.** `sonnet`; `opus` when the change touches auth, payments, data migrations or deletes data.
 4. **Spawn.** `Agent(name: "prover-<KEY or slug>", subagent_type: "sdlc-kit:prover", description: "prover <KEY or slug>", model: <model>, prompt: …)` with ACs inline, changed files, base, `DIR`, evidence dir, `Deploy` (`none` or `qa authorized: <the prompter's words>`) and `Mode` (`attended`, or `unattended` per **Unattended**). Never the plan, the brief, or your reasoning.
-5. **Deploy approval.** The prover ends with `NEEDS-APPROVAL: <command and target>` → ask (AskUserQuestion: "Prover wants to run `<command>` against `<target>`. Allow?" allow / local only / stop). Resume it with `SendMessage(to: "prover-<…>")` and the answer.
+5. **Deploy approval.** The prover ends with `NEEDS-APPROVAL: <command and target>` → ask (AskUserQuestion: "Prover wants to run `<command>` against `<target>`. Allow?" allow / local only / stop). It ends with `NEEDS-PUSH: <branch>` → ask (AskUserQuestion: "The QA deploy needs `<branch>` pushed. Push it?" push / no). On push, you run `git -C <DIR> push -u origin <branch>`; the prover never pushes. Resume it with `SendMessage(to: "prover-<…>")` and the answer.
 6. **Verdict.** Parse the `PROVE-IT:` line. Show: strategy and its source, per-AC result, findings with repro, evidence dir. `pass: null` → state the reason; it is not a failure.
 7. **Keep the spec?** Only when `e2e_suite` is set and `pass` is true: ask (AskUserQuestion: "Copy the proof spec into `<e2e_suite>`?" yes / no). Yes → copy it, adapt it to the suite's conventions, run it there green. Never commit; the caller does.
 
@@ -44,5 +44,5 @@ Last line, for callers: the prover's `PROVE-IT:` JSON line, unchanged, with `"ev
 
 Unattended = inside an [unattended run](../sdlc/SKILL.md#unattended-runs) past its gate, or agent-team away mode. Inside one:
 - Step 4: `Mode: unattended`. `Deploy` is `qa authorized` only when the run's original prompt or the approved ticket said so; the prover may also find the repo's own permission.
-- Step 5: never reached: an unattended prover does not ask.
+- Step 5: `NEEDS-APPROVAL` is never reached (an unattended prover does not ask). `NEEDS-PUSH` → answer "refused": pushing belongs to `deliver`, so the prover falls back to `needs QA deploy`.
 - Step 7: skip; list the suite path under the report's next steps.

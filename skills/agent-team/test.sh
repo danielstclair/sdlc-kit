@@ -73,6 +73,9 @@ check "chained push denied" 'g "git push origin team/fix-login && git push origi
 check "gh pr create still denied" 'g "gh pr create --title t" | grep -q "\"deny\""'
 bash "$AWAY" off fix-login >/dev/null
 check "off removes the allow-push file" '[ ! -f $G/team-fix-login.allow-push ]'
+bash "$AWAY" on fix-login "$A" --allow-branch-push >/dev/null
+check "re-arming without the flag drops the exemption" 'bash $AWAY on fix-login $A >/dev/null && [ ! -f $G/team-fix-login.allow-push ] && g "git push origin team/fix-login" | grep -q "\"deny\""'
+bash "$AWAY" off fix-login >/dev/null
 
 echo "# agents"
 fm() { awk '/^---$/{n++; next} n==1' "$PLUGIN/agents/$1.md" | grep -E "^$2:" | sed -E "s/^$2: *//"; }

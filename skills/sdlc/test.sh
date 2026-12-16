@@ -139,7 +139,10 @@ id2=$(bash $PID $P main)
 check "new id after a fix commit" '[ "$id2" != "$id1" ] && [ "$(bash $PID $P main check WEB-40)" = changed ]'
 check "refresh re-records a recorded verdict" '[ "$(bash $PID $P main refresh WEB-40)" = "$id2" ] && [ "$(bash $PID $P main check WEB-40)" = same ]'
 check "refresh records nothing without a verdict" 'bash $PID $P main refresh WEB-42 >/dev/null; [ "$(bash $PID $P main check WEB-42)" = none ]'
+check "proof verdict is kept apart from self-review" 'bash $PID $P main record WEB-40 proof >/dev/null && [ "$(bash $PID $P main check WEB-40 proof)" = same ] && [ "$(bash $PID $P main check WEB-43)" = none ]'
+check "a 5th arg other than proof is usage" '! bash $PID $P main check WEB-40 nope 2>/dev/null'
 check "clear forgets the verdict" 'bash $PID clear WEB-40 && [ "$(bash $PID $P main check WEB-40)" = none ]'
+check "clear forgets the proof verdict too" '[ "$(bash $PID $P main check WEB-40 proof)" = none ]'
 g checkout -q main; printf 'main\n' > "$P/c.txt"; g commit -q -am clash; g update-ref refs/remotes/origin/main main
 g checkout -q WEB-40; g merge -q --no-edit origin/main >/dev/null 2>&1
 printf 'feat+main\n' > "$P/c.txt"; g commit -q -am resolve

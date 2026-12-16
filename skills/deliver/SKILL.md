@@ -27,8 +27,6 @@ Stop and surface the problem whenever a precondition fails.
 
 After syncing, when there is a ticket key: `bash ${CLAUDE_PLUGIN_ROOT}/skills/sdlc/patch-id.sh <DIR> <base> check <KEY>`. `changed` (conflict resolution or later commits altered the branch's own diff) → re-run `implement` step 9.5 on it, commit any fixes it applies (`[<KEY>] address self-review findings`, body per its step 4), and record the new id (its step 5). `same` or `none` → the self-review verdict stands.
 
-Then the proof: `bash ${CLAUDE_PLUGIN_ROOT}/skills/sdlc/patch-id.sh <DIR> <base> check <KEY>-proof`. `changed` → re-run `implement` step 9.6 on it (its fix round included), commit any fixes (`[<KEY>] address proof findings`), and record the new id (its item 3). `same` → the proof stands. `none` → no proof ran (`--no-prove`, or no ticket); note it for the preview.
-
 ### 3. Local checks
 
 Also run by `implement` review mode before it commits.
@@ -59,6 +57,13 @@ Skip when `implement` step 9.5 already reviewed this diff: there is a ticket key
 
 A `high`-severity finding → treat it like a red check: offer (AskUserQuestion: "Run /implement fix mode on the review findings?" yes / ship anyway / stop) and, after a fix, restart at step 3. Other findings carry into the step 5 preview.
 
+### 4c. Proof
+
+Ticket key only; runs after every fix, so the PR's Proof section covers what ships. `bash ${CLAUDE_PLUGIN_ROOT}/skills/sdlc/patch-id.sh <DIR> <base> check <KEY> proof`:
+- `none` → no proof ran (`--no-prove`); say so in the preview.
+- `same` and `git -C <DIR> status --porcelain` is empty → the proof stands.
+- Otherwise (`changed` after a merge or fix commit, or uncommitted fix-mode changes) → re-run `implement` step 9.6 on `<DIR>` (its fix round included; a fix restarts at step 3). Record the new id after step 6.1 commits: `patch-id.sh <DIR> <base> record <KEY> proof`.
+
 ### 5. Gate — PR preview
 
 All green and reviewed → show in one message:
@@ -66,7 +71,7 @@ All green and reviewed → show in one message:
 - Commit message for uncommitted changes (only if `git status --porcelain` is non-empty), per the `commit-messages` skill.
 - PR title: `[KEY] <summary>` (no key → plain summary).
 - PR body: fill the repo's `.github/PULL_REQUEST_TEMPLATE*` (if any) using the `mattpocock-skills:pr` skill; link the ticket when a key exists (tracker per `bash ${CLAUDE_PLUGIN_ROOT}/skills/sdlc/tracker.sh <DIR> <KEY>`): Jira `<site>/browse/<KEY>`, the site from the ticket URL, the Atlassian MCP's `getAccessibleAtlassianResources` or `acli jira auth status`; Linear the issue's `url` from `get_issue`; GitHub (`GH-<n>`) a `Closes #<n>` line, no URL; Sous the bare `<KEY>` (naming it links the PR in Sous), no URL.
-- PR body **Proof** section, from the latest `PROVE-IT:` verdict in this session or the evidence dir's `strategy.md` and `commands.log`: strategy and its source, the commands run, pass / fail / skipped per AC, and the local paths of videos and screenshots, with a note to drag them into the PR (no auto-upload). No proof ran → one line saying so and why.
+- PR body **Proof** section, from the latest `PROVE-IT:` verdict in this session or the evidence dir's `strategy.md` and `commands.log`: the commit it covers (`git -C <DIR> rev-parse --short HEAD` when it ran), strategy and its source, the commands run, pass / fail / skipped per AC, and the local paths of videos and screenshots, with a note to drag them into the PR (no auto-upload). Later fix commits (check-pr, pr-feedback) don't re-prove; the named commit tells reviewers what was proved. No proof ran → one line saying so and why.
 - Base branch.
 
 Wait for one confirmation (AskUserQuestion: "Open this PR?" yes / edit / cancel). Edits requested → revise and re-show.

@@ -55,7 +55,7 @@ Slug: kebab-case summary of the task, at most 40 chars. If the branch `team/<slu
    - `pass: true` → done. `pass: null` → done; the reason goes in the report.
    - `pass: false` → send the findings (with repros) to the resumed implementer, then a new verifier, then a new prover. This counts toward the same 3-round limit.
    - `NEEDS-APPROVAL:` (attended only) → ask the user to allow the deploy, allow local only, or stop; resume the prover with `SendMessage` and the answer.
-   - The prover never pushes; a deploy that needs the branch pushed is possible only in away mode armed with `--allow-branch-push` (see Away mode), and attended only after the user approves the push.
+   - `NEEDS-PUSH: team/<slug>` → you, the chef, push it, never the prover: `git push -u origin team/<slug>`. Attended → ask the user first. Away → only when armed with `--allow-branch-push` (see Away mode); otherwise park the deploy and resume the prover with "refused". Resume it with `SendMessage` after the push.
 7. **Done.** Proof artifacts in `<dir>/<slug>/proof/` are never staged. Code: commit the staged files locally on `team/<slug>` (attended: confirm first; away: commit). If you stashed in step 2, `git stash pop` and say so. Message follows the repo's own style (`git log -10 --format=%s`), no ticket prefix. Then the **done checkpoint**, offering next steps; attended runs may offer `sdlc-kit:deliver` for a PR. Findings: the verified findings are the dish.
 
 ## Stations
