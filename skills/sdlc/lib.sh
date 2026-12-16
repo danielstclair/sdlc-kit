@@ -9,7 +9,7 @@ target_dir() {
   if [ -n "$path" ]; then
     d=$(dirname "$path")
   else
-    d=$(head -1 <<<"$cmd" | grep -oE -- '((git|pnpm|make|go) +-C|--prefix|--cwd|--dir|--directory|--manifest-path|gradlew +-p|mvnw? +-f|^\(? *cd) +[^ ;&|)]+' | head -1 | sed -E 's/.* +//')
+    d=$(head -1 <<<"$cmd" | grep -oE -- '((git( +-c +[^ ]+)*|pnpm|make|go) +-C|--prefix|--cwd|--dir|--directory|--manifest-path|gradlew +-p|mvnw? +-f|^\(? *cd) +[^ ;&|)]+' | head -1 | sed -E 's/.* +//')
     d=${d//\"/}
     d=${d//\'/}
   fi

@@ -49,6 +49,8 @@ check "git -c k=v push denied" 'g "git -c core.pager=cat push" | grep -q "\"deny
 check "git --no-pager push denied" 'g "git --no-pager push" | grep -q "\"deny\""'
 check "git -C quoted path push denied" 'g "git -C \"$A\" push" "$T" | grep -q "\"deny\""'
 check "git log --grep push allowed" '[ -z "$(g "git log --grep=pushed")" ]'
+check "rebase denied in away mode" 'g "git rebase main" | grep -q "\"deny\".*rebasing"'
+check ".env edit denied in away mode" 'jq -cn --arg p "$A/.env" --arg d "$A" "{tool_name: \"Edit\", tool_input: {file_path: \$p}, cwd: \$d}" | bash $GUARD | grep -q "\"deny\""'
 
 check "denials logged to team-<slug>.denied" 'grep -q "push" $G/team-fix-login.denied'
 out="$(bash "$AWAY" off fix-login)"

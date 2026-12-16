@@ -4,7 +4,9 @@
 # team-<slug>.allow-push names the one branch away mode may push, for an authorized QA deploy).
 # Active when /tmp/sdlc-guard/<KEY>.unattended exists (written by `run.sh claim`), <KEY> being the ticket
 # key in the branch of the dir the call acts on: a tool dir flag or leading `cd` (see lib.sh), the edited file, else cwd
-# (in-session workers share the parent's cwd). Silent otherwise. Markers live outside .git.
+# (in-session workers share the parent's cwd). Also active anywhere in a repo with a factory-<KEY>.run marker (also
+# from `claim`), so a cook's `gh … --repo` call from the parent's checkout is still checked. Silent otherwise.
+# Markers live outside .git. Away and stc-mode runs get the full checks below too.
 # Every denial is appended to /tmp/sdlc-guard/<KEY>.denied so `run.sh finish` can name it.
 # Workers run under the parent session's settings, so the target repo's own .claude/settings.json
 # Bash deny/ask rules are enforced here (`git -C x commit` counts as `git commit`); with <KEY>.away (factory away mode)
@@ -55,6 +57,7 @@ dir="$(target_dir "${cwd:-.}" "$cmd" "$path")"
 key="$(branch_key "$dir")"
 G="${SDLC_GUARD_DIR:-/tmp/sdlc-guard}"
 mark="$G/${key:-none}"
+GIT_OPTS='git( +-[^ ;&|]+( +[^- ;&|][^ ;&|]*)?)*'
 
 decide() {
   [ "$1" = deny ] && echo "guard: $2" >> "$mark.denied"
@@ -65,41 +68,46 @@ decide() {
 deny() { decide deny "$1" "Unattended runs never do this: hard-stop and name it under 'Needs you' in the report."; }
 
 if [ ! -f "$mark.unattended" ]; then
-  away="$(repo_marker "$dir" 'team-*.away')"
-  stc_run="$(repo_marker "$dir" 'stc-mode-*.run')"
-  [ -n "$away$stc_run" ] || exit 0
-  if [ -n "$away" ] && [ "$tool" = Bash ]; then
-    mark="${away%.away}"
-    slug="${mark##*/team-}"
-    away_sh="$(cd "$(dirname "$0")/../agent-team" && pwd)/away.sh"
-    away_deny() { [ -z "$stc_run" ] || echo "guard: $1" >> "${stc_run%.run}.denied"; decide deny "$1" "Away mode never does this: stop, list it under 'Parked for you', and disarm with: bash $away_sh off $slug"; }
-    grep -qE 'gh +pr +merge' <<<"$cmd" && away_deny "merging a PR"
-    grep -qE 'gh +api\b.*pulls/[0-9]+/merge' <<<"$cmd" && away_deny "merging a PR via the API"
-    grep -qE 'gh +pr +create' <<<"$cmd" && away_deny "opening a PR"
-    branch_push_ok() {
-      local allowed
-      allowed="$(cat "$mark.allow-push" 2>/dev/null)"
-      [ -n "$allowed" ] && [ "$(wc -l <<<"$cmd")" -eq 1 ] &&
-        grep -qxE "git( +-C +[^ ;&|]+)? +push( +(-u|--set-upstream))? +origin +$allowed *" <<<"$cmd"
-    }
-    grep -qE 'git( +-[^ ;&|]+( +[^- ;&|][^ ;&|]*)?)* +push([[:space:]]|$)' <<<"$cmd" && ! branch_push_ok && away_deny "pushing"
+  factory="$(repo_marker "$dir" 'factory-*.run')"
+  if [ -n "$factory" ]; then
+    key="${factory##*/factory-}"; key="${key%.run}"
+    mark="$G/$key"
+  else
+    away="$(repo_marker "$dir" 'team-*.away')"
+    stc_run="$(repo_marker "$dir" 'stc-mode-*.run')"
+    [ -n "$away$stc_run" ] || exit 0
+    if [ -n "$away" ] && [ "$tool" = Bash ]; then
+      mark="${away%.away}"
+      slug="${mark##*/team-}"
+      away_sh="$(cd "$(dirname "$0")/../agent-team" && pwd)/away.sh"
+      away_deny() { [ -z "$stc_run" ] || echo "guard: $1" >> "${stc_run%.run}.denied"; decide deny "$1" "Away mode never does this: stop, list it under 'Parked for you', and disarm with: bash $away_sh off $slug"; }
+      grep -qE 'gh +pr +merge' <<<"$cmd" && away_deny "merging a PR"
+      grep -qE 'gh +api\b.*pulls/[0-9]+/merge' <<<"$cmd" && away_deny "merging a PR via the API"
+      grep -qE 'gh +pr +create' <<<"$cmd" && away_deny "opening a PR"
+      branch_push_ok() {
+        local allowed
+        allowed="$(cat "$mark.allow-push" 2>/dev/null)"
+        [ -n "$allowed" ] && [ "$(wc -l <<<"$cmd")" -eq 1 ] &&
+          grep -qxE "git( +-C +[^ ;&|]+)? +push( +(-u|--set-upstream))? +origin +$allowed *" <<<"$cmd"
+      }
+      grep -qE "$GIT_OPTS +push([[:space:]]|\$)" <<<"$cmd" && ! branch_push_ok && away_deny "pushing"
+    fi
+    if [ -n "$stc_run" ]; then mark="${stc_run%.run}"; else mark="${away%.away}"; fi
   fi
-  [ -n "$stc_run" ] || exit 0
-  mark="${stc_run%.run}"
 fi
 
 case "$tool" in
   Bash)
     grep -qE 'gh +pr +merge' <<<"$cmd" && deny "merging a PR"
     grep -qE 'gh +api\b.*pulls/[0-9]+/merge' <<<"$cmd" && deny "merging a PR via the API"
-    grep -qE 'git +(-C +[^ ]+ +)?(rebase|pull +(.* )?(--rebase|-r)\b)' <<<"$cmd" && deny "rebasing (factory runs sync with git merge origin/<base>)"
-    push="$(head -1 <<<"$cmd" | grep -oE 'git +(-C +[^ ]+ +)?push[^;&|<]*' | head -1)"
-    if [ -n "$push" ]; then
+    grep -qE "$GIT_OPTS +(rebase|pull +(.* )?(--rebase|-r)\b)" <<<"$cmd" && deny "rebasing (factory runs sync with git merge origin/<base>)"
+    while IFS= read -r push; do
+      [ -n "$push" ] || continue
       grep -qE -- '(--force|--mirror|(^|[[:space:]])-f([[:space:]]|$)|[[:space:]]\+[^[:space:]]+)' <<<"$push" && deny "force or mirror push"
-      grep -qE '[[:space:]:](main|master|dev)([[:space:]]|$)' <<<"$push" && deny "pushing to a base branch"
+      grep -qE '([[:space:]:]|refs/heads/)(main|master|dev)([[:space:]]|$)' <<<"$push" && deny "pushing to a base branch"
       branch="$(git -C "$dir" rev-parse --abbrev-ref HEAD 2>/dev/null || true)"
       case "$branch" in main|master|dev) deny "pushing while on $branch" ;; esac
-    fi
+    done < <(grep -oE "$GIT_OPTS +push[^;&|<]*" <<<"$cmd")
     repo_settings="$(git -C "$dir" rev-parse --show-toplevel 2>/dev/null)/.claude/settings.json"
     [ -f "$repo_settings" ] || exit 0
     while IFS=$'\t' read -r kind rule; do

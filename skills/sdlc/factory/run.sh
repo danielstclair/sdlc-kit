@@ -7,6 +7,7 @@ set -uo pipefail
 H="${SDLC_FACTORY_HOME:-$HOME/.claude/sdlc-factory}"
 G="${SDLC_GUARD_DIR:-/tmp/sdlc-guard}"
 PLUGIN_ROOT="$(cd "$(dirname "$0")/../../.." && pwd)"
+. "$PLUGIN_ROOT/skills/sdlc/lib.sh"
 STALE="${SDLC_FACTORY_STALE:-7200}"
 CLEAR_AFTER="${SDLC_FACTORY_CLEAR_AFTER:-86400}"
 TERMINAL=" ready needs-you failed cancelled "
@@ -99,14 +100,23 @@ dashboard() {
   [ -n "${SDLC_FACTORY_NO_OPEN:-}" ] || open "http://127.0.0.1:$port/"
 }
 
+# The lock dir holds its owner's PID; a waiter takes it over only once that process is gone.
+# shortcut: two waiters seeing the same dead holder can race on the takeover; fine while holders rarely die mid-lock.
 lock() {
-  for _ in $(seq 100); do mkdir "$H/lock" 2>/dev/null && return; sleep 0.1; done
-  rm -rf "$H/lock" && mkdir "$H/lock"
+  local holder
+  while :; do
+    if mkdir "$H/lock" 2>/dev/null; then echo $$ > "$H/lock/pid"; return; fi
+    holder=$(cat "$H/lock/pid" 2>/dev/null)
+    if { [ -n "$holder" ] && ! alive "$holder"; } || { [ -z "$holder" ] && [ $(($(date +%s) - $(mtime "$H/lock"))) -gt 10 ]; }; then
+      rm -rf "$H/lock"; continue
+    fi
+    sleep 0.1
+  done
 }
 unlock() { rm -rf "$H/lock"; }
 
 # Removes the markers that arm the guard for KEY.
-disarm() { rm -f "$G/$1.unattended" "$G/$1.allow-workflows" "$G/$1.away"; }
+disarm() { rm -f "$G/$1.unattended" "$G/$1.allow-workflows" "$G/$1.away" "$G/factory-$1.run"; }
 
 # archive key|batch LIST: moves the tickets whose key (or batch) is in the newline-separated LIST
 # from the queue to history.jsonl. Reads state.json, so call write_state first.
@@ -155,6 +165,7 @@ claim() {
     disarm "$key"
     rm -f "$G/$key.denied" "$H/expo/$key".*
     touch "$G/$key.unattended"
+    arm_marker "factory-$key.run" "$(dir_of "$key")" >/dev/null || echo "warning: $key guard armed by branch only" >&2
     is_away && touch "$G/$key.away"
     echo preflight > "$H/stage/$key"
     printf '%s\t%s\n' "$key" "$(dir_of "$key")"
@@ -176,7 +187,7 @@ finish() {
   handoff=$(sed -n 's/^SDLC-HANDOFF: *//p' "$log" | tail -1)
   printf '%s' "$handoff" | jq -e 'type == "object"' >/dev/null 2>&1 || handoff=null
   denied=$({ cat "$H/logs/$key.denied" 2>/dev/null || true; } | jq -R . | jq -sc .)
-  pr=$(jq -r '.pr // empty' <<<"$handoff") pr_state= buckets=
+  pr=$(jq -r '.pr // empty' <<<"$handoff") pr_state='' buckets=''
   if [ -n "$pr" ]; then
     pr_state=$(gh pr view "$pr" --json state,isDraft --jq 'if .isDraft then "DRAFT" else .state end' 2>/dev/null)
     buckets=$(gh pr checks "$pr" --json bucket --jq 'map(.bucket) | unique | join(" ")' 2>/dev/null)

@@ -67,7 +67,7 @@ Need: `OPEN`, not draft, `reviewDecision` `APPROVED` (or empty when the repo req
 bash ${CLAUDE_PLUGIN_ROOT}/skills/release/merge.sh $REPO $PR --dry-run
 ```
 
-Show PR title, `KEY`, and the `MODE` ("add to merge queue" or "squash and merge"). Wait for yes. Then the same command without `--dry-run`. Fails → show gh's error (branch protection, missing permission) and stop.
+Show PR title, `KEY`, and the `MODE` ("add to merge queue" or "squash and merge"). Wait for yes. Then `bash ${CLAUDE_PLUGIN_ROOT}/skills/release/merge.sh $REPO $PR --head <headRefOid>`, with the `headRefOid` from step 2: GitHub refuses the merge if anyone pushed after the precheck. Fails → show gh's error (branch protection, missing permission, head moved: rerun step 2) and stop.
 
 Merged → the PR's sdlc-kit run state is done with: `bash ${CLAUDE_PLUGIN_ROOT}/skills/check-pr/ci.sh sig-clear $REPO $PR`, and with a `KEY`, `bash ${CLAUDE_PLUGIN_ROOT}/skills/sdlc/patch-id.sh clear $KEY`.
 
@@ -88,6 +88,7 @@ It waits for the merge, then for every `push` workflow run on the merge commit. 
 | `mq_failed` | `gh run view $RUN_ID --repo $REPO --log-failed`, summarize root cause + link. Looks flaky (e2e only, unrelated to the diff) → offer re-enqueue (step 3); else offer `/check-pr`. Stop. |
 | `deploy_failed` | Same log summary for the failed run. Skip the prod watch. Go to step 8 with the failure as the finding. |
 | `closed` / `timeout` | Report, stop. |
+| `error` | `gh` kept failing (auth, network). Report the last error, stop. |
 
 A merge that only deploys to a non-prod environment is still watched against whatever the config points at; the config decides which environment counts.
 
