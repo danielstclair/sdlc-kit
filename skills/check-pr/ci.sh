@@ -2,8 +2,10 @@
 # Zero-token CI helpers for check-pr, provider-agnostic (every check `gh pr checks` sees: GitHub Actions,
 # CircleCI, Buildkite, Jenkins, Vercel, ...). Each subcommand is one Bash call;
 # no shell functions, loops, or variable assignments in the skill itself.
-#   ci.sh wait     <owner/repo> <pr> <head-sha> → none|pass|fail; waits ~60s for checks on that sha to register,
-#                                                 then until all complete (skipping/neutral count as pass)
+#   ci.sh wait     <owner/repo> <pr> <head-sha> → none|pass|fail|pending; waits ~2 min for the expected checks on that sha
+#                                                 to register (base branch's required checks, else every GitHub Actions run,
+#                                                 else any check), then until all complete (skipping/neutral count as pass).
+#                                                 pending = required checks never registered (named on stderr)
 #   ci.sh failed   <owner/repo> <pr>            → one compact JSON line per failing check: name, link, workflow, runId
 #   ci.sh feedback <owner/repo> <pr>            → count of open review feedback (threads + CHANGES_REQUESTED + Claude bot verdicts
 #                                                 + bot inline comments, e.g. unblocked[bot], with no reply from us)
@@ -19,25 +21,51 @@ case "$cmd" in
   wait)
     sha=${4:-}
     [ -n "$sha" ] || usage
-    # Checks register a few seconds after the push or `gh pr create`: retry for up to ~60s.
-    for _ in $(seq 12); do
-      runs=$(gh api "repos/$repo/commits/$sha/check-runs" --jq .total_count 2>/dev/null)
-      statuses=$(gh api "repos/$repo/commits/$sha/statuses" --jq length 2>/dev/null)
-      [ $(( ${runs:-0} + ${statuses:-0} )) -gt 0 ] && break
+    # Expected = the base branch's required checks (classic protection and rulesets); with none, every
+    # GitHub Actions run on the sha when the repo has workflows; else any check at all. A fast external
+    # check (Socket, Vercel) finishing first must not read as green before Actions has registered.
+    base=$(gh pr view "$arg" --repo "$repo" --json baseRefName --jq .baseRefName 2>/dev/null)
+    required=$( { gh api "repos/$repo/branches/$base" --jq '.protection.required_status_checks // {} | (.contexts // []) + ((.checks // []) | map(.context)) | .[]'
+      gh api "repos/$repo/rules/branches/$base" --jq '.[] | select(.type == "required_status_checks") | .parameters.required_status_checks[].context'; } 2>/dev/null | sort -u)
+    workflows=$(gh api "repos/$repo/actions/workflows" --jq .total_count 2>/dev/null)
+    missing="" runs=0
+    for _ in $(seq "${CI_REGISTER_TRIES:-24}"); do
+      names=$( { gh api "repos/$repo/commits/$sha/check-runs" --paginate --jq '.check_runs[].name'
+        gh api "repos/$repo/commits/$sha/statuses" --paginate --jq '.[].context'; } 2>/dev/null | sort -u)
+      runs=$(gh api "repos/$repo/actions/runs?head_sha=$sha" --jq .total_count 2>/dev/null)
+      if [ -n "$required" ]; then
+        missing=$(comm -23 <(echo "$required") <(echo "$names"))
+        [ -z "$missing" ] && break
+      elif [ "${workflows:-0}" -gt 0 ]; then
+        [ "${runs:-0}" -gt 0 ] && break
+      else
+        [ -n "$names" ] && break
+      fi
       sleep "${CI_RUN_ID_POLL:-5}"
     done
-    [ $(( ${runs:-0} + ${statuses:-0} )) -gt 0 ] || { echo none; exit 0; }
-    # `--watch` can exit early on API hiccups or long runs; loop until nothing is pending.
+    if [ -n "$missing" ]; then
+      echo pending
+      echo "ci.sh: required checks never registered on $sha: $(echo "$missing" | paste -sd, -)" >&2
+      exit 0
+    fi
+    [ -n "$names" ] || [ "${runs:-0}" -gt 0 ] || { echo none; exit 0; }
+    # `--watch` can exit early on API hiccups or long runs; loop until nothing is pending and every Actions run on the sha completed.
     # macOS has no `timeout`: give up after CI_GH_MAX_ERRORS consecutive gh failures instead of looping forever.
     errors=0
-    until pending=$(gh pr checks "$arg" --repo "$repo" --json bucket --jq 'map(select(.bucket == "pending")) | length' 2>&1) \
-      && [ "$pending" = 0 ]; do
-      if [[ $pending =~ ^[0-9]+$ ]]; then
-        errors=0
-        gh pr checks "$arg" --repo "$repo" --watch --interval 30 >/dev/null 2>&1 || sleep "${CI_RUN_ID_POLL:-5}"
-      else
+    while :; do
+      pending=$(gh pr checks "$arg" --repo "$repo" --json bucket --jq 'map(select(.bucket == "pending")) | length' 2>&1)
+      if ! [[ $pending =~ ^[0-9]+$ ]]; then
         errors=$((errors + 1))
         [ "$errors" -ge "${CI_GH_MAX_ERRORS:-10}" ] && { echo fail; echo "ci.sh: gh pr checks failed $errors times: $pending" >&2; exit 1; }
+        sleep "${CI_RUN_ID_POLL:-5}"
+        continue
+      fi
+      errors=0
+      busy=$(gh api "repos/$repo/actions/runs?head_sha=$sha" --jq '[.workflow_runs[] | select(.status != "completed")] | length' 2>/dev/null)
+      [ "$pending" = 0 ] && [ "${busy:-0}" = 0 ] && break
+      if [ "$pending" != 0 ]; then
+        gh pr checks "$arg" --repo "$repo" --watch --interval 30 >/dev/null 2>&1 || sleep "${CI_RUN_ID_POLL:-5}"
+      else
         sleep "${CI_RUN_ID_POLL:-5}"
       fi
     done

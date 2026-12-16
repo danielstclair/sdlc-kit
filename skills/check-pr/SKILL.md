@@ -62,13 +62,13 @@ Run every command below as its own plain call: no shell functions, loops, or `VA
    c. **`CHECKPR_REPO_ROOTS`** (colon-separated dirs; check with `printenv CHECKPR_REPO_ROOTS`): for each root, `find <root> -maxdepth 3 -name .git` lists clones; a clone whose `git -C <clone> remote get-url origin` names `REPO` (`github.com:<REPO>` or `github.com/<REPO>`, optional `.git`, case-insensitive) and whose `git -C <clone> worktree list --porcelain` has an entry on `refs/heads/<BRANCH>` → `REPO_DIR` = that entry's path.
    d. Otherwise `REPO_DIR` = `""` → **report-only** (no fixes; diagnosis and feedback count still run).
 
-3. **Wait for CI** (zero tokens — the script waits up to ~60s for checks on `HEAD_SHA` to register, then blocks until every check completes and prints one word). It outlasts the Bash foreground timeout: launch it with `run_in_background: true` and wait for its completion notification; never poll its output:
+3. **Wait for CI** (zero tokens — the script waits up to ~2 min for the expected checks on `HEAD_SHA` to register: the base branch's required checks, else every GitHub Actions run, else any check; then it blocks until every check completes and prints one word). It outlasts the Bash foreground timeout: launch it with `run_in_background: true` and wait for its completion notification; never poll its output:
 
    ```bash
    bash ${CLAUDE_PLUGIN_ROOT}/skills/check-pr/ci.sh wait <REPO> <PR> <HEAD_SHA>
    ```
 
-   Prints `pass` (every check passed, skipped, or neutral), `fail` (any check failed or was cancelled), or `none` (no checks ever registered; treat as `pass`). Covers GitHub Actions and external providers alike.
+   Prints `pass` (every check passed, skipped, or neutral), `fail` (any check failed or was cancelled), `pending` (required checks never registered; stderr names them) or `none` (no checks ever registered; treat as `pass`). Covers GitHub Actions and external providers alike. One finished check is not green CI: only `pass` or `none` is.
 
 4. **Count open review feedback** (zero tokens — after CI result is known, before any work begins). Bots and humans both count:
 
@@ -80,6 +80,7 @@ Run every command below as its own plain call: no shell functions, loops, or `VA
 
 5. **Gate on CI result:**
    - `fail` → CI fix (step 6).
+   - `pending` → step 9: report the missing checks under **Needs you**; never "ready for merge".
    - `pass`/`none` with `FEEDBACK_COUNT` == 0 → go to step 9 for the one-line "ready for merge" summary. No PR comment needed.
    - `pass`/`none` with `FEEDBACK_COUNT` > 0 → skip to step 7.
 
