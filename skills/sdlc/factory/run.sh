@@ -10,6 +10,7 @@ PLUGIN_ROOT="$(cd "$(dirname "$0")/../../.." && pwd)"
 STALE="${SDLC_FACTORY_STALE:-7200}"
 CLEAR_AFTER="${SDLC_FACTORY_CLEAR_AFTER:-86400}"
 TERMINAL=" ready needs-you failed cancelled "
+AUTO_CLEARED=" ready cancelled "
 mkdir -p "$H/stage" "$H/runs" "$H/logs" "$H/expo" "$G"
 touch "$H/queue" "$H/history.jsonl"
 [ -f "$H/repos.json" ] || echo '{}' > "$H/repos.json"
@@ -60,7 +61,7 @@ merge_run() {
   jq "$@" "$filter" "$f" > "$f.tmp" && mv "$f.tmp" "$f"
 }
 
-build_state() {
+write_state() {
   local key dir batch run url
   while IFS=$'\t' read -r key dir batch; do
     [ -n "$key" ] || continue
@@ -75,19 +76,6 @@ build_state() {
       --argjson runner "$([ -n "$(active)" ] && echo true || echo false)" \
       '{now: now, max: $max, clear_after: $clear_after, away: $away, runner: $runner, tickets: ., history: $hist}' > "$H/state.json.$$" \
     && mv "$H/state.json.$$" "$H/state.json"
-}
-
-# Finished runs that ended more than $CLEAR_AFTER seconds ago move from the queue to history.
-write_state() {
-  build_state
-  local old
-  old=$(jq -r --arg t "$TERMINAL" --argjson after "$CLEAR_AFTER" '.now as $now | .tickets[]
-    | select((.stage as $s | $t | contains(" \($s) ")) and .ended != null and $now - .ended > $after) | .key' "$H/state.json")
-  [ -n "$old" ] || return 0
-  jq -c --arg k "$old" '.tickets[] | select(.key as $x | $k | split("\n") | index($x))' "$H/state.json" >> "$H/history.jsonl"
-  awk -F'\t' -v k="$old" 'BEGIN { n = split(k, a, "\n"); for (i = 1; i <= n; i++) d[a[i]] = 1 } !($1 in d)' "$H/queue" > "$H/queue.tmp" \
-    && mv "$H/queue.tmp" "$H/queue"
-  build_state
 }
 
 dashboard() {
@@ -117,6 +105,32 @@ lock() {
 }
 unlock() { rm -rf "$H/lock"; }
 
+# Removes the markers that arm the guard for KEY.
+disarm() { rm -f "$G/$1.unattended" "$G/$1.allow-workflows" "$G/$1.away"; }
+
+# archive key|batch LIST: moves the tickets whose key (or batch) is in the newline-separated LIST
+# from the queue to history.jsonl. Reads state.json, so call write_state first.
+archive() {
+  local field=$1 list=$2 col tmp
+  [ "$field" = key ] && col=1 || col=3
+  lock
+  jq -c --arg f "$field" --arg l "$list" '.tickets[] | select(.[$f] as $x | $l | split("\n") | index($x))' "$H/state.json" >> "$H/history.jsonl"
+  tmp=$(mktemp "$H/queue.XXXXXX")
+  awk -F'\t' -v c="$col" -v l="$list" 'BEGIN { n = split(l, a, "\n"); for (i = 1; i <= n; i++) d[a[i]] = 1 } !($c in d)' "$H/queue" > "$tmp" \
+    && mv "$tmp" "$H/queue"
+  unlock
+}
+
+# Ready and cancelled runs that ended more than $CLEAR_AFTER seconds ago move to history.
+# needs-you and failed runs stay queued, so they can still be retried.
+auto_clear() {
+  local old
+  write_state
+  old=$(jq -r --arg t "$AUTO_CLEARED" --argjson after "$CLEAR_AFTER" '.now as $now | .tickets[]
+    | select((.stage as $s | $t | contains(" \($s) ")) and .ended != null and $now - .ended > $after) | .key' "$H/state.json")
+  [ -z "$old" ] || archive key "$old"
+}
+
 # Prints KEY<TAB>dir for each queued key this session may start now, up to MAX live runs machine-wide.
 # Runs orphaned by a dead session (crash, reboot, closed terminal) go back to the queue first.
 claim() {
@@ -138,7 +152,8 @@ claim() {
     jq -n --arg o "$owner" --arg k "$key" \
       '{started: now, owner: (if $o == "" then null else ($o | tonumber) end),
         resume: "SendMessage to cook-\($k), or /sdlc retry \($k)"}' > "$H/runs/$key.json"
-    rm -f "$G/$key.denied" "$G/$key.allow-workflows" "$G/$key.away" "$H/expo/$key".*
+    disarm "$key"
+    rm -f "$G/$key.denied" "$H/expo/$key".*
     touch "$G/$key.unattended"
     is_away && touch "$G/$key.away"
     echo preflight > "$H/stage/$key"
@@ -155,7 +170,8 @@ finish() {
   [ -s "$log" ] && mv "$log" "$H/logs/$key.$(date +%Y%m%d-%H%M%S).log"
   cat > "$log"
   cp "$G/$key.denied" "$H/logs/$key.denied" 2>/dev/null || rm -f "$H/logs/$key.denied"
-  rm -f "$G/$key.unattended" "$G/$key.allow-workflows" "$G/$key.denied" "$G/$key.away"
+  disarm "$key"
+  rm -f "$G/$key.denied"
   [ "$(stage_of "$key")" = cancelled ] && { write_state; return; }
   handoff=$(sed -n 's/^SDLC-HANDOFF: *//p' "$log" | tail -1)
   printf '%s' "$handoff" | jq -e 'type == "object"' >/dev/null 2>&1 || handoff=null
@@ -256,6 +272,7 @@ repo() {
 enqueue() {
   local batch arg key dir
   batch=$(date +%Y%m%d-%H%M%S)
+  lock
   for arg in "$@"; do
     key=${arg%%@*} dir=${arg#*@}
     [ -d "$dir" ] || { echo "skip $key: no repo dir in $arg"; continue; }
@@ -265,6 +282,7 @@ enqueue() {
     echo queued > "$H/stage/$key"
     echo "queued $key → $dir"
   done
+  unlock
   write_state
 }
 
@@ -296,7 +314,7 @@ cancel() {
   in_queue "$key" || { echo "$key is not queued"; exit 1; }
   merge_run "$key" '. + {ended: now, stage: "cancelled", last_stage: $last}' --arg last "$(stage_of "$key")"
   echo cancelled > "$H/stage/$key"
-  rm -f "$G/$key.unattended" "$G/$key.allow-workflows" "$G/$key.away"
+  disarm "$key"
   write_state
   echo "cancelled $key (stop its cook-$key and expo-$key workers)"
 }
@@ -324,15 +342,14 @@ clear_done() {
   finished=$(jq -r --arg t "$TERMINAL" '.tickets | group_by(.batch)[]
     | select(all(.stage as $s | $t | contains(" \($s) "))) | .[0].batch' "$H/state.json")
   [ -n "$finished" ] || { echo "nothing to clear"; return; }
-  jq -c --arg b "$finished" '.tickets[] | select(.batch as $x | $b | split("\n") | index($x))' "$H/state.json" >> "$H/history.jsonl"
-  awk -F'\t' -v b="$finished" 'BEGIN { n = split(b, a, "\n"); for (i = 1; i <= n; i++) d[a[i]] = 1 } !($3 in d)' "$H/queue" > "$H/queue.tmp" \
-    && mv "$H/queue.tmp" "$H/queue"
+  archive batch "$finished"
   write_state
   echo "archived batches: $(echo "$finished" | tr '\n' ' ')"
 }
 
 cmd=${1:-status}
 shift || true
+case "$cmd" in repo|preflight|expo-take) ;; *) auto_clear ;; esac
 case "$cmd" in
   enqueue) enqueue "$@" ;;
   repo) repo "$@" ;;

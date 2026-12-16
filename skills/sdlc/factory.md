@@ -18,7 +18,7 @@ Workers need an interactive local Codex session on macOS with subagent tools and
 
 Use Codex's spawn, wait, follow-up, and stop tools for the corresponding steps below. Keep the agent IDs by ticket and role. Include the bundled `agents/cook.md` or `agents/expo.md` body in each prompt. Give the expediter fresh context with only its role and the three paths from `pass`. Use a read-only role if available and give it read-only instructions. Close finished agents after their role is done so queued work can reuse the slots. Stop the cook and expediter before cancelling a live run.
 
-Each cook first runs the same guard probe and stops with a handoff blocker if it fails. Use the workflow's shell commands for Git and GitHub mutations, with the shell tool's working directory set to the ticket worktree once it exists. For edits, use `apply_patch` on the ticket worktree. The parent handles ticket previews and decisions as usual. Repo Bash `ask` rules show a macOS **SDLC Factory command approval** dialog with the matching rule, directory, and command. Only the user chooses **Run Once** or **Deny**. Codex sandbox and tool approvals still use Codex's usual flow.
+Each cook first runs the same guard probe and stops with a handoff blocker if it fails. Use the workflow's shell commands for Git and GitHub mutations, with the shell tool's working directory set to the ticket worktree once it exists. For edits, use `apply_patch` on the ticket worktree. The parent handles ticket previews and decisions as usual. Repo Bash `ask` rules show a macOS **SDLC Factory command approval** dialog with the matching rule, directory, and command (in away mode they deny instead). Only the user chooses **Run Once** or **Deny**. Codex sandbox and tool approvals still use Codex's usual flow.
 
 ## The kitchen
 
@@ -48,13 +48,13 @@ Cooks and expediters are background subagents of this session and share its perm
 | `expo/<KEY>.*` | the pass: `ticket.md` + `diff` the expediter reads, `patch` the diff's patch-id, `json` its findings until the cook's `pr-feedback` takes them (`taken.json`) |
 | `logs/<KEY>.log` | the worker's final report. Older runs kept as `<KEY>.<timestamp>.log`; `.denied` lists guard denials |
 | `state.json` | everything above in one file; the dashboard reads it |
-| `history.jsonl` | tickets archived by `clear`, or automatically once finished more than `SDLC_FACTORY_CLEAR_AFTER` seconds ago (default 86400, one day) |
+| `history.jsonl` | tickets archived by `clear`, or automatically once `ready` or `cancelled` for more than `SDLC_FACTORY_CLEAR_AFTER` seconds (default 86400, one day); `needs-you` and `failed` runs stay queued for `retry` |
 | `repos.json` | `{"org/name": "/abs/path"}` cache for repo resolution |
 | `max`, `lock`, `dashboard.url`, `dashboard.pid` | throttle, claim lock, live dashboard |
 
 **Throttle**: `bash $RUN claim [MAX]` prints `KEY<TAB>dir` for each queued key this session may start, keeping at most `MAX` live runs across every session on the machine. A run is live while its owner process is. Codex uses the no-owner rule, which considers the run live while its stage file changed in the last `SDLC_FACTORY_STALE` seconds (default 2h). Claiming writes `/tmp/sdlc-guard/<KEY>.unattended`, which arms the guard and marks the run as a factory run; `finish` and `cancel` remove it.
 
-**Dashboard**: `$H/index.html` served on `127.0.0.1:${SDLC_FACTORY_PORT:-7433}` (random port if taken), polling `state.json`. `bash $RUN dashboard` starts it once and prints its URL; a live one is reused and never reopened. Every `run.sh` command moves runs that finished more than a day ago off the dashboard into its History section.
+**Dashboard**: `$H/index.html` served on `127.0.0.1:${SDLC_FACTORY_PORT:-7433}` (random port if taken), polling `state.json`. `bash $RUN dashboard` starts it once and prints its URL; a live one is reused and never reopened. Every `run.sh` command moves `ready` and `cancelled` runs that ended more than a day ago off the dashboard into its History section.
 
 ## Steps
 

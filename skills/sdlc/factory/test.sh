@@ -315,13 +315,16 @@ SDLC_FACTORY_HOME=$H2 bash "$RUN" enqueue "GH-7@$A" "A-9@$A" >/dev/null
 SDLC_FACTORY_HOME=$H2 bash "$RUN" status >/dev/null
 tkt() { jq -r ".tickets[] | select(.key == \"$1\") | .url" "$H2/state.json"; }
 check "state.json links GH-<n> to its issue; other keys unlinked" '[ "$(tkt GH-7)" = https://github.com/org/a/issues/7 ] && [ "$(tkt A-9)" = null ]'
-SDLC_FACTORY_HOME=$H2 bash "$RUN" enqueue "A-10@$A" >/dev/null
+SDLC_FACTORY_HOME=$H2 bash "$RUN" enqueue "A-10@$A" "A-11@$A" >/dev/null
 SDLC_FACTORY_HOME=$H2 bash "$RUN" cancel A-9 >/dev/null
 SDLC_FACTORY_HOME=$H2 bash "$RUN" cancel A-10 >/dev/null
-jq '.ended -= 90000' "$H2/runs/A-9.json" > "$H2/runs/A-9.tmp" && mv "$H2/runs/A-9.tmp" "$H2/runs/A-9.json"
+age() { jq '.ended = now - 90000' "$H2/runs/$1.json" > "$H2/runs/$1.tmp" && mv "$H2/runs/$1.tmp" "$H2/runs/$1.json"; }
+age A-9
+echo needs-you > "$H2/stage/A-11"; echo '{}' > "$H2/runs/A-11.json"; age A-11
 SDLC_FACTORY_HOME=$H2 bash "$RUN" status >/dev/null
-check "finished runs older than a day leave the dashboard for history" \
-  '[ "$(jq -r "[.tickets[].key] | join(\" \")" $H2/state.json)" = "GH-7 A-10" ] && [ "$(jq -r ".history[].key" $H2/state.json)" = A-9 ]'
+check "ready/cancelled runs older than a day leave the dashboard for history" \
+  '[ "$(jq -r "[.tickets[].key] | join(\" \")" $H2/state.json)" = "GH-7 A-10 A-11" ] && [ "$(jq -r ".history[].key" $H2/state.json)" = A-9 ]'
+check "an old needs-you run stays queued and retryable" 'SDLC_FACTORY_HOME=$H2 bash $RUN retry A-11 | grep -q "requeued A-11"'
 
 echo
 [ "$fails" -eq 0 ] && echo "all passed" || echo "$fails failed"

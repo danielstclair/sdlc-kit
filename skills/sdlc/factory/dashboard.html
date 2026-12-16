@@ -211,7 +211,7 @@ function card(t, now) {
 
 function render(s) {
   const cutoff = Date.now() / 1000 - (s.clear_after ?? 86400);
-  const tickets = s.tickets.filter(t => !(TERMINAL.has(t.stage) && t.ended < cutoff))
+  const tickets = s.tickets.filter(t => !((t.stage === 'ready' || t.stage === 'cancelled') && t.ended < cutoff))
     .sort((a, b) => b.batch.localeCompare(a.batch));
   const n = st => tickets.filter(t => st.includes(t.stage)).length;
   const live = tickets.filter(t => !TERMINAL.has(t.stage) && t.stage !== 'queued').length;
