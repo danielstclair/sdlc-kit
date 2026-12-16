@@ -27,6 +27,18 @@ index 1..2 100644
 +new
 +++ added starting with pluses
  tail
+diff --git a/docs/my file.md b/docs/my file.md
+--- a/docs/my file.md	
++++ b/docs/my file.md	
+@@ -1,1 +1,2 @@
+ a
++b
+diff --git "a/docs/q\"uote.md" "b/docs/q\"uote.md"
+--- "a/docs/q\"uote.md"
++++ "b/docs/q\"uote.md"
+@@ -1,1 +1,2 @@
+ a
++b
 DIFF
   ;;
   *)
@@ -47,6 +59,16 @@ out=$(echo '[{"path":"src/a.js","line":11,"body":"[correctness] bad — fix"},
   {"path":"src/a.js","line":40,"body":"[standards] far away — move"}]' | bash "$SCRIPT" o/r 1)
 check "posts a pending review: no event, pinned to head" '[ "$(jq -r ".event // \"none\"" $GH_LOG)" = none ] && [ "$(jq -r .commit_id $GH_LOG)" = abc123 ]'
 check "lines inside hunks go inline on the new side" '[ "$(jq -c "[.comments[] | [.line, .side]]" $GH_LOG)" = "[[11,\"RIGHT\"],[12,\"RIGHT\"]]" ]'
+rm -f "$GH_LOG"
+echo '[{"path":"docs/my file.md","line":2,"body":"x"}]' | bash "$SCRIPT" o/r 1 >/dev/null
+check "a path with a space (git adds a tab) still goes inline" '[ "$(jq ".comments | length" $GH_LOG)" = 1 ]'
+rm -f "$GH_LOG"
+echo '[{"path":"docs/q\"uote.md","line":2,"body":"x"}]' | bash "$SCRIPT" o/r 1 >/dev/null
+check "a quoted path is unquoted" '[ "$(jq -r ".comments[0].path // empty" $GH_LOG)" = "docs/q\"uote.md" ]'
+rm -f "$GH_LOG"
+echo '[{"path":"src/a.js","line":11,"body":"[correctness] bad — fix"},
+  {"path":"src/a.js","line":12,"body":"[spec] plus line — keep"},
+  {"path":"src/a.js","line":40,"body":"[standards] far away — move"}]' | bash "$SCRIPT" o/r 1 >/dev/null
 check "lines outside the diff go in the body" 'jq -r .body $GH_LOG | grep -q "src/a.js:40" && ! jq -r .body $GH_LOG | grep -q "src/a.js:11"'
 check "reports counts and the review URL" 'grep -q "^pending review: 2 inline, 1 in body · https://github.com/o/r/pull/1#pullrequestreview-9 · read every comment" <<<"$out"'
 

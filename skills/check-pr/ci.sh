@@ -53,20 +53,26 @@ case "$cmd" in
         | {name, link, workflow, runId: ((.link | capture("/actions/runs/(?<id>[0-9]+)") | .id) // null)} | tojson'
     ;;
   feedback)
-    threads=$(gh api graphql \
-      -f query='query($o:String!,$n:String!,$p:Int!){repository(owner:$o,name:$n){pullRequest(number:$p){reviewThreads(first:100){nodes{isResolved}}}}}' \
+    # Every page of every list; any gh failure exits 1 rather than reading as "0 feedback".
+    die() { echo "ci.sh: feedback: $1 failed" >&2; exit 1; }
+    threads=$(gh api graphql --paginate \
+      -f query='query($o:String!,$n:String!,$p:Int!,$endCursor:String){repository(owner:$o,name:$n){pullRequest(number:$p){reviewThreads(first:100,after:$endCursor){nodes{isResolved} pageInfo{hasNextPage endCursor}}}}}' \
       -f o="${repo%/*}" -f n="${repo#*/}" -F p="$arg" \
-      --jq '[.data.repository.pullRequest.reviewThreads.nodes[] | select(.isResolved == false)] | length')
-    changes=$(gh api "repos/$repo/pulls/$arg/reviews" --jq '[.[] | select(.state == "CHANGES_REQUESTED")] | length')
-    me=$(gh api user --jq .login)
+      --jq '[.data.repository.pullRequest.reviewThreads.nodes[] | select(.isResolved == false)] | length' \
+      | awk '{ s += $1 } END { print s + 0 }') || die "review threads"
+    # A reviewer's latest approve/request-changes/dismiss decides; a later plain comment does not.
+    changes=$(gh api "repos/$repo/pulls/$arg/reviews" --paginate | jq -s \
+      'add // [] | map(select(.state == "APPROVED" or .state == "CHANGES_REQUESTED" or .state == "DISMISSED"))
+       | group_by(.user.login) | map(last | select(.state == "CHANGES_REQUESTED")) | length') || die "reviews"
+    me=$(gh api user --jq .login) || die "user"
     # The Claude PR review bot posts its verdict as an issue comment, not a review.
-    claude=$(gh api "repos/$repo/issues/$arg/comments" | jq --arg me "$me" \
-      '(map(select(.user.login == $me) | .created_at) | max // "") as $replied
+    claude=$(gh api "repos/$repo/issues/$arg/comments" --paginate | jq -s --arg me "$me" \
+      'add // [] | (map(select(.user.login == $me) | .created_at) | max // "") as $replied
        | [.[] | select(.body | startswith("**Claude finished")) | select(.updated_at > $replied)
-         | select(.body | test("(?m)^## ") and (test("(?m)^## ✅ Approved\\s*$") | not))] | length')
+         | select(.body | test("(?m)^## ") and (test("(?m)^## ✅ Approved\\s*$") | not))] | length') || die "issue comments"
     bots=$(gh api "repos/$repo/pulls/$arg/comments" --paginate | jq -s --arg me "$me" \
       'add // [] | [.[] | select(.user.login == $me) | .in_reply_to_id] as $done
-       | [.[] | select(.user.type == "Bot" and .in_reply_to_id == null and (.id | IN($done[]) | not))] | length')
+       | [.[] | select(.user.type == "Bot" and .in_reply_to_id == null and (.id | IN($done[]) | not))] | length') || die "review comments"
     echo $((threads + changes + claude + bots))
     ;;
   sig)

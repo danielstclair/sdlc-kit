@@ -129,8 +129,8 @@ fi
 
 quarter=$(awk -F'|' '/^\| `20[0-9][0-9]-Q[1-4]`/ { gsub(/[` ]/, "", $2); gsub(/^ +| +$/, "", $4); gsub(/^ +| +$/, "", $5); print $2 "|" $4 "|" $5 }' "$planning/CLAUDE.md" 2>/dev/null |
   while IFS='|' read -r q start end; do
-    s=$(date -j -f '%b %d, %Y' "$start" +%F 2>/dev/null) || continue
-    e=$(date -j -f '%b %d, %Y' "$end" +%F 2>/dev/null) || continue
+    s=$(date -j -f '%b %d, %Y' "$start" +%F 2>/dev/null || date -d "$start" +%F 2>/dev/null) || continue
+    e=$(date -j -f '%b %d, %Y' "$end" +%F 2>/dev/null || date -d "$end" +%F 2>/dev/null) || continue
     if [[ ! "$today" < "$s" && ! "$today" > "$e" ]]; then echo "$q"; fi
   done | head -1)
 plan=$planning/plans/$quarter-plan.md

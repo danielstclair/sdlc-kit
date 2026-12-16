@@ -40,6 +40,13 @@ check "repeat overwrites same file" '[ "$(ls $R | wc -l | tr -d " ")" = 1 ] && j
 git remote remove origin
 bash $STAGE ci WEB-12
 check "no origin -> repo null" 'j $F "d[\"repo\"] is None"'
+O="$(mktemp -d)"; git -C "$O" init -q; git -C "$O" remote add origin git@github.com:org/elsewhere.git
+bash $STAGE ci WEB-12 --dir "$O"
+check "--dir names the repo, not the cwd" 'j $F "d[\"repo\"]==\"org/elsewhere\""'
+mkdir -p "$SDLC_FACTORY_HOME"; printf "WEB-12\t%s\tb\n" "$O" > "$SDLC_FACTORY_HOME/queue"
+bash $STAGE ci WEB-12
+check "factory queue dir names the repo" 'j $F "d[\"repo\"]==\"org/elsewhere\""'
+rm -rf "$O" "$SDLC_FACTORY_HOME/queue"
 git remote add origin git@github.com:example-org/demo-app.git
 
 echo "# recipe, round, run id"
@@ -68,7 +75,7 @@ bash $STAGE cook WEB-16 --recipe agent-team
 check "team away marker -> away true for agent-team" 'j $R/agent-team-WEB-16.json "d[\"away\"] is True"'
 bash $STAGE cook WEB-16
 check "team away marker ignored for sdlc" 'j $R/sdlc-WEB-16.json "d[\"away\"] is False"'
-for s in done failed parked stopped; do
+for s in "done" failed parked stopped; do
   bash $STAGE $s WEB-17
   check "result=$s" 'j $R/sdlc-WEB-17.json "d[\"result\"]==\"'$s'\" and d[\"stage\"]==\"'$s'\""'
 done
@@ -131,6 +138,7 @@ check "prints a patch-id" '[ ${#id1} = 40 ]'
 check "record stores it, check says same" '[ "$(bash $PID $P main record WEB-40)" = "$id1" ] && [ "$(bash $PID $P main check WEB-40)" = same ]'
 check "no recorded verdict → none" '[ "$(bash $PID $P main check WEB-41)" = none ]'
 check "usage on a missing KEY" '! bash $PID $P main check 2>/dev/null'
+check "no change against base → exit 1, nothing recorded" 'g update-ref refs/remotes/origin/WEB-40 WEB-40 && ! bash $PID $P WEB-40 record WEB-42 2>/dev/null && [ ! -e $SDLC_KIT_HOME/patch-id/WEB-42 ]'
 g checkout -q main; printf 'other\n' > "$P/o.txt"; g add o.txt; g commit -q -m other; g update-ref refs/remotes/origin/main main
 g checkout -q WEB-40; g merge -q --no-edit origin/main
 check "same id after merging an unrelated base commit" '[ "$(bash $PID $P main)" = "$id1" ] && [ "$(bash $PID $P main check WEB-40)" = same ]'

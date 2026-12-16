@@ -209,6 +209,13 @@ out=$(sd)
 check "matching lockfile → clone from main, then prepare" 'grep -q "via clone" <<<"$out" && [ -d $T/wt/app/node_modules/x ] && grep -q "run prepare --if-present" $T/npm.log'
 echo 18 > "$T/wt/app/.nvmrc"
 check ".nvmrc with no installed match fails loudly" '! sd >/dev/null'
+mkdir -p "$T/sys" "$T/nonvm/app"
+printf '#!/bin/sh\necho v22.0.0\n' > "$T/sys/node"
+printf '#!/bin/sh\necho "sys $*" >> "%s/npm.log"\n' "$T" > "$T/sys/npm"
+chmod +x "$T/sys/node" "$T/sys/npm"
+echo '{"lockfileVersion": 3}' > "$T/nonvm/app/package-lock.json"
+: > "$T/npm.log"
+check "package-lock, no .nvmrc, no nvm → npm ci with the PATH node" 'out=$(HOME=$T/empty PATH=$T/sys:$PATH BUN=/nonexistent bash $PLUGIN/skills/implement/setup-deps.sh $T/nonvm/main $T/nonvm/app); [ $? = 0 ] && grep -q "^OK deps via npm, node v22.0.0" <<<"$out" && grep -q "^sys --prefix $T/nonvm/app ci" $T/npm.log'
 for tool in pnpm uv cargo; do printf '#!/bin/sh\necho "$(pwd) %s $*" >> "%s/deps.log"\n' "$tool" "$T" > "$T/bin/$tool"; chmod +x "$T/bin/$tool"; done
 mkdir -p "$T/py" "$T/rs" "$T/pn" "$T/none"
 : > "$T/py/uv.lock"; : > "$T/rs/Cargo.lock"; : > "$T/pn/pnpm-lock.yaml"

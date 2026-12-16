@@ -31,13 +31,13 @@ On Codex, follow the [Codex runtime notes](../codex.md) for tool calls and skill
 ### 1. Pin the diff
 
 Resolve the target, first match wins:
-- `owner/repo#N`, a PR URL, or a bare number (repo from `gh repo view`) → `PR`, written `owner/repo#N` everywhere below. Diff: `gh pr diff <N> --repo <owner/repo>`. Commits: `gh pr view <N> --repo <owner/repo> --json commits,headRefOid`. **Source tree**: a detached checkout of `headRefOid` at `$TMPDIR/review-<N>` — when the cwd's `origin` is `<owner/repo>`, `git fetch origin pull/<N>/head` then `git worktree add --detach $TMPDIR/review-<N> FETCH_HEAD`; otherwise `gh repo clone <owner/repo> $TMPDIR/review-<N>` then `git -C $TMPDIR/review-<N> fetch origin pull/<N>/head` and `checkout --detach FETCH_HEAD`. Remove it after step 7 (`git worktree remove` or `rm -rf`).
+- `owner/repo#N`, a PR URL, or a bare number (repo from `gh repo view`) → `PR`, written `owner/repo#N` everywhere below. Diff: `gh pr diff <N> --repo <owner/repo>`. Commits: `gh pr view <N> --repo <owner/repo> --json commits,headRefOid`. **Source tree**: a detached checkout of `headRefOid` at `<TMP>/review-<owner>-<repo>-<N>` — when the cwd's `origin` is `<owner/repo>`, `git fetch origin pull/<N>/head` then `git worktree add --detach <TMP>/review-<owner>-<repo>-<N> FETCH_HEAD`; otherwise `gh repo clone <owner/repo> <TMP>/review-<owner>-<repo>-<N>` then `git -C <TMP>/review-<owner>-<repo>-<N> fetch origin pull/<N>/head` and `checkout --detach FETCH_HEAD`. Remove it after step 7 (`git worktree remove` or `rm -rf`). `<TMP>` = `$TMPDIR`, or `/tmp` when it is unset (Linux); the owner and repo in the name keep two repos' PR #N apart.
 - A ref (`git rev-parse --verify <arg>` succeeds) → diff `git diff <ref>...HEAD`; commits `git log <ref>..HEAD --oneline`; source tree = the repo root.
 - Nothing → base = `git symbolic-ref refs/remotes/origin/HEAD` (short name); diff = `git diff $(git merge-base origin/<base> HEAD)` (includes uncommitted changes); commits `git log origin/<base>..HEAD --oneline`; source tree = the repo root. When the branch has an open PR (`gh pr view --json number,url`), record it as `PR`.
 
 Changed files = `git diff --name-only` of the same range (for a PR, the `+++ b/` paths in the diff); step 2 picks auto lenses from it. Empty diff or unresolvable ref → print the reason and end with the report line, all counts `0`.
 
-Save the diff once to `$TMPDIR/review-<short head sha>.diff` and hand subagents that path, so every axis reads the same bytes.
+Save the diff once to `<TMP>/review-<short head sha>.diff` and hand subagents that path, so every axis reads the same bytes.
 
 ### 2. Gather sources
 

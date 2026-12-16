@@ -10,6 +10,7 @@ const source = path.join(cwd, "node_modules");
 const staging = path.join(cwd, "node_modules.relink");
 const retired = path.join(cwd, "node_modules.bun");
 
+const cloneFlags = process.platform === "darwin" ? ["-cRP"] : ["--reflink=auto", "-RP"];
 const nameOf = (key, meta) => meta.name || key.slice(key.lastIndexOf("node_modules/") + "node_modules/".length);
 
 function indexInstalled(dir, index = new Map()) {
@@ -34,7 +35,7 @@ function indexInstalled(dir, index = new Map()) {
 function clonePackage(from, to) {
   fs.mkdirSync(to, { recursive: true });
   const entries = fs.readdirSync(from).filter((entry) => entry !== "node_modules").map((entry) => path.join(from, entry));
-  if (entries.length) execFileSync("cp", ["-cRP", ...entries, to]);
+  if (entries.length) execFileSync("cp", [...cloneFlags, ...entries, to]);
 }
 
 function linkBins(key, meta) {
@@ -81,6 +82,7 @@ function fetchFromRegistry(id, meta, dest) {
 
 const missing = [];
 const fetched = [];
+try {
 for (const [key, meta] of entries) {
   const dest = path.join(staging, key.replace(/^node_modules/, ""));
   if (meta.link) {
@@ -100,8 +102,13 @@ for (const [key, meta] of entries) {
 for (const [key, meta] of entries) {
   if (!meta.link && fs.existsSync(path.join(staging, key.replace(/^node_modules/, "")))) linkBins(key, meta);
 }
+} catch (error) {
+  fs.rmSync(staging, { recursive: true, force: true });
+  throw error;
+} finally {
+  fs.rmSync(packDir, { recursive: true, force: true });
+}
 
-fs.rmSync(packDir, { recursive: true, force: true });
 if (missing.length) {
   fs.rmSync(staging, { recursive: true, force: true });
   console.error(`relink aborted, not installed by bun: ${missing.join(" ")}`);
@@ -124,5 +131,5 @@ try {
   execFileSync(tool, args, { cwd, stdio: "inherit", env: { ...process.env, PATH: `${nodeBin}:${process.env.PATH}` } });
 } catch {
   console.error(`dependency install scripts failed: ${path.basename(tool)} ${args.join(" ")}`);
-  process.exit(2);
+  process.exit(usesLavaMoat ? 2 : 3);
 }
