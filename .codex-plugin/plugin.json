@@ -1,6 +1,6 @@
 {
   "name": "sdlc-kit",
-  "version": "0.24.0",
+  "version": "0.25.0",
   "description": "Run Jira, Linear, GitHub or Sous tickets from planning through implementation, CI, and PR review.",
   "author": {
     "name": "danielstclair"
