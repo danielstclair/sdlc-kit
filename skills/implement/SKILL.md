@@ -1,7 +1,7 @@
 ---
 name: implement
-description: "Take a ticket to a local commit: fetch it, branch, gated plan, TDD (failing test → code → regression), evidence-backed self-review, commit. --worktree does it in a fresh worktree with deps and env set up."
-argument-hint: "[KEY] [--worktree [repo-path]]"
+description: "Take a ticket to a local commit: fetch it, branch, gated plan, TDD (failing test → code → regression), evidence-backed self-review, black-box proof, commit. --worktree does it in a fresh worktree with deps and env set up."
+argument-hint: "[KEY] [--worktree [repo-path]] [--no-prove]"
 when_to_use:
   - implement a jira ticket
   - implement TICKET-123
@@ -17,7 +17,7 @@ On Codex, follow the [Codex runtime notes](../codex.md) for tool calls and skill
 End-to-end workflow: Jira, Linear or GitHub issue ticket → branch → plan → TDD implementation → local commit → offer `/deliver`.
 
 **Arguments:** `$ARGUMENTS` — either:
-- `[KEY] [--worktree [repo-path]]` → **ticket mode** (all steps; with `--worktree`, see **Worktree mode**). `KEY` is a Jira or Linear key (`[A-Z]+-\d+`, e.g. `EXAMPLE-1234`) or `GH-<n>` for a GitHub issue, or
+- `[KEY] [--worktree [repo-path]] [--no-prove]` → **ticket mode** (all steps; with `--worktree`, see **Worktree mode**; `--no-prove` skips step 9.6). `KEY` is a Jira or Linear key (`[A-Z]+-\d+`, e.g. `EXAMPLE-1234`) or `GH-<n>` for a GitHub issue, or
 - a failure diagnosis handed over by `deliver` → **fix mode** (see below), or
 - approved review items handed over by `pr-feedback` → **review mode** (see below).
 
@@ -161,6 +161,14 @@ Ticket mode only (fix and review modes skip it). Catches what PR bots would flag
 4. In the step 10 commit body, list applied findings one line each under `Spec:` and `Standards:`; mention dropped ones in the preview.
 5. Right after step 10 commits, pin the verdict to the diff it covers: `bash ${CLAUDE_PLUGIN_ROOT}/skills/sdlc/patch-id.sh <DIR> <base> record <KEY>`. The id survives merging the base in, so `deliver` and `check-pr` re-run this step after a merge only when the branch's own diff changed.
 
+### 9.6. Prove
+
+Ticket mode only; `--no-prove` skips it (say so in the step 10 preview). Load `sdlc-kit:prove-it` (Skill tool) with `<KEY> --base <base>` against `DIR`. It spawns a fresh black-box prover and ends with a `PROVE-IT:` line.
+1. `pass: true` → go on. `pass: null` → go on; carry the reason into the step 10 preview.
+2. `pass: false` → one fix round: each finding gets a failing test first (step 8 rules; the finding's repro is the spec), then the fix, then rerun step 9 and this step once. Still `false` → stop and report the findings and evidence dir; nothing is committed.
+3. Right after step 10 commits, pin the proof to its diff: `bash ${CLAUDE_PLUGIN_ROOT}/skills/sdlc/patch-id.sh <DIR> <base> record <KEY>-proof` (`pass: null` included, so `deliver` knows it ran).
+4. In the step 10 commit body, add `Proof: <strategy> — <pass|null: reason>`.
+
 ### 10. Commit — confirmation gate
 
 Only after the full suite is green:
@@ -184,5 +192,6 @@ Unattended = inside an [unattended run](../sdlc/SKILL.md#unattended-runs) past i
 - Step 6: use the resolved test command.
 - Step 8.3: a test that contradicts its AC → hard stop (ticket ambiguous).
 - Step 8 testless: manual-only ACs go under Manual checks (the approval at the run's gate covers them). Any other AC with no possible automated test → hard stop.
+- Step 9.6: prove-it runs under its own `## Unattended` section; a second `pass: false` → hard stop with the findings and evidence dir.
 - Step 10: commit, then return to the calling run (`sdlc` or `stc-mode`) without offering `/deliver`.
 - Fix mode step 5: no gate; apply the fix plan.

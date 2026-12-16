@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # PreToolUse hook: blocks risky actions during an sdlc factory run, an stc-mode run (stc-mode-<slug>.run marker holding the
-# repo git common dir; see stc-mode/run.sh) or an agent-team away run (team-<slug>.away marker, same shape; see agent-team/away.sh).
+# repo git common dir; see stc-mode/run.sh) or an agent-team away run (team-<slug>.away marker, same shape; see agent-team/away.sh;
+# team-<slug>.allow-push names the one branch away mode may push, for an authorized QA deploy).
 # Active when /tmp/sdlc-guard/<KEY>.unattended exists (written by `run.sh claim`), <KEY> being the ticket
 # key in the branch of the dir the call acts on: a tool dir flag or leading `cd` (see lib.sh), the edited file, else cwd
 # (in-session workers share the parent's cwd). Silent otherwise. Markers live outside .git.
@@ -74,7 +75,13 @@ if [ ! -f "$mark.unattended" ]; then
     grep -qE 'gh +pr +merge' <<<"$cmd" && away_deny "merging a PR"
     grep -qE 'gh +api\b.*pulls/[0-9]+/merge' <<<"$cmd" && away_deny "merging a PR via the API"
     grep -qE 'gh +pr +create' <<<"$cmd" && away_deny "opening a PR"
-    grep -qE 'git( +-[^ ;&|]+( +[^- ;&|][^ ;&|]*)?)* +push([[:space:]]|$)' <<<"$cmd" && away_deny "pushing"
+    branch_push_ok() {
+      local allowed
+      allowed="$(cat "$mark.allow-push" 2>/dev/null)"
+      [ -n "$allowed" ] && [ "$(wc -l <<<"$cmd")" -eq 1 ] &&
+        grep -qxE "git( +-C +[^ ;&|]+)? +push( +(-u|--set-upstream))? +origin +$allowed *" <<<"$cmd"
+    }
+    grep -qE 'git( +-[^ ;&|]+( +[^- ;&|][^ ;&|]*)?)* +push([[:space:]]|$)' <<<"$cmd" && ! branch_push_ok && away_deny "pushing"
   fi
   [ -n "$stc_run" ] || exit 0
   mark="${stc_run%.run}"

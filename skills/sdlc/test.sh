@@ -165,7 +165,8 @@ kinds={l["kind"] for l in d["legs"]}
 if len(sys.argv)>3: assert {"loop","shortcut"}<=kinds
 '
 check "sdlc stations valid" 'python3 -c "$shape" $SJ preflight,implementing,at-the-pass,pr-open,ci,fixing-review,done'
-check "agent-team stations valid with loop and shortcut" 'python3 -c "$shape" $AJ read-order,explore,plan,cook,pass,done x'
+check "agent-team stations valid with loop and shortcut" 'python3 -c "$shape" $AJ read-order,explore,plan,cook,pass,prove,done x'
+check "agent-team has prove->cook loop and pass->done shortcut" 'python3 -c "import json,sys;L={(l[\"from\"],l[\"to\"],l[\"kind\"]) for l in json.load(open(sys.argv[1]))[\"legs\"]};sys.exit(0 if {(\"pass\",\"prove\",\"main\"),(\"prove\",\"cook\",\"loop\"),(\"prove\",\"done\",\"main\"),(\"pass\",\"done\",\"shortcut\")}<=L else 1)" $AJ'
 check "agent-team has pass->cook loop" 'python3 -c "import json,sys;d=json.load(open(sys.argv[1]));sys.exit(0 if any(l[\"from\"]==\"pass\" and l[\"to\"]==\"cook\" and l[\"kind\"]==\"loop\" for l in d[\"legs\"]) else 1)" $AJ'
 check "agent-team has read-order->cook shortcut" 'python3 -c "import json,sys;d=json.load(open(sys.argv[1]));sys.exit(0 if any(l[\"from\"]==\"read-order\" and l[\"to\"]==\"cook\" and l[\"kind\"]==\"shortcut\" for l in d[\"legs\"]) else 1)" $AJ'
 

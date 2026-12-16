@@ -1,0 +1,48 @@
+---
+name: prove-it
+description: "Prove a change works the way it is used: a fresh prover agent finds how the repo verifies changes and drives it black-box (Playwright with video for UI, dry runs for workflows, local server or authorized QA deploy for APIs), ending in a PROVE-IT verdict with evidence. Run by implement step 9.6 and agent-team's prove station."
+argument-hint: "[KEY | \"acceptance criteria\"] [--base <ref>] [--allow-qa-deploy]"
+when_to_use:
+  - /prove-it
+  - prove it works
+  - prove this change
+  - test it like a user
+  - black-box test this
+---
+
+# prove-it
+
+On Codex, follow the [Codex runtime notes](../codex.md) for tool calls and skill paths. Codex without subagents: run `agents/prover.md`'s procedure inline in this chat, with the same inputs and output.
+
+A thin launcher. The procedure lives in the `prover` agent; this skill gathers its inputs, spawns it, and relays the verdict. Runs in one checkout, `DIR` (the caller's worktree, else the cwd's repo).
+
+## Arguments
+
+`$ARGUMENTS`:
+- A ticket key (`[A-Z]+-\d+` or `GH-<n>`), or acceptance criteria in plain words. Neither → the ticket key in the branch name; none → build ACs from the branch's commit messages (`git -C <DIR> log origin/<base>..HEAD --format=%B`) and say so.
+- `--base <ref>`: the base. Default `git -C <DIR> symbolic-ref refs/remotes/origin/HEAD` (short name).
+- `--allow-qa-deploy`, or the user saying in plain words that deploying to QA is fine: the prompter's deploy authorization. Production is never authorized.
+
+## Steps
+
+1. **ACs.** A key → `sdlc-kit:fetch-ticket` (reuse ACs already in this session). Keep the AC lines verbatim, with their `T#`s.
+2. **Inputs.** Changed files: `git -C <DIR> diff --name-only origin/<base>...HEAD` plus uncommitted (`git -C <DIR> status --porcelain`). Empty → stop: nothing to prove. Evidence dir, created with `mkdir -p`:
+   - caller-given (agent-team: `<AGENT_TEAM_HOME>/<slug>/proof/`), else
+   - a key → `${SDLC_KIT_HOME:-$HOME/.claude/sdlc-kit}/proofs/<KEY>/`, else
+   - `${SDLC_KIT_HOME:-$HOME/.claude/sdlc-kit}/proofs/<branch with / as ->/`.
+3. **Model.** `sonnet`; `opus` when the change touches auth, payments, data migrations or deletes data.
+4. **Spawn.** `Agent(name: "prover-<KEY or slug>", subagent_type: "sdlc-kit:prover", description: "prover <KEY or slug>", model: <model>, prompt: …)` with ACs inline, changed files, base, `DIR`, evidence dir, `Deploy` (`none` or `qa authorized: <the prompter's words>`) and `Mode` (`attended`, or `unattended` per **Unattended**). Never the plan, the brief, or your reasoning.
+5. **Deploy approval.** The prover ends with `NEEDS-APPROVAL: <command and target>` → ask (AskUserQuestion: "Prover wants to run `<command>` against `<target>`. Allow?" allow / local only / stop). Resume it with `SendMessage(to: "prover-<…>")` and the answer.
+6. **Verdict.** Parse the `PROVE-IT:` line. Show: strategy and its source, per-AC result, findings with repro, evidence dir. `pass: null` → state the reason; it is not a failure.
+7. **Keep the spec?** Only when `e2e_suite` is set and `pass` is true: ask (AskUserQuestion: "Copy the proof spec into `<e2e_suite>`?" yes / no). Yes → copy it, adapt it to the suite's conventions, run it there green. Never commit; the caller does.
+
+Report only. prove-it never fixes the change; the caller decides (`implement` gets one fix round).
+
+Last line, for callers: the prover's `PROVE-IT:` JSON line, unchanged, with `"evidence_dir":"<path>"` added.
+
+## Unattended
+
+Unattended = inside an [unattended run](../sdlc/SKILL.md#unattended-runs) past its gate, or agent-team away mode. Inside one:
+- Step 4: `Mode: unattended`. `Deploy` is `qa authorized` only when the run's original prompt or the approved ticket said so; the prover may also find the repo's own permission.
+- Step 5: never reached: an unattended prover does not ask.
+- Step 7: skip; list the suite path under the report's next steps.

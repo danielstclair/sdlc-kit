@@ -313,7 +313,7 @@ footer .wrap { display: flex; justify-content: space-between; gap: 16px; flex-wr
         <div class="ticket" id="ticket">PROJ-123</div>
         <div class="node" data-cap="<b>Preflight</b> checks auth, plugin version and the repo's own rules."><div class="dot">⚙︎</div><div class="lbl">preflight</div><div class="sub">checks</div></div>
         <div class="node gate" data-cap="<b>You approve the ticket preview.</b> This is the only time it asks."><div class="dot">✋</div><div class="lbl">plan</div><div class="sub">your gate</div></div>
-        <div class="node" data-cap="<b>Implement</b> test-first in a fresh worktree."><div class="dot">⌨︎</div><div class="lbl">implement</div><div class="sub">TDD</div></div>
+        <div class="node" data-cap="<b>Implement</b> test-first in a fresh worktree, then prove it works the way a user would."><div class="dot">⌨︎</div><div class="lbl">implement</div><div class="sub">TDD</div></div>
         <div class="node" data-cap="<b>Deliver</b> runs local checks, commits, pushes and opens the PR."><div class="dot">⇪</div><div class="lbl">deliver</div><div class="sub">open PR</div></div>
         <div class="node loopy" data-cap="<b>CI + review loop</b> fixes red checks and review comments, up to 3 rounds."><div class="dot">↻</div><div class="lbl">ci + review</div><div class="sub">fix loop</div></div>
         <div class="node" data-cap="<b>Report</b>: ticket moves to In Review and you get a summary."><div class="dot">✓</div><div class="lbl">report</div><div class="sub">In Review</div></div>
@@ -376,6 +376,7 @@ footer .wrap { display: flex; justify-content: space-between; gap: 16px; flex-wr
             <li>Sets up the right Node version, deps and env files</li>
             <li>Baseline tests → failing test → code → regression run</li>
             <li>Reviews its own diff against the spec and the repo's standards</li>
+            <li>Proves the change black-box with <code>prove-it</code>: a Playwright run with video, a workflow dry run, a local server or an approved QA deploy</li>
           </ul>
         </div>
       </div>
@@ -388,6 +389,7 @@ footer .wrap { display: flex; justify-content: space-between; gap: 16px; flex-wr
           <p>Runs the repo's own tests, lint and typecheck, does a quick review, then commits, pushes and opens the PR.</p>
           <ul>
             <li>Finds commands from <code>AGENTS.md</code>/<code>CLAUDE.md</code>, CI workflows, then manifests: any stack works</li>
+            <li>Adds a Proof section to the PR: how the change was exercised, per acceptance criterion</li>
           </ul>
         </div>
       </div>
@@ -450,7 +452,7 @@ footer .wrap { display: flex; justify-content: space-between; gap: 16px; flex-wr
       </div>
       <div class="card">
         <button class="card-toggle" aria-expanded="false"><span class="q">A task with no ticket, or research</span><span class="cmd">/agent-team</span><span class="blurb">A brigade of agents, with check-ins or fully away.</span><span class="plus" aria-hidden="true">+</span></button>
-        <div class="more"><div><p>For work without a ticket: research, debugging, exploratory changes. Your session acts as chef and hands slices to a tester, implementer, verifier, consultant and scout. It checks in at findings, plan, scope change and done, or runs unattended with <code>--away</code>.</p></div></div>
+        <div class="more"><div><p>For work without a ticket: research, debugging, exploratory changes. Your session acts as chef and hands slices to a tester, implementer, verifier, prover, consultant and scout. After the verifier passes, the prover runs the change the way a user would. It checks in at findings, plan, scope change and done, or runs unattended with <code>--away</code>.</p></div></div>
       </div>
       <div class="card">
         <button class="card-toggle" aria-expanded="false"><span class="q">A ticket to write for someone else</span><span class="cmd">/create-ticket</span><span class="blurb">Agent-ready, labeled for agent or human.</span><span class="plus" aria-hidden="true">+</span></button>
@@ -462,7 +464,11 @@ footer .wrap { display: flex; justify-content: space-between; gap: 16px; flex-wr
       </div>
       <div class="card">
         <button class="card-toggle" aria-expanded="false"><span class="q">A ticket you want to code yourself</span><span class="cmd">/implement → /deliver</span><span class="blurb">Same steps, with your plan and commit gates.</span><span class="plus" aria-hidden="true">+</span></button>
-        <div class="more"><div><p><code>implement</code> takes a ticket to a local commit: fetch, branch, a plan you approve, test-first code, and a self-review backed by evidence. <code>deliver</code> runs the repo's tests, lint and typecheck, then commits, pushes, opens the PR and hands it to <code>check-pr</code>. Add <code>--worktree</code> to keep your main checkout untouched.</p></div></div>
+        <div class="more"><div><p><code>implement</code> takes a ticket to a local commit: fetch, branch, a plan you approve, test-first code, a self-review backed by evidence, and a black-box proof. <code>deliver</code> runs the repo's tests, lint and typecheck, then commits, pushes, opens the PR and hands it to <code>check-pr</code>. Add <code>--worktree</code> to keep your main checkout untouched.</p></div></div>
+      </div>
+      <div class="card">
+        <button class="card-toggle" aria-expanded="false"><span class="q">A change you want to see working</span><span class="cmd">/prove-it</span><span class="blurb">Black-box proof, with evidence.</span><span class="plus" aria-hidden="true">+</span></button>
+        <div class="more"><div><p>A fresh prover agent exercises the change the way it will be used, without seeing how it was built. It first looks for how the repo already verifies changes: a verification skill, the docs, scripts, CI and recent PRs' test plans. Then it drives the change: a Playwright spec with video for UI, a dry run for workflows, a local server or an approved QA deploy for APIs. Videos, logs and the script it ran land in an evidence folder. A change with nothing to observe gets an honest "no proof" instead of a weak one. <code>implement</code> and <code>agent-team</code> run it for you.</p></div></div>
       </div>
       <div class="card">
         <button class="card-toggle" aria-expanded="false"><span class="q">A PR with red CI</span><span class="cmd">/check-pr</span><span class="blurb">Watches CI and fixes failures.</span><span class="plus" aria-hidden="true">+</span></button>
@@ -535,6 +541,7 @@ footer .wrap { display: flex; justify-content: space-between; gap: 16px; flex-wr
       <div class="guard"><span class="x">✕</span><span>No <b>rebases</b> or <b>force pushes</b>. It merges the base branch instead</span></div>
       <div class="guard"><span class="x">✕</span><span>No pushes to <b>main</b>, <b>master</b> or <b>dev</b></span></div>
       <div class="guard"><span class="x">✕</span><span>No edits to <b>.env*</b> or CI workflows unless the ticket points at them</span></div>
+      <div class="guard"><span class="x">✕</span><span>Proofs never touch <b>production</b>; QA deploys need the repo's or your permission</span></div>
       <div class="guard"><span class="ok">✓</span><span><b>Permission prompts</b> still come to you</span></div>
       <div class="guard"><span class="ok">✓</span><span><b>Hard stops</b> notify you with the blocker and a suggested fix</span></div>
     </div>

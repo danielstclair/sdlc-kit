@@ -3,14 +3,14 @@
 #   patch-id.sh <dir> <base> record <KEY>   → also stores it as the id the self-review verdict covers
 #   patch-id.sh <dir> <base> refresh <KEY>  → record, but only when a verdict is already recorded (after the kit's own fix commits)
 #   patch-id.sh <dir> <base> check <KEY>    → same | changed | none (no verdict recorded)
-#   patch-id.sh clear <KEY>                 → forget the recorded id (the run is finished)
+#   patch-id.sh clear <KEY>                 → forget the recorded ids, <KEY>-proof included (the run is finished)
 #   The id survives merging the base branch in; it changes when the branch's own diff changes.
 set -uo pipefail
 usage() { echo "usage: patch-id.sh <dir> <base> [record|refresh|check <KEY>] | clear <KEY>" >&2; exit 2; }
 home="${SDLC_KIT_HOME:-$HOME/.claude/sdlc-kit}/patch-id"
 if [ "${1:-}" = clear ]; then
   [ $# = 2 ] || usage
-  rm -f "$home/$2"
+  rm -f "$home/$2" "$home/$2-proof"
   exit 0
 fi
 [ $# = 2 ] || [ $# = 4 ] || usage
