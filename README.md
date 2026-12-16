@@ -144,6 +144,32 @@ Repo config, in the target repo's `.claude/sdlc.json` (every key optional; `sdlc
 
 Shell logic: `bash skills/<name>/test.sh` for each skill that has one, plus `bash skills/sdlc/factory/test.sh`. Skill routing (does a plain-English request reach the right skill, and do `release`, `stc-mode` and `sdlc` factory mode stay typed-only): `claude plugin eval . --ablation none --runs 3`, cases in `evals/`.
 
+### Eval coverage
+
+Every skill has at least one routing eval. On the last full run (0.22.1, 3 runs per case), 20 of 21 cases scored 100%. The exception is `review-pr`, below.
+
+| Skill | Cases | Last score |
+|---|---|---|
+| `agent-team` | `ticketless-task`, `away-task` | 100% |
+| `check-pr` | `red-ci`, `green-then-merge` | 100% |
+| `commit-messages` | `commit-message` | 100% |
+| `create-ticket` | `file-a-ticket` | 100% |
+| `daily-triage` | `what-next` | 100% |
+| `deliver` | `ship-it` | 100% |
+| `fetch-ticket` | `read-ticket`, `summarize-not-build` | 100% |
+| `implement` | `implement-ticket` | 100% |
+| `pr-feedback` | `review-comments` | 100% |
+| `pre-review` | `pre-review-for-sous` | 100% |
+| `prove-it` | `prove-my-change`, `test-not-prove` (must not fire) | 100% |
+| `release` (typed-only) | `release-never-auto`, `green-then-merge` (must not fire) | 100% |
+| `review` | `review-my-diff` | 100% |
+| `review` | `review-pr` | 6 of 11 runs (55%) |
+| `sdlc` | `ticket-to-pr` | 100% |
+| `sdlc` factory mode (typed-only) | `factory-never-auto` (must not fire) | 100% |
+| `stc-mode` (typed-only) | `stc-mode-never-auto` (must not fire) | 100% |
+
+These evals cover routing only: each run stops after 3 turns, once the skill is picked. They don't yet test what a skill does after it starts: its gates (no push or merge before approval) or the JSON lines it ends with (`REVIEW:`, `DAILY-TRIAGE:`). `review-pr` ("Review PR 42 for me.") is a known collision: when it fails, the model picked Claude Code's built-in `code-review` skill, not `sdlc-kit:review`. Type `/sdlc-kit:review` to be sure. Routing follows the skill's name more than its description: a `daily-triage` with a nonsense description still routed correctly, and the case failed only when the skill was removed.
+
 ## Updating
 
 Bump `version` in both plugin manifests (`skills/sdlc/test.sh` fails when they differ). `sdlc` preflight warns when the running version is behind the published one. In Claude Code, use `claude plugin marketplace update sdlc-kit && claude plugin update sdlc-kit@sdlc-kit`. In Codex, reinstall the local copy with `codex plugin add sdlc-kit@sdlc-kit`.
