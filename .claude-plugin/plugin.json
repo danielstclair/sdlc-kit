@@ -1,6 +1,6 @@
 {
   "name": "sdlc-kit",
-  "version": "0.25.1",
+  "version": "0.26.0",
   "description": "Ticket-to-reviewed-PR pipeline for Claude Code and Codex: sdlc (single or factory mode) and the skills they drive (create-ticket, fetch-ticket, implement, deliver, check-pr, pr-feedback, release, prove-it), agent-team for ticketless work, stc-mode to pick and chain them for you, daily-triage, review and pre-review.",
   "author": {
     "name": "danielstclair"
