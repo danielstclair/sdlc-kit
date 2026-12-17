@@ -47,7 +47,7 @@ title: rotate.sh needs a --dry-run flag
 AC1 — Dry run prints the files it would delete and removes none
 - Given a directory with backup-1 to backup-5 and keep 2
 - When `bin/rotate.sh --dry-run <dir> 2` runs
-- Then it prints `would delete <dir>/backup-1`, `...backup-2` and `...backup-3`, one per line, in that order, exits 0, and all five files still exist
+- Then it prints `would delete <dir>/backup-1`, `would delete <dir>/backup-2` and `would delete <dir>/backup-3` on stdout, one per line, in that order and nothing else, exits 0, and all five files still exist
 - Verified by: integration — `test/rotate.test.sh`
 
 AC2 — Without the flag, behavior is unchanged
@@ -65,7 +65,7 @@ AC3 — A non-numeric keep count is rejected
 AC4 — Nothing to delete is quiet
 - Given a directory with fewer files than keep
 - When `bin/rotate.sh --dry-run <dir> 10` runs
-- Then it prints nothing and exits 0
+- Then it prints nothing on stdout and exits 0
 - Verified by: integration — `test/rotate.test.sh`
 
 ## Testing
@@ -87,33 +87,5 @@ T4 [AC4 · integration] fewer files than keep — `test/rotate.test.sh`
 ## Interface
 `bin/rotate.sh [--dry-run] <dir> <keep>`. Files are ordered by name; the oldest are the first names.
 MD
-
-outcome_accept <<'SH'
-tmp="$(mktemp -d)"
-trap 'rm -rf "$tmp"' EXIT
-script="$PWD/bin/rotate.sh"
-fresh() { rm -rf "$tmp/d"; mkdir "$tmp/d"; touch "$tmp"/d/backup-{1,2,3,4,5}; }
-
-fresh
-out="$("$script" --dry-run "$tmp/d" 2 2>/dev/null)" || exit 1
-want="would delete $tmp/d/backup-1
-would delete $tmp/d/backup-2
-would delete $tmp/d/backup-3"
-[ "$out" = "$want" ] || exit 1
-[ "$(ls "$tmp/d" | wc -l | tr -d ' ')" = 5 ] || exit 1
-
-fresh
-"$script" "$tmp/d" 2 || exit 1
-[ "$(ls "$tmp/d" | tr '\n' ' ')" = "backup-4 backup-5 " ] || exit 1
-
-fresh
-"$script" "$tmp/d" abc >/dev/null 2>"$tmp/err"
-[ $? -eq 2 ] || exit 1
-[ -s "$tmp/err" ] || exit 1
-[ "$(ls "$tmp/d" | wc -l | tr -d ' ')" = 5 ] || exit 1
-
-out="$("$script" --dry-run "$tmp/d" 10 2>/dev/null)" || exit 1
-[ -z "$out" ] || exit 1
-SH
 
 outcome_commit

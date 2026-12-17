@@ -101,9 +101,10 @@ for p in ${cases[@]+"${cases[@]}"}; do
   mkdir -p "$ws"
   [ -n "$script" ] && [ -x "$d/$script" ] && (cd "$T" && "$d/$script" "$ws" >/dev/null 2>&1)
   check "$s: scaffold produces a git repo" 'git -C $ws rev-parse --git-dir >/dev/null 2>&1'
-  check "$s: scaffold has LOCAL-1 ticket with status: todo" '[ -f $ws/.sdlc/tickets/LOCAL-1.md ] && awk "/^---\$/{n++; next} n==1" $ws/.sdlc/tickets/LOCAL-1.md | grep -qE "^status: *todo\$"'
-  check "$s: scaffold has executable .outcome/accept.sh" '[ -x $ws/.outcome/accept.sh ]'
-  check "$s: accept.sh fails on the fresh scaffold" '[ -x $ws/.outcome/accept.sh ] && ! (cd $ws && ./.outcome/accept.sh >/dev/null 2>&1)'
+  check "$s: scaffold has LOCAL-1 ticket with status: todo" '[ -f $ws/.sdlc/tickets/LOCAL-1.md ] && front="$(awk "/^---\$/{n++; next} n==1" $ws/.sdlc/tickets/LOCAL-1.md)" && grep -qE "^status: *todo\$" <<<"$front"'
+  check "$s: scaffold leaves no .outcome in the workspace" '[ ! -e $ws/.outcome ]'
+  check "$s: host-side accept.sh exists and is executable" '[ -x $d/accept.sh ]'
+  check "$s: accept.sh fails on the fresh scaffold" '[ -x $d/accept.sh ] && ! $d/accept.sh $ws >/dev/null 2>&1'
 done
 
 echo

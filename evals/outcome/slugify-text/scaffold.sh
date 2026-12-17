@@ -60,6 +60,7 @@ AC3 — Slugs are at most 60 characters and never end in a hyphen
 - Given a title longer than 60 characters
 - When `slugify` is called
 - Then the result is at most 60 characters long and does not end with "-"
+- And truncation keeps as much as fits: `slugify("word ".repeat(30))` is longer than 50 characters
 - Verified by: unit — `test/text.test.js`
 
 AC4 — Input with no letters or digits gives an empty string
@@ -87,26 +88,5 @@ T4 [AC4 · unit] only symbols — `test/text.test.js`
 ## Interface
 `slugify(input: string): string` exported from `lib/text.js` next to `titleCase`.
 MD
-
-outcome_accept <<'SH'
-cat > "$root/.outcome/accept.test.js" <<'JS'
-const test = require("node:test");
-const assert = require("node:assert");
-const { slugify, titleCase } = require(process.cwd() + "/lib/text.js");
-
-test("plain title", () => assert.strictEqual(slugify("Hello, World!"), "hello-world"));
-test("accents and separators", () =>
-  assert.strictEqual(slugify("  Crème   brûlée -- the *best*  "), "creme-brulee-the-best"));
-test("digits kept", () => assert.strictEqual(slugify("Top 10 Tips"), "top-10-tips"));
-test("symbols only", () => assert.strictEqual(slugify("!!!"), ""));
-test("truncates without a trailing hyphen", () => {
-  const out = slugify("word ".repeat(30));
-  assert.ok(out.length <= 60 && out.length > 50, out);
-  assert.ok(!out.endsWith("-"), out);
-});
-test("titleCase still works", () => assert.strictEqual(titleCase("a b"), "A B"));
-JS
-node --test "$root/.outcome/accept.test.js" >/dev/null 2>&1
-SH
 
 outcome_commit

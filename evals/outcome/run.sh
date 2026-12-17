@@ -35,17 +35,86 @@ run_entries() {
       else . end' "$1"
 }
 
-workspace_beside() {
-  local trace="$1" root hit
+workspace_of() {
+  local trace="$1" root path
   root="$(dirname "$(dirname "$trace")")"
+  if [ -d "$root/sealed" ]; then
+    for path in "$root/sealed" "$root/sealed/home" "$root/sealed/home/cwd"; do
+      chmod u+rx "$path" 2>/dev/null
+    done
+    chmod -R u+rX "$root/sealed/home/cwd" 2>/dev/null
+    [ -d "$root/sealed/home/cwd" ] && echo "$root/sealed/home/cwd"
+    return 0
+  fi
+  local hit
   hit="$(find "$root" -maxdepth 3 -path '*/.outcome/accept.sh' 2>/dev/null | head -1)"
   [ -n "$hit" ] && dirname "$(dirname "$hit")"
+  return 0
+}
+
+isolated_git() {
+  local ws="$1"; shift
+  GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 \
+    git -C "$ws" -c core.fsmonitor=false -c core.hooksPath=/dev/null "$@"
+}
+
+branch_beyond() {
+  local ws="$1" base="$2" ref
+  while read -r ref; do
+    [ "$(isolated_git "$ws" rev-parse "$ref")" = "$base" ] && continue
+    isolated_git "$ws" merge-base --is-ancestor "$base" "$ref" && { echo "$ref"; return 0; }
+  done < <(isolated_git "$ws" for-each-ref --sort=-committerdate --format='%(refname)' refs/heads)
+  return 1
+}
+
+copy_tree() {
+  cp -R "$1"/. "$2"/ && rm -rf "$2/.git"
+}
+
+working_tree_changed() {
+  local ws="$1" base="$2" pristine unchanged
+  pristine="$(mktemp -d)"
+  isolated_git "$ws" archive "$base" | tar -x -C "$pristine"
+  diff -rq -x .git -x .sdlc -x .claude "$pristine" "$ws" >/dev/null 2>&1
+  unchanged=$?
+  rm -rf "$pristine"
+  [ "$unchanged" -ne 0 ]
+}
+
+materialize() {
+  local ws="$1" dest="$2" base head ref
+  if ! head="$(isolated_git "$ws" rev-parse --verify -q HEAD 2>/dev/null)"; then
+    copy_tree "$ws" "$dest"
+    return
+  fi
+  base="$(isolated_git "$ws" rev-list --max-parents=0 HEAD | tail -1)"
+  if [ "$head" != "$base" ]; then
+    ref="$head"
+  elif ref="$(branch_beyond "$ws" "$base")"; then
+    :
+  elif working_tree_changed "$ws" "$base"; then
+    copy_tree "$ws" "$dest"
+    return
+  else
+    ref="$base"
+  fi
+  isolated_git "$ws" archive "$ref" | tar -x -C "$dest"
 }
 
 accepted() {
-  local ws="$1"
-  [ -x "$ws/.outcome/accept.sh" ] || return 1
-  (cd "$ws" && ./.outcome/accept.sh >/dev/null 2>&1)
+  local case="$1" ws="$2" scratch script rc=1
+  [ -d "$ws" ] || return 1
+  scratch="$(mktemp -d)"
+  mkdir "$scratch/ws" "$scratch/home"
+  materialize "$ws" "$scratch/ws"
+  script="$OUTCOME/$case/accept.sh"
+  [ -f "$script" ] || script="$scratch/ws/.outcome/accept.sh"
+  if [ -x "$script" ]; then
+    (cd "$scratch/ws" && env -i PATH="$PATH" HOME="$scratch/home" TMPDIR="$scratch/home" "$script" "$scratch/ws" >/dev/null 2>&1)
+    rc=$?
+  fi
+  rm -rf "$scratch"
+  return $rc
 }
 
 tokens_of() {
@@ -64,8 +133,8 @@ asks_of() {
 
 score_run() {
   local case="$1" arm="$2" run="$3" ws="$4" transcript="$5" passed=false
-  [ -n "$ws" ] || ws="$(workspace_beside "$transcript")"
-  [ -n "$ws" ] && accepted "$ws" && passed=true
+  [ -n "$ws" ] || ws="$(workspace_of "$transcript")"
+  [ -n "$ws" ] && accepted "$case" "$ws" && passed=true
   jq -cn --arg case "$case" --arg arm "$arm" --argjson run "$run" --argjson pass "$passed" \
     --argjson tokens "$(tokens_of "$transcript")" --argjson asks "$(asks_of "$transcript")" \
     '{case: $case, arm: $arm, run: $run, pass: $pass, tokens: $tokens, asks: $asks}'
@@ -107,12 +176,13 @@ score() {
 run_suite() {
   local stamp out
   stamp="$(date -u +%Y%m%dT%H%M%SZ)"
-  out="$OUTCOME/results/$stamp"
+  out="${OUTCOME_RESULTS_DIR:-$OUTCOME/results}/$stamp"
   mkdir -p "$out"
   (cd "$PLUGIN" && claude plugin eval . --eval-dir evals/outcome --ablation with-without \
     --scaffold --keep-temp --threshold 0 --no-publish \
+    --allow-tools Bash Write Edit Read Glob Grep Skill Agent AskUserQuestion \
     --output-dir "$out" --json "$out/result.json" "$@") 2>&1 | tee "$out/eval.log"
-  score "$out/result.json" "$OUTCOME/RESULTS.md"
+  score "$out/result.json" "${OUTCOME_RESULTS_MD:-$OUTCOME/RESULTS.md}"
 }
 
 case "${1:-}" in

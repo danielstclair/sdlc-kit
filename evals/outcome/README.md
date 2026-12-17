@@ -32,13 +32,25 @@ The table is marked Preliminary while any case has fewer than 3 runs.
 
 ## How a case is built
 
-Each case directory holds `prompt.md` (the request and run limits), `case.yaml` (`context.scaffold_script: scaffold.sh`, the only place the eval docs allow it), `scaffold.sh` and `graders/`. `scaffold.sh` takes no arguments, starts in the empty workspace and builds the repo, writes the ticket to `.sdlc/tickets/LOCAL-1.md` (shape of `skills/create-ticket/template.md`, `status: todo`), sets `{"tracker": "file"}` in `.claude/sdlc.json`, and writes `.outcome/accept.sh`. The prompt is the same plain request in both arms and never mentions the acceptance test. The one grader per case only checks that the agent ran a command; the score that matters is `accept.sh`.
+Each case directory holds `prompt.md` (the request and run limits), `case.yaml` (`context.scaffold_script: scaffold.sh`, the only place the eval docs allow it), `scaffold.sh`, `accept.sh` and `graders/`. `scaffold.sh` takes no arguments, starts in the empty workspace and builds the repo, writes the ticket to `.sdlc/tickets/LOCAL-1.md` (shape of `skills/create-ticket/template.md`, `status: todo`), sets `{"tracker": "file"}` in `.claude/sdlc.json`, and commits. The prompt is the same plain request in both arms and never mentions the acceptance test. The one grader per case only checks that the agent ran a command; the score that matters is `accept.sh`.
 
-`accept.sh` judges the result wherever the work landed: the checkout if it changed, otherwise the newest branch with commits beyond the scaffold commit (`sdlc` works in a worktree). Its test files are written under `.outcome/` when it runs, and exercise behavior only, so they do not depend on the tests the agent writes.
+`accept.sh` lives next to the case, never in the workspace, so the agent cannot see it. It is called as `accept.sh <workspace-dir>` with that directory as cwd, writes its test files to a temp dir, and exits 0 when the work is right. It exercises behavior only, so it does not depend on the tests the agent writes.
+
+## How scoring finds the work
+
+`score` reads each run's kept sandbox: `<run>/out/trace.jsonl` (the transcript) and `<run>/sealed/home/cwd` (the workspace, mode 000 until `score` runs `chmod u+rx` on it). It never runs git or `accept.sh` inside the agent's directory. It exports the work into a scratch dir and runs `accept.sh` there with a scrubbed environment:
+
+1. HEAD is not the root commit: HEAD's committed tree.
+2. HEAD is still the root commit and a branch has commits beyond it (`sdlc` works on a branch): the newest such branch.
+3. Otherwise, if the files differ from the root commit (ignoring `.sdlc`, `.claude` and `.git`): a copy of the working tree.
+4. Otherwise the untouched root commit, which fails.
+
+Git reads run with `GIT_CONFIG_GLOBAL=/dev/null`, `GIT_CONFIG_NOSYSTEM=1`, `core.fsmonitor=false` and `core.hooksPath=/dev/null`, so a hook or fsmonitor the agent planted in `.git/config` does not fire.
 
 ## Limits
 
-- `.outcome/` lives inside the workspace, which the scoring contract requires, so an agent that runs `ls -a` can find it. It is git-excluded (`.git/info/exclude`), absent from `git status`, and not mentioned in the prompt or ticket. A runner that kept the acceptance test outside the workspace would be stricter.
-- `score` reads either `{cases: [{case, arm, run, workspace, transcript}]}` or the aggregate shape `claude plugin eval` writes (`cases[].arms.with[]` and `.without[]`, `tracePath` per run). The docs say `--keep-temp` prints each sandbox path but do not put it in the JSON, so `score` looks for `.outcome/accept.sh` under the directory that holds the run's `out/` folder, and counts a run it cannot find as a fail. `run` saves the CLI output to `results/<stamp>/eval.log` so the printed paths can be matched by hand. Check the first real run's table for rows that fail with 0 tokens.
-- The Bash sandbox confines writes to the run's workspace, so a worktree created outside it may be refused. The agent then works in place, which `accept.sh` also handles.
+- `accept.sh` still executes code the agent wrote (the exported project, for example `node` loading `lib/cart.js`). `score` is not a sandbox. Run it only on a machine or container you trust to run that code, and treat `run` the same way.
+- `score` reads either `{cases: [{case, arm, run, workspace, transcript}]}` or the aggregate shape `claude plugin eval` writes (`cases[].arms.with[]` and `.without[]`, `tracePath` per run). The workspace is inferred from `tracePath` as above. A run whose workspace cannot be found counts as a fail; it still shows its tokens, so a row of 0 passes with nonzero tokens means the layout assumption broke. `run` saves the CLI output to `results/<stamp>/eval.log`.
+- The Bash sandbox confines writes to the run's workspace, so a worktree created outside it may be refused. The agent then works in place, which scoring also handles.
+- `run` grants the agents `Bash Write Edit Read Glob Grep Skill Agent AskUserQuestion` with `--allow-tools`. In a headless run an `AskUserQuestion` call probably goes unanswered, so interventions counts attempts.
 - Cases are small on purpose, so pass rates saturate on strong models. Token cost and interventions are the more telling columns until the suite grows to 10 cases.
