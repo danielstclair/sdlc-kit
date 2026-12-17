@@ -50,7 +50,7 @@ check "unknown repo exits 1" '! bash $RUN repo org/nope >/dev/null'
 
 echo "# tracker"
 TRACKER="$PLUGIN/skills/sdlc/tracker.sh"
-check "defaults to Jira" '[ "$(SDLC_TRACKER= bash "$TRACKER" "$A")" = jira ]'
+check "defaults to Jira when acli is authed" '[ "$(SDLC_TRACKER= bash "$TRACKER" "$A")" = jira ]'
 printf '%s\n' 'Issue tracker: linear' > "$A/CLAUDE.md"
 check "reads the Claude setting" '[ "$(SDLC_TRACKER= bash "$TRACKER" "$A")" = linear ]'
 printf '%s\n' 'Issue tracker: Jira' > "$A/AGENTS.md"
@@ -66,6 +66,14 @@ check "bold GitHub Issues line → github" '[ "$(SDLC_TRACKER= bash "$TRACKER" "
 check "SDLC_TRACKER=github → github" '[ "$(SDLC_TRACKER=github bash "$TRACKER" "$B")" = github ]'
 printf '%s\n' 'Issue tracker: githubber' > "$C/CLAUDE.md"
 check "unknown tracker word → jira" '[ "$(SDLC_TRACKER= bash "$TRACKER" "$C")" = jira ]'
+mkdir -p "$T/unauthed"
+printf '#!/bin/sh\nexit 1\n' > "$T/unauthed/acli"
+chmod +x "$T/unauthed/acli"
+N="$T/noconfig"; mkdir -p "$N"; git -C "$N" init -q -b main
+check "no config and acli not authed → file" '[ "$(PATH=$T/unauthed:$PATH SDLC_TRACKER= bash "$TRACKER" "$N")" = file ]'
+check "unknown tracker word with acli not authed → file" 'printf "%s\n" "Issue tracker: githubber" > $N/CLAUDE.md; [ "$(PATH=$T/unauthed:$PATH SDLC_TRACKER= bash "$TRACKER" "$N")" = file ]; rc=$?; rm $N/CLAUDE.md; [ $rc = 0 ]'
+check "explicit Issue tracker: jira beats the acli probe" 'printf "%s\n" "Issue tracker: jira" > $N/AGENTS.md; [ "$(PATH=$T/unauthed:$PATH SDLC_TRACKER= bash "$TRACKER" "$N")" = jira ]; rc=$?; rm $N/AGENTS.md; [ $rc = 0 ]'
+check "preflight on a no-config repo without authed acli passes on file" 'out=$(PATH=$T/unauthed:$PATH SDLC_TRACKER= HOME=$T/home bash $PRE "$N"); [ $? = 0 ] && grep -q "tracker: file (default)" <<<"$out" && ! grep -q acli <<<"$out"'
 
 echo "# preflight"
 check "git push:* matches a bare push" 'bash $PRE match "Bash(git push:*)" "git push" >/dev/null'

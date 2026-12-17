@@ -280,7 +280,15 @@ check "local Sous task → sous" '[ "$(PATH=$SP SDLC_TRACKER= bash $TR "$T/repo"
 check "local Sous task beats Issue tracker: jira" 'echo "Issue tracker: jira" > $T/sousrepo/AGENTS.md; [ "$(PATH=$SP SDLC_TRACKER= bash $TR "$T/sousrepo" LOC-1)" = sous ]'
 check "Jira-mirrored Sous task → jira" '[ "$(PATH=$SP SDLC_TRACKER= bash $TR "$T/repo" DEMO-2)" = jira ]'
 check "unknown to Sous → repo setting" 'echo "Issue tracker: linear" > $T/sousrepo/AGENTS.md; [ "$(PATH=$SP SDLC_TRACKER= bash $TR "$T/sousrepo" ENG-3)" = linear ]'
-check "no key skips Sous" '[ "$(PATH=$SP SDLC_TRACKER= bash $TR "$T/repo")" = jira ]'
+mkdir -p "$T/acliok" "$T/aclibad" "$T/minbin"
+printf '#!/bin/sh\n[ "$*" = "jira auth status" ] && exit 0\nexit 1\n' > "$T/acliok/acli"
+printf '#!/bin/sh\nexit 1\n' > "$T/aclibad/acli"
+chmod +x "$T/acliok/acli" "$T/aclibad/acli"
+for tool in bash jq git grep head tr ls dirname basename base64 cat sed awk mktemp date wc sort rm mkdir uname cp mv find; do
+  ln -sf "$(command -v $tool)" "$T/minbin/$tool" 2>/dev/null
+done
+export AOK="$T/acliok:$SP" ABAD="$T/aclibad:$SP" NOACLI="$T/minbin"
+check "no key skips Sous" '[ "$(PATH=$AOK SDLC_TRACKER= bash $TR "$T/repo")" = jira ]'
 check "SDLC_TRACKER beats Sous" '[ "$(PATH=$SP SDLC_TRACKER=jira bash $TR "$T/repo" LOC-1)" = jira ]'
 check "SDLC_TRACKER=sous" '[ "$(SDLC_TRACKER=sous bash $TR "$T/repo")" = sous ]'
 check "Issue tracker: sous" 'echo "- **Issue tracker:** Sous" > $T/sousrepo/AGENTS.md; [ "$(PATH=$SP SDLC_TRACKER= bash $TR "$T/sousrepo")" = sous ]'
@@ -291,6 +299,24 @@ mkdir -p "$T/cfgrepo/.claude" && git -C "$T/cfgrepo" init -q
 check "sdlc.json tracker beats Issue tracker line" 'echo "Issue tracker: jira" > $T/cfgrepo/AGENTS.md; echo "{\"tracker\":\"Linear\"}" > $T/cfgrepo/.claude/sdlc.json; [ "$(PATH=$SP SDLC_TRACKER= bash $TR "$T/cfgrepo")" = linear ]'
 check "Sous task beats sdlc.json" '[ "$(PATH=$SP SDLC_TRACKER= bash $TR "$T/cfgrepo" LOC-1)" = sous ]'
 check "sdlc.json without tracker → Issue tracker line" 'echo "{\"jira\":{\"project\":\"P\"}}" > $T/cfgrepo/.claude/sdlc.json; [ "$(PATH=$SP SDLC_TRACKER= bash $TR "$T/cfgrepo")" = jira ]'
+
+echo "# tracker.sh file default"
+mkdir -p "$T/bare" "$T/filecfg/.claude" && git -C "$T/bare" init -q && git -C "$T/filecfg" init -q
+check "no config, acli missing → file" '[ "$(PATH=$NOACLI SDLC_TRACKER= bash $TR "$T/bare")" = file ]'
+check "no config, acli not authed → file" '[ "$(PATH=$ABAD SDLC_TRACKER= bash $TR "$T/bare")" = file ]'
+check "no config, acli authed → jira" '[ "$(PATH=$AOK SDLC_TRACKER= bash $TR "$T/bare")" = jira ]'
+check "SDLC_TRACKER=file" '[ "$(PATH=$AOK SDLC_TRACKER=file bash $TR "$T/bare")" = file ]'
+check "SDLC_TRACKER=file beats a Sous task" '[ "$(PATH=$AOK SDLC_TRACKER=file bash $TR "$T/bare" LOC-1)" = file ]'
+check "Sous task beats the file default" '[ "$(PATH=$ABAD SDLC_TRACKER= bash $TR "$T/bare" LOC-1)" = sous ]'
+check "sdlc.json tracker file beats authed acli" 'echo "{\"tracker\":\"file\"}" > $T/filecfg/.claude/sdlc.json; [ "$(PATH=$AOK SDLC_TRACKER= bash $TR "$T/filecfg")" = file ]'
+check "sdlc.json tracker file is case-insensitive" 'echo "{\"tracker\":\"File\"}" > $T/filecfg/.claude/sdlc.json; [ "$(PATH=$AOK SDLC_TRACKER= bash $TR "$T/filecfg")" = file ]'
+rm -f "$T/filecfg/.claude/sdlc.json"
+check "Issue tracker: file in AGENTS.md" 'echo "Issue tracker: file" > $T/filecfg/AGENTS.md; [ "$(PATH=$AOK SDLC_TRACKER= bash $TR "$T/filecfg")" = file ]'
+check "bold Issue tracker: File in CLAUDE.md" 'rm $T/filecfg/AGENTS.md; echo "- **Issue tracker:** File" > $T/filecfg/CLAUDE.md; [ "$(PATH=$AOK SDLC_TRACKER= bash $TR "$T/filecfg")" = file ]'
+check "sdlc.json beats an Issue tracker line, which beats acli" 'echo "{\"tracker\":\"github\"}" > $T/filecfg/.claude/sdlc.json; [ "$(PATH=$AOK SDLC_TRACKER= bash $TR "$T/filecfg")" = github ]'
+rm -f "$T/filecfg/.claude/sdlc.json" "$T/filecfg/CLAUDE.md"
+check "explicit Issue tracker: jira needs no acli" 'echo "Issue tracker: jira" > $T/filecfg/AGENTS.md; [ "$(PATH=$NOACLI SDLC_TRACKER= bash $TR "$T/filecfg")" = jira ]'
+rm -f "$T/filecfg/AGENTS.md"
 
 echo "# preflight.sh sous"
 PF="$PLUGIN/skills/sdlc/preflight.sh"
@@ -310,6 +336,7 @@ cat > "$T/ghbin/gh" <<'STUB'
 exit 1
 STUB
 chmod +x "$T/ghbin/gh"
+cp "$T/ghbin/gh" "$T/minbin/gh"
 echo '{"sdlc-kit":{"source":{"source":"github","repo":"o/sdlc-kit"}}}' > "$T/home/.claude/plugins/known_marketplaces.json"
 running=$(jq -r .version "$PLUGIN/.claude-plugin/plugin.json")
 export running GB="$T/ghbin:$PATH"
@@ -317,6 +344,73 @@ check "invalid sdlc.json → FAIL" 'echo "{\"tracker\":\"trello\"}" > $T/cfgrepo
 check "valid sdlc.json → OK" 'echo "{\"tracker\":\"github\"}" > $T/cfgrepo/.claude/sdlc.json; HOME=$T/home PATH=$GB SDLC_TRACKER=github GH_LATEST=$running bash $PF "$T/cfgrepo" > $T/pf.out; grep -q "^OK    config " $T/pf.out'
 check "newer published version → WARN" 'HOME=$T/home PATH=$GB SDLC_TRACKER=github GH_LATEST=99.0.0 bash $PF "$T/cfgrepo" | grep -q "^WARN  sdlc-kit $running is running, 99.0.0 is published"'
 check "same version → no WARN" '! HOME=$T/home PATH=$GB SDLC_TRACKER=github GH_LATEST=$running bash $PF "$T/cfgrepo" | grep -q "is published"'
+
+echo "# preflight.sh tracker source"
+pf() { HOME=$T/home PATH=$1 SDLC_TRACKER=${2-} GH_LATEST=$running bash $PF "${@:3}"; }
+export -f pf
+check "default source: file with no acli on PATH and no MCP" 'out=$(pf "$NOACLI" "" "$T/bare"); [ $? = 0 ] && grep -q "tracker: file (default)" <<<"$out" && ! grep -v "git repo" <<<"$out" | grep -qi "acli\|mcp" && ! grep -q "^FAIL" <<<"$out"'
+check "default source: file with acli not authed" 'out=$(pf "$ABAD:$T/ghbin" "" "$T/bare"); [ $? = 0 ] && grep -q "tracker: file (default)" <<<"$out"'
+check "acli source: authed acli → jira" 'out=$(pf "$AOK:$T/ghbin" "" "$T/bare"); [ $? = 0 ] && grep -q "tracker: jira (acli)" <<<"$out"'
+check "env source" 'out=$(pf "$NOACLI" file "$T/bare"); grep -q "tracker: file (env)" <<<"$out"'
+check "env source for github" 'out=$(pf "$GB" github "$T/bare"); grep -q "tracker: github (env)" <<<"$out"'
+check "sous source" 'out=$(pf "$SP" "" "$T/bare" LOC-1); grep -q "tracker: sous (sous)" <<<"$out"'
+check "sdlc.json source" 'echo "{\"tracker\":\"file\"}" > $T/filecfg/.claude/sdlc.json; out=$(pf "$NOACLI" "" "$T/filecfg"); rc=$?; rm $T/filecfg/.claude/sdlc.json; [ $rc = 0 ] && grep -q "tracker: file (sdlc.json)" <<<"$out"'
+check "AGENTS.md source" 'echo "Issue tracker: file" > $T/filecfg/AGENTS.md; out=$(pf "$NOACLI" "" "$T/filecfg"); rc=$?; rm $T/filecfg/AGENTS.md; [ $rc = 0 ] && grep -q "tracker: file (AGENTS.md)" <<<"$out"'
+check "CLAUDE.md source" 'echo "Issue tracker: github" > $T/filecfg/CLAUDE.md; out=$(pf "$GB" "" "$T/filecfg"); rc=$?; rm $T/filecfg/CLAUDE.md; [ $rc = 0 ] && grep -q "tracker: github (CLAUDE.md)" <<<"$out"'
+check "sdlc.json tracker file is a valid enum value" 'echo "{\"tracker\":\"file\"}" > $T/filecfg/.claude/sdlc.json; out=$(pf "$NOACLI" "" "$T/filecfg"); rc=$?; rm $T/filecfg/.claude/sdlc.json; [ $rc = 0 ] && grep -q "^OK    config " <<<"$out"'
+
+echo "# preflight.sh skills key"
+skills_cfg() { echo "$1" > $T/filecfg/.claude/sdlc.json; pf "$GB" github "$T/filecfg"; }
+export -f skills_cfg
+check "valid skills object → OK" 'out=$(skills_cfg "{\"skills\":{\"plan\":\"superpowers:writing-plans\",\"tdd\":\"my-tdd\",\"pr\":\"p\",\"review\":\"r\"}}"); [ $? = 0 ] && grep -q "^OK    config " <<<"$out"'
+check "empty skills object → OK" 'out=$(skills_cfg "{\"skills\":{}}"); grep -q "^OK    config " <<<"$out"'
+check "absent skills key → OK" 'out=$(skills_cfg "{\"tracker\":\"github\"}"); grep -q "^OK    config " <<<"$out"'
+check "unknown skills key → FAIL naming skills" 'out=$(skills_cfg "{\"skills\":{\"deploy\":\"x\"}}"); [ $? = 1 ] && grep -q "^FAIL  .*skills" <<<"$out"'
+check "valid key alongside unknown key → FAIL" 'out=$(skills_cfg "{\"skills\":{\"plan\":\"x\",\"ship\":\"y\"}}"); [ $? = 1 ] && grep -q "^FAIL  .*skills" <<<"$out"'
+check "empty-string value → FAIL naming skills" 'out=$(skills_cfg "{\"skills\":{\"plan\":\"\"}}"); [ $? = 1 ] && grep -q "^FAIL  .*skills" <<<"$out"'
+check "non-string value → FAIL naming skills" 'out=$(skills_cfg "{\"skills\":{\"tdd\":5}}"); [ $? = 1 ] && grep -q "^FAIL  .*skills" <<<"$out"'
+check "null value → FAIL naming skills" 'out=$(skills_cfg "{\"skills\":{\"pr\":null}}"); [ $? = 1 ] && grep -q "^FAIL  .*skills" <<<"$out"'
+check "skills as a string → FAIL naming skills" 'out=$(skills_cfg "{\"skills\":\"plan\"}"); [ $? = 1 ] && grep -q "^FAIL  .*skills" <<<"$out"'
+check "skills as an array → FAIL naming skills" 'out=$(skills_cfg "{\"skills\":[\"plan\"]}"); [ $? = 1 ] && grep -q "^FAIL  .*skills" <<<"$out"'
+rm -f "$T/filecfg/.claude/sdlc.json"
+
+echo "# ticket-file.sh"
+TF="$PLUGIN/skills/sdlc/ticket-file.sh"
+export TF
+mkdir -p "$T/tfrepo" "$T/tfsrc"
+git -C "$T/tfrepo" init -q
+TD="$T/tfrepo/.sdlc/tickets"
+export TD
+printf '# Add login page\n\nUsers can sign in.\n' > "$T/tfsrc/a.md"
+printf 'no heading here\n\nsecond line\n' > "$T/tfsrc/b.md"
+printf '\n\n  \nfirst real line\nmore\n' > "$T/tfsrc/blank.md"
+printf -- '---\ntitle: Custom title\nowner: dana\n---\n\n# Body heading\n' > "$T/tfsrc/fm.md"
+printf -- '---\ntitle: Has status\nstatus: in-progress\n---\n\nbody\n' > "$T/tfsrc/fm-status.md"
+check "new prints LOCAL-1 for the first ticket" '[ "$(bash $TF $T/tfrepo new $T/tfsrc/a.md)" = LOCAL-1 ]'
+check "new writes .sdlc/tickets/LOCAL-1.md" '[ -f $TD/LOCAL-1.md ]'
+check "frontmatter opens the file with title from the first # heading and status todo" '[ "$(head -1 $TD/LOCAL-1.md)" = --- ] && sed -n "2,3p" $TD/LOCAL-1.md | grep -qx "title: Add login page" && grep -qx "status: todo" $TD/LOCAL-1.md && [ "$(sed -n "1,/^---\$/p" $TD/LOCAL-1.md | wc -l | tr -d " ")" -ge 4 ]'
+check "source text is kept after the frontmatter" 'grep -qx "# Add login page" $TD/LOCAL-1.md && grep -qx "Users can sign in." $TD/LOCAL-1.md'
+check "second ticket is LOCAL-2" '[ "$(bash $TF $T/tfrepo new $T/tfsrc/b.md)" = LOCAL-2 ]'
+check "no heading → title is the first non-empty line" 'grep -qx "title: no heading here" $TD/LOCAL-2.md && grep -qx "status: todo" $TD/LOCAL-2.md'
+check "leading blank lines skipped for the title" 'bash $TF $T/tfrepo new $T/tfsrc/blank.md >/dev/null && grep -qx "title: first real line" $TD/LOCAL-3.md'
+check "stdin with -" 'id=$(printf "# From stdin\nbody\n" | bash $TF $T/tfrepo new -); [ "$id" = LOCAL-4 ] && grep -qx "title: From stdin" $TD/LOCAL-4.md && grep -qx "status: todo" $TD/LOCAL-4.md && grep -qx body $TD/LOCAL-4.md'
+check "existing frontmatter keys are kept and status todo added" 'id=$(bash $TF $T/tfrepo new $T/tfsrc/fm.md); [ "$id" = LOCAL-5 ] && grep -qx "title: Custom title" $TD/LOCAL-5.md && grep -qx "owner: dana" $TD/LOCAL-5.md && grep -qx "status: todo" $TD/LOCAL-5.md && [ "$(head -1 $TD/LOCAL-5.md)" = --- ] && [ "$(grep -c "^---$" $TD/LOCAL-5.md)" = 2 ] && grep -qx "# Body heading" $TD/LOCAL-5.md'
+check "existing frontmatter status is not overwritten" 'bash $TF $T/tfrepo new $T/tfsrc/fm-status.md >/dev/null && grep -qx "status: in-progress" $TD/LOCAL-6.md && [ "$(grep -c "^status:" $TD/LOCAL-6.md)" = 1 ]'
+check "number is highest existing + 1, not a count" 'rm $TD/LOCAL-2.md $TD/LOCAL-3.md; touch $TD/LOCAL-10.md; [ "$(bash $TF $T/tfrepo new $T/tfsrc/a.md)" = LOCAL-11 ]'
+check "number compares numerically, not lexically" 'printf "# Nine\n" | bash $TF $T/tfrepo new - >/dev/null; [ -f $TD/LOCAL-12.md ] && [ ! -e $TD/LOCAL-2.md ]'
+check "first ticket in a repo with no .sdlc dir is LOCAL-1" 'mkdir -p $T/tfempty && git -C $T/tfempty init -q; [ "$(bash $TF $T/tfempty new $T/tfsrc/a.md)" = LOCAL-1 ] && [ -f $T/tfempty/.sdlc/tickets/LOCAL-1.md ]'
+check "show prints the file" 'bash $TF $T/tfrepo show LOCAL-1 | cmp -s - $TD/LOCAL-1.md'
+check "show of a missing ticket → exit 1 with stderr" 'out=$(bash $TF $T/tfrepo show LOCAL-999 2>$T/tf.err); rc=$?; [ $rc = 1 ] && [ -z "$out" ] && [ -s $T/tf.err ]'
+check "status rewrites the frontmatter and prints nothing" 'out=$(bash $TF $T/tfrepo status LOCAL-1 in-progress); [ $? = 0 ] && [ -z "$out" ] && grep -qx "status: in-progress" $TD/LOCAL-1.md && ! grep -qx "status: todo" $TD/LOCAL-1.md'
+check "status keeps title and body" 'grep -qx "title: Add login page" $TD/LOCAL-1.md && grep -qx "Users can sign in." $TD/LOCAL-1.md && [ "$(grep -c "^status:" $TD/LOCAL-1.md)" = 1 ]'
+check "status accepts in-review and done" 'bash $TF $T/tfrepo status LOCAL-1 in-review && grep -qx "status: in-review" $TD/LOCAL-1.md && bash $TF $T/tfrepo status LOCAL-1 done && grep -qx "status: done" $TD/LOCAL-1.md && bash $TF $T/tfrepo status LOCAL-1 todo && grep -qx "status: todo" $TD/LOCAL-1.md'
+check "status leaves a status-looking body line alone" 'printf -- "---\ntitle: T\nstatus: todo\n---\n\nstatus: draft\n" > $TD/LOCAL-20.md; bash $TF $T/tfrepo status LOCAL-20 done && grep -qx "status: done" $TD/LOCAL-20.md && grep -qx "status: draft" $TD/LOCAL-20.md'
+check "status rejects an unknown value → exit 2, file unchanged" 'bash $TF $T/tfrepo status LOCAL-1 blocked 2>/dev/null; rc=$?; [ $rc = 2 ] && grep -qx "status: todo" $TD/LOCAL-1.md'
+check "status rejects an empty value → exit 2" 'bash $TF $T/tfrepo status LOCAL-1 "" 2>/dev/null; [ $? = 2 ]'
+for badkey in WEB-1 LOCAL-x LOCAL-1x LOCAL- local-1 "../LOCAL-1" "LOCAL-1/../LOCAL-2" ""; do
+  check "show rejects key '$badkey' → exit 2" 'bash $TF $T/tfrepo show "'"$badkey"'" >/dev/null 2>&1; [ $? = 2 ]'
+  check "status rejects key '$badkey' → exit 2" 'bash $TF $T/tfrepo status "'"$badkey"'" done >/dev/null 2>&1; [ $? = 2 ]'
+done
 
 echo "# docs"
 check "plugin manifests share one version" '[ "$(jq -r .version $PLUGIN/.claude-plugin/plugin.json)" = "$(jq -r .version $PLUGIN/.codex-plugin/plugin.json)" ]'
