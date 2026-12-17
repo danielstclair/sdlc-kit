@@ -94,8 +94,8 @@ check "at least 5 outcome cases" '[ ${#cases[@]} -ge 5 ]'
 fm() { awk '/^---$/{n++; next} n==1' "$1/prompt.md"; }
 for p in ${cases[@]+"${cases[@]}"}; do
   d="$(dirname "$p")"; s="$(basename "$d")"
-  script="$(fm "$d" | sed -n 's/^scaffold_script:[[:space:]]*//p' | head -1 | tr -d "\"'")"
-  check "$s: frontmatter names scaffold_script" '[ -n "$script" ]'
+  script="$(sed -n 's/^[[:space:]]*scaffold_script:[[:space:]]*//p' "$d/case.yaml" 2>/dev/null | head -1 | tr -d "\"'")"
+  check "$s: case.yaml names scaffold_script" '[ -n "$script" ]'
   check "$s: scaffold_script is an executable file in the case dir" '[ -n "$script" ] && [ -x "$d/$script" ] && [ "$(dirname "$d/$script")" = "$d" ]'
   ws="$T/scaf-$s"
   mkdir -p "$ws"

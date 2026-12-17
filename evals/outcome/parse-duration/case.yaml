@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: parse-duration
+context:
+  scaffold_script: scaffold.sh

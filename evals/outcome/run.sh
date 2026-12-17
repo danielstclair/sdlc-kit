@@ -18,7 +18,7 @@ usage() {
 list_cases() {
   local dir
   for dir in "$OUTCOME"/*/; do
-    [ -f "$dir/prompt.md" ] && basename "$dir"
+    { [ -f "$dir/prompt.md" ] || [ -f "$dir/case.yaml" ]; } && basename "$dir"
   done | LC_ALL=C sort
 }
 
@@ -111,7 +111,7 @@ run_suite() {
   mkdir -p "$out"
   (cd "$PLUGIN" && claude plugin eval . --eval-dir evals/outcome --ablation with-without \
     --scaffold --keep-temp --threshold 0 --no-publish \
-    --output-dir "$out" --json "$out/result.json" "$@") || true
+    --output-dir "$out" --json "$out/result.json" "$@") 2>&1 | tee "$out/eval.log"
   score "$out/result.json" "$OUTCOME/RESULTS.md"
 }
 

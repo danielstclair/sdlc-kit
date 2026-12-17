@@ -1,5 +1,4 @@
 ---
-scaffold_script: scaffold.sh
 max_turns: 80
 timeout_seconds: 1500
 allowed_tools: [Skill, Read, Glob, Grep, Bash, Edit, Write, Agent, TodoWrite, AskUserQuestion]
