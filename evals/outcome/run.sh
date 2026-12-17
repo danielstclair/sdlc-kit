@@ -71,10 +71,29 @@ copy_tree() {
   cp -R "$1"/. "$2"/ && rm -rf "$2/.git"
 }
 
+export_ref() {
+  local ws="$1" ref="$2" dest="$3" entry meta path mode type sha
+  while IFS= read -r -d '' entry; do
+    meta="${entry%%$'\t'*}"
+    path="${entry#*$'\t'}"
+    read -r mode type sha <<<"$meta"
+    [ "$type" = blob ] || continue
+    case "/$path/" in */../* | */.git/* | //*) continue ;; esac
+    mkdir -p "$dest/$(dirname "$path")"
+    if [ "$mode" = 120000 ]; then
+      ln -s "$(isolated_git "$ws" cat-file blob "$sha")" "$dest/$path"
+    else
+      isolated_git "$ws" cat-file blob "$sha" > "$dest/$path"
+      [ "$mode" = 100755 ] && chmod +x "$dest/$path"
+    fi
+  done < <(isolated_git "$ws" ls-tree -r -z "$ref")
+  return 0
+}
+
 working_tree_changed() {
   local ws="$1" base="$2" pristine unchanged
   pristine="$(mktemp -d)"
-  isolated_git "$ws" archive "$base" | tar -x -C "$pristine"
+  export_ref "$ws" "$base" "$pristine"
   diff -rq -x .git -x .sdlc -x .claude "$pristine" "$ws" >/dev/null 2>&1
   unchanged=$?
   rm -rf "$pristine"
@@ -98,8 +117,21 @@ materialize() {
   else
     ref="$base"
   fi
-  isolated_git "$ws" archive "$ref" | tar -x -C "$dest"
+  export_ref "$ws" "$ref" "$dest"
 }
+
+BOUNDED_PERL='
+    my $limit = shift;
+    setpgrp(0, 0);
+    my $pid = fork;
+    exit 127 unless defined $pid;
+    if (!$pid) { exec @ARGV or exit 127 }
+    $SIG{ALRM} = sub { kill "KILL", -$$ };
+    alarm $limit;
+    waitpid($pid, 0);
+    my $status = $?;
+    exit($status & 127 ? 128 + ($status & 127) : $status >> 8);
+  '
 
 accepted() {
   local case="$1" ws="$2" scratch script rc=1
@@ -108,9 +140,12 @@ accepted() {
   mkdir "$scratch/ws" "$scratch/home"
   materialize "$ws" "$scratch/ws"
   script="$OUTCOME/$case/accept.sh"
-  [ -f "$script" ] || script="$scratch/ws/.outcome/accept.sh"
+  if [ ! -f "$script" ] && [ "${OUTCOME_ALLOW_WORKSPACE_ACCEPT:-}" = 1 ]; then
+    script="$scratch/ws/.outcome/accept.sh"
+  fi
   if [ -x "$script" ]; then
-    (cd "$scratch/ws" && env -i PATH="$PATH" HOME="$scratch/home" TMPDIR="$scratch/home" "$script" "$scratch/ws" >/dev/null 2>&1)
+    (cd "$scratch/ws" && env -i PATH="$PATH" HOME="$scratch/home" TMPDIR="$scratch/home" \
+      perl -e "$BOUNDED_PERL" "${OUTCOME_ACCEPT_TIMEOUT:-300}" "$script" "$scratch/ws" </dev/null >/dev/null 2>&1) 2>/dev/null
     rc=$?
   fi
   rm -rf "$scratch"
@@ -174,14 +209,15 @@ score() {
 }
 
 run_suite() {
-  local stamp out
+  local stamp out trust=()
+  [ "${OUTCOME_TRUST_PLUGIN:-}" = 1 ] && trust=(--trust-plugin)
   stamp="$(date -u +%Y%m%dT%H%M%SZ)"
   out="${OUTCOME_RESULTS_DIR:-$OUTCOME/results}/$stamp"
   mkdir -p "$out"
   (cd "$PLUGIN" && claude plugin eval . --eval-dir evals/outcome --ablation with-without \
     --scaffold --keep-temp --threshold 0 --no-publish \
     --allow-tools Bash Write Edit Read Glob Grep Skill Agent AskUserQuestion \
-    --output-dir "$out" --json "$out/result.json" "$@") 2>&1 | tee "$out/eval.log"
+    --output-dir "$out" --json "$out/result.json" ${trust[@]+"${trust[@]}"} "$@") 2>&1 | tee "$out/eval.log"
   score "$out/result.json" "${OUTCOME_RESULTS_MD:-$OUTCOME/RESULTS.md}"
 }
 

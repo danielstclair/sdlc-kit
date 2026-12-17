@@ -45,12 +45,12 @@ Each case directory holds `prompt.md` (the request and run limits), `case.yaml` 
 3. Otherwise, if the files differ from the root commit (ignoring `.sdlc`, `.claude` and `.git`): a copy of the working tree.
 4. Otherwise the untouched root commit, which fails.
 
-Git reads run with `GIT_CONFIG_GLOBAL=/dev/null`, `GIT_CONFIG_NOSYSTEM=1`, `core.fsmonitor=false` and `core.hooksPath=/dev/null`, so a hook or fsmonitor the agent planted in `.git/config` does not fire.
+The tree is written file by file with `git ls-tree` and `git cat-file blob`, which read raw objects and apply no `.gitattributes` filters, so a smudge or process filter planted in `.git/config` does not fire. Git runs with `GIT_CONFIG_GLOBAL=/dev/null`, `GIT_CONFIG_NOSYSTEM=1`, `core.fsmonitor=false` and `core.hooksPath=/dev/null`, and a copied working tree never includes `.git`. `accept.sh` runs with stdin from `/dev/null` and is killed after `OUTCOME_ACCEPT_TIMEOUT` seconds (default 300, uses `perl`); a timeout counts as a failed run. Only the host-side `accept.sh` is ever run; a `.outcome/accept.sh` inside a workspace is ignored unless `OUTCOME_ALLOW_WORKSPACE_ACCEPT=1`, which only the unit tests set.
 
 ## Limits
 
 - `accept.sh` still executes code the agent wrote (the exported project, for example `node` loading `lib/cart.js`). `score` is not a sandbox. Run it only on a machine or container you trust to run that code, and treat `run` the same way.
 - `score` reads either `{cases: [{case, arm, run, workspace, transcript}]}` or the aggregate shape `claude plugin eval` writes (`cases[].arms.with[]` and `.without[]`, `tracePath` per run). The workspace is inferred from `tracePath` as above. A run whose workspace cannot be found counts as a fail; it still shows its tokens, so a row of 0 passes with nonzero tokens means the layout assumption broke. `run` saves the CLI output to `results/<stamp>/eval.log`.
 - The Bash sandbox confines writes to the run's workspace, so a worktree created outside it may be refused. The agent then works in place, which scoring also handles.
-- `run` grants the agents `Bash Write Edit Read Glob Grep Skill Agent AskUserQuestion` with `--allow-tools`. In a headless run an `AskUserQuestion` call probably goes unanswered, so interventions counts attempts.
+- `run` passes `--trust-plugin` when `OUTCOME_TRUST_PLUGIN=1`. A fresh clone needs it (or an earlier interactive trust prompt) for `--json` and non-TTY runs, because the first run in an untrusted plugin directory asks for confirmation. `run` grants the agents `Bash Write Edit Read Glob Grep Skill Agent AskUserQuestion` with `--allow-tools`. In a headless run an `AskUserQuestion` call probably goes unanswered, so interventions counts attempts.
 - Cases are small on purpose, so pass rates saturate on strong models. Token cost and interventions are the more telling columns until the suite grows to 10 cases.

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2016,SC2034,SC2329,SC2013,SC2015
 set -uo pipefail
+export OUTCOME_ALLOW_WORKSPACE_ACCEPT=1
 
 PLUGIN="$(cd "$(dirname "$0")/../.." && pwd)"
 OUTCOME="$PLUGIN/evals/outcome"
