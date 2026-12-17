@@ -1,8 +1,4 @@
 #!/usr/bin/env bash
-# ticket-file.sh <repo dir> new <src.md|->        → writes .sdlc/tickets/LOCAL-<n>.md, prints LOCAL-<n>
-# ticket-file.sh <repo dir> show <KEY>            → prints the ticket
-# ticket-file.sh <repo dir> status <KEY> <todo|in-progress|in-review|done>
-# Tickets live in the main checkout, so every worktree of a repo shares them. Exit 1: no such ticket. Exit 2: bad usage, key or status.
 set -uo pipefail
 . "$(dirname "$0")/lib.sh"
 
@@ -25,20 +21,32 @@ existing_ticket() {
   echo "$path"
 }
 
-next_number() {
-  local highest
+claim_number() {
+  local seq_file="${SDLC_KIT_HOME:-$HOME/.claude/sdlc-kit}/local-seq" lock tries=0 highest counter number
+  lock="$seq_file.lock"
+  mkdir -p "$(dirname "$seq_file")"
+  until mkdir "$lock" 2>/dev/null; do
+    tries=$((tries + 1))
+    [ "$tries" -lt 100 ] || rmdir "$lock" 2>/dev/null
+    sleep 0.05
+  done
   highest=$(ls "$dir" 2>/dev/null | sed -nE 's/^LOCAL-([0-9]+)\.md$/\1/p' | sort -n | tail -1)
-  echo $(( ${highest:-0} + 1 ))
+  counter=$(grep -E '^[0-9]+$' "$seq_file" 2>/dev/null | head -1)
+  number=$(( $(( ${highest:-0} > ${counter:-0} ? ${highest:-0} : ${counter:-0} )) + 1 ))
+  echo "$number" > "$seq_file.tmp.$$" && mv "$seq_file.tmp.$$" "$seq_file"
+  rmdir "$lock"
+  echo "$number"
 }
 
 has_frontmatter() { [ "$(head -1 "$1")" = --- ] && sed -n '2,$p' "$1" | grep -qx -- '---'; }
 
 derive_title() {
-  local text heading
+  local text title
   text=$(cat)
-  heading=$(grep -m1 -E '^#+ ' <<<"$text" | sed -E 's/^#+ +//')
-  [ -n "$heading" ] || heading=$(grep -m1 -E '[^[:space:]]' <<<"$text" | sed -E 's/^[[:space:]]+//')
-  echo "$heading"
+  title=$(grep -m1 -E '^# ' <<<"$text" | sed -E 's/^# +//')
+  [ -n "$title" ] || title=$(awk '/^## Goal[[:space:]]*$/ { goal = 1; next } goal && /^#/ { exit } goal && /[^[:space:]]/ { sub(/^[[:space:]]+/, ""); print; exit }' <<<"$text")
+  [ -n "$title" ] || title=$(grep -m1 -E '[^[:space:]]' <<<"$text" | sed -E 's/^#+ *//; s/^[[:space:]]+//')
+  echo "$title"
 }
 
 frontmatter_value() { sed -n '2,/^---$/p' "$1" | grep -m1 -E "^$2:" | sed -E "s/^$2: *//"; }
@@ -74,7 +82,7 @@ case "$action" in
     trap 'rm -f "$scratch"' EXIT
     if [ "$src" = - ]; then cat > "$scratch"; else cat "$src" > "$scratch" || exit 1; fi
     mkdir -p "$dir"
-    key="LOCAL-$(next_number)"
+    key="LOCAL-$(claim_number)"
     write_ticket "$scratch" "$dir/$key.md"
     echo "$key"
     ;;

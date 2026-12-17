@@ -351,6 +351,10 @@ export -f pf
 check "default source: file with no acli on PATH and no MCP" 'out=$(pf "$NOACLI" "" "$T/bare"); [ $? = 0 ] && grep -q "tracker: file (default)" <<<"$out" && ! grep -v "git repo" <<<"$out" | grep -qi "acli\|mcp" && ! grep -q "^FAIL" <<<"$out"'
 check "default source: file with acli not authed" 'out=$(pf "$ABAD:$T/ghbin" "" "$T/bare"); [ $? = 0 ] && grep -q "tracker: file (default)" <<<"$out"'
 check "acli source: authed acli → jira" 'out=$(pf "$AOK:$T/ghbin" "" "$T/bare"); [ $? = 0 ] && grep -q "tracker: jira (acli)" <<<"$out"'
+check "default file tracker with a Jira key and acli not authed → FAIL naming the fix" 'out=$(pf "$ABAD:$T/ghbin" "" "$T/bare" PROJ-123); [ $? = 1 ] && grep -q "^FAIL  .*PROJ-123" <<<"$out" && grep -q "acli jira auth login" <<<"$out" && grep -q "SDLC_TRACKER" <<<"$out"'
+check "default file tracker with a Jira key and no acli → FAIL" 'out=$(pf "$NOACLI" "" "$T/bare" PROJ-123); [ $? = 1 ] && grep -q "^FAIL  .*PROJ-123" <<<"$out"'
+check "default file tracker with a LOCAL key → OK" 'mkdir -p $T/bare/.sdlc/tickets; touch $T/bare/.sdlc/tickets/LOCAL-1.md; out=$(pf "$NOACLI" "" "$T/bare" LOCAL-1); rc=$?; rm -r $T/bare/.sdlc; [ $rc = 0 ] && grep -q "tracker: file (ticket)" <<<"$out"'
+check "explicit file tracker with a Jira key → OK" 'out=$(pf "$NOACLI" file "$T/bare" PROJ-123); [ $? = 0 ]'
 check "env source" 'out=$(pf "$NOACLI" file "$T/bare"); grep -q "tracker: file (env)" <<<"$out"'
 check "env source for github" 'out=$(pf "$GB" github "$T/bare"); grep -q "tracker: github (env)" <<<"$out"'
 check "sous source" 'out=$(pf "$SP" "" "$T/bare" LOC-1); grep -q "tracker: sous (sous)" <<<"$out"'
@@ -375,6 +379,8 @@ check "skills as an array → FAIL naming skills" 'out=$(skills_cfg "{\"skills\"
 rm -f "$T/filecfg/.claude/sdlc.json"
 
 echo "# ticket-file.sh"
+saved_kit=$SDLC_KIT_HOME
+export SDLC_KIT_HOME="$T/tfkit"
 TF="$PLUGIN/skills/sdlc/ticket-file.sh"
 export TF
 mkdir -p "$T/tfrepo" "$T/tfsrc"
@@ -398,7 +404,7 @@ check "existing frontmatter keys are kept and status todo added" 'id=$(bash $TF 
 check "existing frontmatter status is not overwritten" 'bash $TF $T/tfrepo new $T/tfsrc/fm-status.md >/dev/null && grep -qx "status: in-progress" $TD/LOCAL-6.md && [ "$(grep -c "^status:" $TD/LOCAL-6.md)" = 1 ]'
 check "number is highest existing + 1, not a count" 'rm $TD/LOCAL-2.md $TD/LOCAL-3.md; touch $TD/LOCAL-10.md; [ "$(bash $TF $T/tfrepo new $T/tfsrc/a.md)" = LOCAL-11 ]'
 check "number compares numerically, not lexically" 'printf "# Nine\n" | bash $TF $T/tfrepo new - >/dev/null; [ -f $TD/LOCAL-12.md ] && [ ! -e $TD/LOCAL-2.md ]'
-check "first ticket in a repo with no .sdlc dir is LOCAL-1" 'mkdir -p $T/tfempty && git -C $T/tfempty init -q; [ "$(bash $TF $T/tfempty new $T/tfsrc/a.md)" = LOCAL-1 ] && [ -f $T/tfempty/.sdlc/tickets/LOCAL-1.md ]'
+check "first ticket on a machine with no counter, in a repo with no .sdlc dir, is LOCAL-1" 'mkdir -p $T/tfempty && git -C $T/tfempty init -q; [ "$(SDLC_KIT_HOME=$T/tfkit-fresh bash $TF $T/tfempty new $T/tfsrc/a.md)" = LOCAL-1 ] && [ -f $T/tfempty/.sdlc/tickets/LOCAL-1.md ]'
 check "show prints the file" 'bash $TF $T/tfrepo show LOCAL-1 | cmp -s - $TD/LOCAL-1.md'
 check "show of a missing ticket → exit 1 with stderr" 'out=$(bash $TF $T/tfrepo show LOCAL-999 2>$T/tf.err); rc=$?; [ $rc = 1 ] && [ -z "$out" ] && [ -s $T/tf.err ]'
 check "status rewrites the frontmatter and prints nothing" 'out=$(bash $TF $T/tfrepo status LOCAL-1 in-progress); [ $? = 0 ] && [ -z "$out" ] && grep -qx "status: in-progress" $TD/LOCAL-1.md && ! grep -qx "status: todo" $TD/LOCAL-1.md'
@@ -407,6 +413,26 @@ check "status accepts in-review and done" 'bash $TF $T/tfrepo status LOCAL-1 in-
 check "status leaves a status-looking body line alone" 'printf -- "---\ntitle: T\nstatus: todo\n---\n\nstatus: draft\n" > $TD/LOCAL-20.md; bash $TF $T/tfrepo status LOCAL-20 done && grep -qx "status: done" $TD/LOCAL-20.md && grep -qx "status: draft" $TD/LOCAL-20.md'
 check "status rejects an unknown value → exit 2, file unchanged" 'bash $TF $T/tfrepo status LOCAL-1 blocked 2>/dev/null; rc=$?; [ $rc = 2 ] && grep -qx "status: todo" $TD/LOCAL-1.md'
 check "status rejects an empty value → exit 2" 'bash $TF $T/tfrepo status LOCAL-1 "" 2>/dev/null; [ $? = 2 ]'
+check "numbers are unique per machine: a second repo continues the counter" 'mkdir -p $T/tfother && git -C $T/tfother init -q; id=$(bash $TF $T/tfother new $T/tfsrc/a.md); [ "$id" = LOCAL-13 ] && [ -f $T/tfother/.sdlc/tickets/LOCAL-13.md ]'
+check "the machine counter file holds the last number" '[ "$(cat $T/tfkit/local-seq)" = 13 ]'
+check "a counter ahead of the repo's tickets wins" 'mkdir -p $T/tfkit-ahead && echo 50 > $T/tfkit-ahead/local-seq; [ "$(SDLC_KIT_HOME=$T/tfkit-ahead bash $TF $T/tfempty new $T/tfsrc/b.md)" = LOCAL-51 ]'
+check "tickets ahead of the counter win and move it" 'mkdir -p $T/tfkit-behind && echo 2 > $T/tfkit-behind/local-seq; [ "$(SDLC_KIT_HOME=$T/tfkit-behind bash $TF $T/tfrepo new $T/tfsrc/b.md)" = LOCAL-21 ] && [ "$(cat $T/tfkit-behind/local-seq)" = 21 ]'
+check "parallel new calls never share a number" 'mkdir -p $T/tfpar && git -C $T/tfpar init -q; for i in 1 2 3 4 5 6; do bash $TF $T/tfpar new $T/tfsrc/a.md > $T/par.$i & done; wait; [ "$(cat $T/par.? | sort -u | wc -l | tr -d " ")" = 6 ]'
+printf -- '## Context\nWhy.\n\n## Goal\n\nUsers can sign in with a link.\n\n## Acceptance criteria\nAC1 — x\n' > "$T/tfsrc/tpl.md"
+printf -- '## Context\nWhy.\n\n## Scope\n- In: x\n' > "$T/tfsrc/nogoal.md"
+printf -- '## Goal\n## Scope\nbody\n' > "$T/tfsrc/emptygoal.md"
+check "no # heading → the first line of the ## Goal section is the title" 'id=$(bash $TF $T/tfrepo new $T/tfsrc/tpl.md); grep -qx "title: Users can sign in with a link." $TD/$id.md'
+check "a # heading beats the ## Goal line" 'id=$(printf "## Goal\nGoal line\n\n# Real title\n" | bash $TF $T/tfrepo new -); grep -qx "title: Real title" $TD/$id.md'
+check "no heading and no Goal → the first non-empty line without its #s" 'id=$(bash $TF $T/tfrepo new $T/tfsrc/nogoal.md); grep -qx "title: Context" $TD/$id.md'
+check "an empty Goal section falls back to the first non-empty line" 'id=$(bash $TF $T/tfrepo new $T/tfsrc/emptygoal.md); grep -qx "title: Goal" $TD/$id.md'
+check "frontmatter without a title takes the Goal line from the body" 'id=$(printf -- "---\nowner: a\n---\n\n## Goal\nShip it.\n" | bash $TF $T/tfrepo new -); grep -qx "title: Ship it." $TD/$id.md'
+mkdir -p "$T/subsrc" "$T/tfsuper"
+git -C "$T/subsrc" init -q
+git -C "$T/subsrc" -c user.name=t -c user.email=t@t commit -q --allow-empty -m init
+git -C "$T/tfsuper" init -q
+git -C "$T/tfsuper" -c protocol.file.allow=always submodule add -q "$T/subsrc" sub 2>/dev/null
+check "a submodule keeps its tickets in the submodule checkout" 'id=$(bash $TF $T/tfsuper/sub new $T/tfsrc/a.md); [ -f $T/tfsuper/sub/.sdlc/tickets/$id.md ] && [ ! -d $T/tfsuper/.sdlc ]'
+check "a subdirectory of a repo resolves to the repo root" 'mkdir -p $T/tfrepo/deep/er; id=$(bash $TF $T/tfrepo/deep/er new $T/tfsrc/a.md); [ -f $TD/$id.md ] && [ ! -d $T/tfrepo/deep/er/.sdlc ]'
 for badkey in WEB-1 LOCAL-x LOCAL-1x LOCAL- local-1 "../LOCAL-1" "LOCAL-1/../LOCAL-2" ""; do
   check "show rejects key '$badkey' → exit 2" 'bash $TF $T/tfrepo show "'"$badkey"'" >/dev/null 2>&1; [ $? = 2 ]'
   check "status rejects key '$badkey' → exit 2" 'bash $TF $T/tfrepo status "'"$badkey"'" done >/dev/null 2>&1; [ $? = 2 ]'
@@ -420,8 +446,12 @@ check "status from a worktree edits the main checkout's ticket" 'bash $TF $T/tfw
 check "new from a worktree numbers in the main checkout" 'id=$(printf "# From wt\n" | bash $TF $T/tfwt new -); [ -f $TD/$id.md ] && [ ! -d $T/tfwt/.sdlc ]'
 check "tracker.sh: LOCAL key with a ticket file → file even when acli is authed" 'bash $TF $T/tfrepo status LOCAL-1 todo; [ "$(PATH=$AOK SDLC_TRACKER= bash $TR $T/tfrepo LOCAL-1)" = file ]'
 check "tracker.sh: LOCAL key from a worktree → file" '[ "$(PATH=$AOK SDLC_TRACKER= bash $TR $T/tfwt LOCAL-1)" = file ]'
+check "tracker.sh: an existing LOCAL ticket beats SDLC_TRACKER" '[ "$(PATH=$AOK SDLC_TRACKER=jira bash $TR --source $T/tfrepo LOCAL-1)" = "file ticket" ]'
+check "tracker.sh: SDLC_TRACKER still wins for a LOCAL key with no ticket file" '[ "$(PATH=$AOK SDLC_TRACKER=github bash $TR $T/tfrepo LOCAL-999)" = github ]'
 check "tracker.sh: LOCAL key without a ticket file falls through" '[ "$(PATH=$AOK SDLC_TRACKER= bash $TR $T/tfrepo LOCAL-999)" = jira ]'
 check "tracker.sh --source prints the source" '[ "$(PATH=$AOK SDLC_TRACKER= bash $TR --source $T/tfrepo LOCAL-1)" = "file ticket" ]'
+
+export SDLC_KIT_HOME=$saved_kit
 
 echo "# docs"
 check "plugin manifests share one version" '[ "$(jq -r .version $PLUGIN/.claude-plugin/plugin.json)" = "$(jq -r .version $PLUGIN/.codex-plugin/plugin.json)" ]'

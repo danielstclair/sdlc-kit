@@ -1,9 +1,4 @@
 #!/usr/bin/env bash
-# tracker.sh [--source] [<repo dir>] [<KEY>] — prints the issue tracker for that repo (default: cwd): `linear`, `github`, `sous`, `jira` or `file`.
-# With --source it prints `<tracker> <source>`, source being env, ticket, sous, sdlc.json, AGENTS.md, CLAUDE.md, acli or default.
-# Order: $SDLC_TRACKER, a KEY that is a Sous task (`sous`, or `jira` when Jira-mirrored), `.tracker` in
-# <repo>/.claude/sdlc.json, an `Issue tracker:` line in AGENTS.md or CLAUDE.md, `jira` when `acli jira auth status` succeeds, then `file`.
-# A KEY `LOCAL-<n>` with a ticket in the main checkout's .sdlc/tickets is always `file` (source ticket).
 set -uo pipefail
 . "$(dirname "$0")/lib.sh"
 
@@ -18,12 +13,13 @@ emit() {
   exit 0
 }
 
+dir="${1:-$PWD}"
+[[ ${2:-} =~ ^LOCAL-[0-9]+$ && -f "$(main_checkout "$dir")/.sdlc/tickets/$2.md" ]] && emit file ticket
+
 case "${SDLC_TRACKER:-}" in
   jira|linear|github|sous|file) emit "$SDLC_TRACKER" env ;;
 esac
 
-dir="${1:-$PWD}"
-[[ ${2:-} =~ ^LOCAL-[0-9]+$ && -f "$(main_checkout "$dir")/.sdlc/tickets/$2.md" ]] && emit file ticket
 if [ -n "${2:-}" ]; then
   sous_bin=$(command -v sous || ls "$HOME/Applications/Sous.app/Contents/Helpers/sous" /Applications/Sous.app/Contents/Helpers/sous 2>/dev/null | head -1)
   sous_tracker=$([ -n "$sous_bin" ] && "$sous_bin" show "$2" 2>/dev/null | jq -r 'select(.id) | if .jira_key == null then "sous" else "jira" end' 2>/dev/null)

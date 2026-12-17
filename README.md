@@ -123,14 +123,15 @@ The queue and dashboard are shared between the two clients. Codex runs without a
 
 The tracker is the first of these that applies; `sdlc` preflight prints it as `tracker: <value> (<source>)`:
 
-1. `SDLC_TRACKER` (`env`)
-2. a ticket key that `sous show` finds in a local Sous project (`sous`), or a `LOCAL-<n>` key whose file exists (`ticket`)
-3. `tracker` in `.claude/sdlc.json` (`sdlc.json`)
-4. an `Issue tracker:` line in `AGENTS.md` or `CLAUDE.md` (`AGENTS.md`, `CLAUDE.md`)
-5. `jira`, when `acli jira auth status` succeeds (`acli`)
-6. `file` (`default`)
+1. a `LOCAL-<n>` key whose file exists in `.sdlc/tickets` (`ticket`)
+2. `SDLC_TRACKER` (`env`)
+3. a ticket key that `sous show` finds in a local Sous project (`sous`)
+4. `tracker` in `.claude/sdlc.json` (`sdlc.json`)
+5. an `Issue tracker:` line in `AGENTS.md` or `CLAUDE.md` (`AGENTS.md`, `CLAUDE.md`)
+6. `jira`, when `acli jira auth status` succeeds (`acli`)
+7. `file` (`default`)
 
-Repos that already use Jira keep working when `acli` is signed in; a repo with no tracker configured and no `acli` gets the file tracker. A file ticket is `.sdlc/tickets/LOCAL-<n>.md`: frontmatter with `title:` and `status:` (`todo`, `in-progress`, `in-review`, `done`), then the body in the [`template.md`](skills/create-ticket/template.md) shape. `sdlc` moves `status:` as the run goes (`in-progress` at start, `in-review` at the end, `done` after `release`). Tickets live in the main checkout, so every worktree shares them. Add `.sdlc/tickets` to `.gitignore` to keep them local, or commit it to share them. `/sdlc @ticket.md` (or `/sdlc ticket.md` for an existing file) imports the file as the next `LOCAL-<n>` and runs the ticket check on it. `skills/sdlc/ticket-file.sh <repo> new|show|status` holds the file logic.
+Repos that already use Jira keep working when `acli` is signed in; a repo with no tracker configured and no `acli` gets the file tracker, and `sdlc PROJ-123` there fails preflight with the fix (`! acli jira auth login`, or set a tracker) instead of looking for a ticket file. `LOCAL-<n>` numbers are unique per machine (a counter in `~/.claude/sdlc-kit/local-seq`), so run state and queues keyed by ticket never collide across repos. A file ticket is `.sdlc/tickets/LOCAL-<n>.md`: frontmatter with `title:` and `status:` (`todo`, `in-progress`, `in-review`, `done`), then the body in the [`template.md`](skills/create-ticket/template.md) shape. `sdlc` moves `status:` as the run goes (`in-progress` at start, `in-review` at the end, `done` after `release`). Tickets live in the main checkout, so every worktree shares them. Add `.sdlc/tickets` to `.gitignore` to keep them local, or commit it to share them. `/sdlc @ticket.md` (or `/sdlc ticket.md` for an existing file) imports the file as the next `LOCAL-<n>` and runs the ticket check on it. `skills/sdlc/ticket-file.sh <repo> new|show|status` holds the file logic.
 
 ## Skills map
 

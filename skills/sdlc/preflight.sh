@@ -29,7 +29,9 @@ if [ -f "$config" ]; then
 fi
 read -r tracker tracker_source < <(bash "$(dirname "$0")/tracker.sh" --source "$dir" "${2:-}")
 info "tracker: $tracker ($tracker_source)"
-if [ "$tracker" = file ]; then
+if [ "$tracker" = file ] && [ "$tracker_source" = default ] && [ -n "${2:-}" ] && [[ ! ${2:-} =~ ^LOCAL-[0-9]+$ ]]; then
+  die "$2 is not a file ticket, and no tracker is configured or signed in" "! acli jira auth login, or set SDLC_TRACKER, tracker in .claude/sdlc.json, or an Issue tracker: line in AGENTS.md or CLAUDE.md"
+elif [ "$tracker" = file ]; then
   ok "tracker: file (local tickets in .sdlc/tickets)"
 elif [ "$tracker" = linear ]; then
   ok "tracker: linear (Linear MCP auth is checked by sdlc phase 0 step 2)"
