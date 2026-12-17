@@ -87,6 +87,18 @@ echo '[{"state":"PENDING","user":{"login":"me"},"html_url":"https://github.com/o
 out=$(echo '[{"path":"src/a.js","line":11,"body":"x"}]' | bash "$SCRIPT" o/r 1); code=$?
 check "an existing pending review of yours → exit 3, nothing posted" '[ $code = 3 ] && [ ! -f $GH_LOG ] && grep -q "pullrequestreview-5" <<<"$out"'
 
+echo "# reviewed.sh"
+RV="$(cd "$(dirname "$0")" && pwd)/reviewed.sh"
+export RV SDLC_KIT_HOME="$T/kit"
+check "check without a marker → none, exit 1" 'out=$(bash $RV check o/r 15 h1); [ $? = 1 ] && [ "$out" = none ]'
+check "mark writes head, base, level, date" 'bash $RV mark o/r 15 deep h1 mb1 >/dev/null && jq -e ".head == \"h1\" and .base == \"mb1\" and .level == \"deep\" and (.at | test(\"^20\"))" $SDLC_KIT_HOME/reviewed/o_r_15 >/dev/null'
+check "same head → level, exit 0" 'bash $RV check o/r 15 h1 | grep -q "^deep "'
+check "same head and merge base → exit 0" 'bash $RV check o/r 15 h1 mb1 >/dev/null'
+check "new head → stale, exit 1" 'out=$(bash $RV check o/r 15 h2); [ $? = 1 ] && grep -q "^stale: reviewed h1" <<<"$out"'
+check "other merge base → stale (whole range)" 'out=$(bash $RV check o/r 15 h1 mb2); [ $? = 1 ] && grep -q "whole range" <<<"$out"'
+check "mark refuses an unknown level" '! bash $RV mark o/r 15 thorough h1 mb1 2>/dev/null'
+check "other PR has its own marker" '[ "$(bash $RV check o/r 16 h1)" = none ]'
+
 echo
 [ "$fails" -eq 0 ] && echo "all passed" || echo "$fails failed"
 exit "$fails"

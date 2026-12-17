@@ -10,33 +10,86 @@ fails=0
 check() { if eval "$2"; then echo "ok    $1"; else echo "FAIL  $1"; fails=$((fails + 1)); fi; }
 
 mkdir -p "$T/bin"
+# Fixtures in $GH_FIX: pr checks → checks.json; api paths → branch, rules, workflows, check-runs, statuses, runs (.json).
+# `<name>.late.json` replaces `<name>.json` once actions/runs has been asked GH_LATE_AFTER times (checks registering late).
 cat > "$T/bin/gh" <<'EOF'
-#!/bin/sh
-[ -f "${GH_CHECKS:-}" ] || exit 0
+#!/usr/bin/env bash
+[ -d "${GH_FIX:-}" ] || exit 0
 [ -n "${GH_PR_CHECKS_ERROR:-}" ] && [ "$1 $2" = "pr checks" ] && { echo "$GH_PR_CHECKS_ERROR" >&2; exit 1; }
-case "$1 $2 $*" in
-  "api repos/"*check-runs*) jq length "$GH_CHECKS" ;;
-  "api repos/"*) echo 0 ;;
-  *--watch*) ;;
-  "pr checks"*) jq -r "$(echo "$@" | sed 's/.*--jq //')" "$GH_CHECKS" ;;
+jqx=. prev=
+for a in "$@"; do [ "$prev" = --jq ] && jqx=$a; prev=$a; done
+case "$*" in
+  *--watch*) exit 0 ;;
+  "pr view"*) echo '{"baseRefName":"main"}' | jq -r "$jqx"; exit 0 ;;
+  "pr checks"*) name=checks ;;
+  *actions/runs*) name=runs; n=$(( $(cat "$GH_FIX/n" 2>/dev/null || echo 0) + 1 )); echo "$n" > "$GH_FIX/n" ;;
+  *actions/workflows*) name=workflows ;;
+  *rules/branches*) name=rules ;;
+  *branches/*) name=branch ;;
+  *check-runs*) name=check-runs ;;
+  *statuses*) name=statuses ;;
+  *) exit 0 ;;
 esac
-exit 0
+f="$GH_FIX/$name.json"
+[ -n "${GH_LATE_AFTER:-}" ] && [ "$(cat "$GH_FIX/n" 2>/dev/null || echo 0)" -gt "$GH_LATE_AFTER" ] && [ -f "$GH_FIX/$name.late.json" ] && f="$GH_FIX/$name.late.json"
+[ -f "$f" ] || exit 1
+jq -r "$jqx" "$f"
 EOF
 chmod +x "$T/bin/gh"
+
+fix() {
+  rm -rf "$GH_FIX"; mkdir -p "$GH_FIX"
+  echo '{}' > "$GH_FIX/branch.json"; echo '[]' > "$GH_FIX/rules.json"; echo '[]' > "$GH_FIX/statuses.json"
+  echo '{"total_count":0}' > "$GH_FIX/workflows.json"; echo '{"total_count":0,"workflow_runs":[]}' > "$GH_FIX/runs.json"
+  echo '{"total_count":0,"check_runs":[]}' > "$GH_FIX/check-runs.json"; echo '[]' > "$GH_FIX/checks.json"
+}
+runs() { local a=; for c in "$@"; do a="$a${a:+,}{\"name\":\"$c\"}"; done; echo "{\"total_count\":$#,\"check_runs\":[$a]}"; }
 
 echo "# ci.sh wait / failed"
 check "usage on missing args" 'bash $CI wait org/a 9 2>&1 | grep -q usage; [ "${PIPESTATUS[0]}" = 2 ]'
 check "usage on unknown subcommand" '! bash $CI nope org/a 9 2>/dev/null'
-export GH_CHECKS="$T/checks.json"
-echo '[]' > "$GH_CHECKS"
+export GH_FIX="$T/fix" CI_REGISTER_TRIES=3
+fix
 check "no checks registered → none" '[ "$(bash $CI wait org/a 9 bbb)" = none ]'
-echo '[{"name":"lint","bucket":"pass","link":"x","workflow":"w"},{"name":"e2e","bucket":"skipping","link":"x","workflow":"w"}]' > "$GH_CHECKS"
+runs lint e2e > "$GH_FIX/check-runs.json"
+echo '[{"name":"lint","bucket":"pass","link":"x","workflow":"w"},{"name":"e2e","bucket":"skipping","link":"x","workflow":"w"}]' > "$GH_FIX/checks.json"
 check "pass and skipping → pass" '[ "$(bash $CI wait org/a 9 bbb)" = pass ]'
-echo '[{"name":"lint","bucket":"pass","link":"x","workflow":"w"},{"name":"ci/circleci","bucket":"cancel","link":"https://circleci.com/x","workflow":""},{"name":"test","bucket":"fail","link":"https://github.com/org/a/actions/runs/42/job/7","workflow":"PR"}]' > "$GH_CHECKS"
+echo '[{"name":"lint","bucket":"pass","link":"x","workflow":"w"},{"name":"ci/circleci","bucket":"cancel","link":"https://circleci.com/x","workflow":""},{"name":"test","bucket":"fail","link":"https://github.com/org/a/actions/runs/42/job/7","workflow":"PR"}]' > "$GH_FIX/checks.json"
 check "fail or cancel → fail" '[ "$(bash $CI wait org/a 9 bbb)" = fail ]'
 check "failed lists failing checks with Actions run id" '[ "$(bash $CI failed org/a 9 | jq -sc "map(.runId)")" = "[null,\"42\"]" ]'
 check "wait gives up after CI_GH_MAX_ERRORS gh errors" 'out=$(GH_PR_CHECKS_ERROR="HTTP 502" CI_GH_MAX_ERRORS=3 bash $CI wait org/a 9 bbb 2>&1); [ $? = 1 ] && grep -qx fail <<<"$out" && grep -q "failed 3 times: HTTP 502" <<<"$out"'
-unset GH_CHECKS
+
+echo "# ci.sh wait: expected checks"
+fix
+echo '{"total_count":2}' > "$GH_FIX/workflows.json"
+runs socket > "$GH_FIX/check-runs.json"
+echo '[{"name":"socket","bucket":"pass"}]' > "$GH_FIX/checks.json"
+runs socket ci addon > "$GH_FIX/check-runs.late.json"
+echo '{"total_count":2,"workflow_runs":[{"status":"completed"},{"status":"completed"}]}' > "$GH_FIX/runs.late.json"
+echo '[{"name":"socket","bucket":"pass"},{"name":"ci","bucket":"fail"},{"name":"addon","bucket":"pass"}]' > "$GH_FIX/checks.late.json"
+check "fast external check done before Actions registers → waits for Actions (fail)" '[ "$(GH_LATE_AFTER=2 bash $CI wait org/a 9 bbb)" = fail ]'
+rm -f "$GH_FIX/n"
+check "Actions never register → judged on what exists" '[ "$(bash $CI wait org/a 9 bbb)" = pass ]'
+fix
+echo '{"protection":{"required_status_checks":{"contexts":["ci"],"checks":[{"context":"addon"}]}}}' > "$GH_FIX/branch.json"
+runs socket > "$GH_FIX/check-runs.json"
+echo '[{"name":"socket","bucket":"pass"}]' > "$GH_FIX/checks.json"
+check "required checks never register → pending, named on stderr" 'out=$(bash $CI wait org/a 9 bbb 2>$T/err); [ "$out" = pending ] && grep -q "addon,ci" $T/err'
+runs socket ci addon > "$GH_FIX/check-runs.late.json"
+echo '[{"name":"socket","bucket":"pass"},{"name":"ci","bucket":"pass"},{"name":"addon","bucket":"pass"}]' > "$GH_FIX/checks.late.json"
+check "required checks register late → pass" '[ "$(GH_LATE_AFTER=1 bash $CI wait org/a 9 bbb)" = pass ]'
+fix
+echo '[{"type":"required_status_checks","parameters":{"required_status_checks":[{"context":"build"}]}}]' > "$GH_FIX/rules.json"
+runs other > "$GH_FIX/check-runs.json"
+check "ruleset required checks count too" '[ "$(bash $CI wait org/a 9 bbb 2>/dev/null)" = pending ]'
+fix
+echo '{"total_count":1}' > "$GH_FIX/workflows.json"
+runs ci > "$GH_FIX/check-runs.json"
+echo '{"total_count":1,"workflow_runs":[{"status":"in_progress"}]}' > "$GH_FIX/runs.json"
+echo '{"total_count":1,"workflow_runs":[{"status":"completed"}]}' > "$GH_FIX/runs.late.json"
+echo '[{"name":"ci","bucket":"pass"}]' > "$GH_FIX/checks.json"
+check "no pending check but an Actions run still going → keeps waiting" 'out=$(GH_LATE_AFTER=3 bash $CI wait org/a 9 bbb); [ "$out" = pass ] && [ "$(cat $GH_FIX/n)" -gt 3 ]'
+unset GH_FIX
 
 echo "# ci.sh sig"
 d1='{"fixable":[{"check":"test","kind":"test","errors":["src/a.ts:12:4 expected 3 got 4","more"]},{"check":"lint","kind":"lint","errors":["no-unused-vars at line 7"]}],"reportable":[]}'

@@ -49,14 +49,14 @@ done
 if [ "$runtime" = codex ]; then
   ctx="A new pull request was just opened: ${url}
 
-If the active workflow already calls check-pr, follow that workflow. Otherwise ask the user whether to run the sdlc-kit check-pr skill for this URL. Wait for confirmation before starting it."
+If the active workflow already calls check-pr, follow that workflow. Otherwise ask the user whether to run the sdlc-kit check-pr skill for this URL. Wait for confirmation before starting it. If you will not launch it, you must still ask and wait for an answer."
 else
   ctx="A new pull request was just opened: ${url}
 
 The /check-pr skill watches every CI check on the PR (GitHub Actions or any external provider), fixes failures caused by the PR's diff with the project's own tooling, applies actionable PR review comments, and posts a diagnostic comment for failures it cannot fix. Works with any GitHub repo.
 
 ASK the user whether they want to launch the watchdog for this PR. Only if they say yes, invoke: /check-pr ${url}
-Do not launch it without confirmation."
+Do not launch it without confirmation. If you will not launch /check-pr, you must still ask and wait for an answer."
 fi
 
 jq -cn --arg c "$ctx" '{hookSpecificOutput:{hookEventName:"PostToolUse",additionalContext:$c}}'

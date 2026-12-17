@@ -25,7 +25,7 @@ Stop and surface the problem whenever a precondition fails.
 
 `git -C <DIR> fetch origin`. If `git -C <DIR> rev-list --count HEAD..origin/<base>` > 0: `git -C <DIR> merge --no-edit origin/<base>`. Never rebase, so a pushed branch never needs a force-push. Conflicts → for each file in `git -C <DIR> diff --name-only --diff-filter=U`, read both sides' intent (`git -C <DIR> log --oneline origin/<base> -- <file>`), keep both where compatible, else take upstream and reapply the branch's intent on top; never invent behavior. `git -C <DIR> diff --check` clean → `git -C <DIR> add <files>` and `git -C <DIR> commit --no-edit`. A conflict where both sides change one behavior incompatibly → `git -C <DIR> merge --abort`, stop and ask.
 
-After syncing, when there is a ticket key: `bash ${CLAUDE_PLUGIN_ROOT}/skills/sdlc/patch-id.sh <DIR> <base> check <KEY>`. `changed` (conflict resolution or later commits altered the branch's own diff) → re-run `implement` step 9.5 on it, commit any fixes it applies (`[<KEY>] address self-review findings`, body per its step 4), and record the new id (its step 5). `same` or `none` → the self-review verdict stands.
+After syncing, when there is a ticket key: `bash ${CLAUDE_PLUGIN_ROOT}/skills/sdlc/patch-id.sh <DIR> <base> check <KEY>`. `changed` (conflict resolution or later commits altered the branch's own diff) → re-run `implement` step 9.5 on it, however small the change looks (no judgment call on triviality; `refresh` is only for the kit's own fix commits and refuses until this `record`), commit any fixes it applies (`[<KEY>] address self-review findings`, body per its step 4), and record the new id (its step 5). `same` or `none` → the self-review verdict stands.
 
 ### 3. Local checks
 
@@ -79,7 +79,7 @@ Wait for one confirmation (AskUserQuestion: "Open this PR?" yes / edit / cancel)
 ### 6. Ship
 
 1. Commit, if dirty: `git -C <DIR> add -- <each file this run changed>` (never `-A` or `.`; leave stray files such as `node_modules.relink/` or `.prove-it/` unstaged and name them in the report), then `git -C <DIR> commit -F - <<'EOF'`, then, with a ticket key, `bash ${CLAUDE_PLUGIN_ROOT}/skills/sdlc/patch-id.sh <DIR> <base> refresh <KEY>` (fix-mode commits are the kit's own).
-2. `git -C <DIR> push -u origin HEAD` — its own Bash call.
+2. `git -C <DIR> push -u origin HEAD` — its own Bash call. Pushing to a shared branch (one others commit to, or the base) is a gate action: `asks.sh check push <org/name>@<branch>` first ([Asks](../sdlc/SKILL.md#asks)).
    Then, when the Proof section has `{{EVIDENCE}}` placeholders: `bash ${CLAUDE_PLUGIN_ROOT}/skills/prove-it/pr-evidence.sh <DIR> <KEY, else the branch name with / as -> <run folder>`, its own Bash call. Replace every `{{EVIDENCE}}` with the URL prefix it prints; no output (no images or videos) → drop the evidence lines.
 3. `gh pr list --repo <org/name> --head <branch> --state open --json url --jq '.[0].url'`. A URL → that PR already exists (an earlier run of this ticket): capture it and skip to step 7.
 4. `gh pr create --repo <org/name> --head <branch> --base <base> --title "<title>" --body-file - <<'EOF'` with the body on stdin (no temp file: `.git/` and `.claude/` writes are refused as sensitive), as its own Bash call. Capture the PR URL.

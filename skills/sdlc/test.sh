@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# shellcheck disable=SC2016,SC2034,SC2329
+# shellcheck disable=SC2016,SC2034,SC2120,SC2329
 set -uo pipefail
 
 PLUGIN="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -148,16 +148,94 @@ check "same id after merging an unrelated base commit" '[ "$(bash $PID $P main)"
 printf 'feature fixed\n' > "$P/f.txt"; g commit -q -am fix
 id2=$(bash $PID $P main)
 check "new id after a fix commit" '[ "$id2" != "$id1" ] && [ "$(bash $PID $P main check WEB-40)" = changed ]'
-check "refresh re-records a recorded verdict" '[ "$(bash $PID $P main refresh WEB-40)" = "$id2" ] && [ "$(bash $PID $P main check WEB-40)" = same ]'
+check "changed leaves a stale marker" '[ -f $SDLC_KIT_HOME/patch-id/WEB-40.stale ]'
+check "refresh refuses while stale" 'bash $PID $P main refresh WEB-40 >/dev/null 2>&1; [ $? = 3 ] && [ "$(bash $PID $P main check WEB-40)" = changed ]'
+check "record clears the stale marker" '[ "$(bash $PID $P main record WEB-40)" = "$id2" ] && [ ! -e $SDLC_KIT_HOME/patch-id/WEB-40.stale ] && [ "$(bash $PID $P main check WEB-40)" = same ]'
+printf 'feature fixed again\n' > "$P/f.txt"; g commit -q -am fix2
+id3=$(bash $PID $P main)
+check "refresh re-records after a kit fix commit (no check in between)" '[ "$(bash $PID $P main refresh WEB-40)" = "$id3" ] && [ "$(bash $PID $P main check WEB-40)" = same ]'
 check "refresh records nothing without a verdict" 'bash $PID $P main refresh WEB-42 >/dev/null; [ "$(bash $PID $P main check WEB-42)" = none ]'
 check "proof verdict is kept apart from self-review" 'bash $PID $P main record WEB-40 proof >/dev/null && [ "$(bash $PID $P main check WEB-40 proof)" = same ] && [ "$(bash $PID $P main check WEB-43)" = none ]'
 check "a 5th arg other than proof is usage" '! bash $PID $P main check WEB-40 nope 2>/dev/null'
 check "clear forgets the verdict" 'bash $PID clear WEB-40 && [ "$(bash $PID $P main check WEB-40)" = none ]'
 check "clear forgets the proof verdict too" '[ "$(bash $PID $P main check WEB-40 proof)" = none ]'
+check "proof changed is stale apart from self-review" 'bash $PID $P main record WEB-40 proof >/dev/null; bash $PID $P main record WEB-40 >/dev/null; printf "p\\n" > $P/p.txt; g add p.txt; g commit -q -m p; [ "$(bash $PID $P main check WEB-40 proof)" = changed ] && ! bash $PID $P main refresh WEB-40 proof 2>/dev/null && bash $PID $P main refresh WEB-40 >/dev/null'
+check "clear removes stale markers" 'bash $PID clear WEB-40 && [ -z "$(ls $SDLC_KIT_HOME/patch-id | grep WEB-40)" ]'
 g checkout -q main; printf 'main\n' > "$P/c.txt"; g commit -q -am clash; g update-ref refs/remotes/origin/main main
 g checkout -q WEB-40; g merge -q --no-edit origin/main >/dev/null 2>&1
 printf 'feat+main\n' > "$P/c.txt"; g commit -q -am resolve
-check "new id after a conflict resolution" '[ "$(bash $PID $P main)" != "$id2" ]'
+check "new id after a conflict resolution" '[ "$(bash $PID $P main)" != "$id3" ]'
+
+echo "# asks.sh"
+ASKS="$PLUGIN/skills/sdlc/asks.sh"
+export ASKS
+add() { bash $ASKS add "$@"; }
+approval='{"words":"Merge each one myself once its review is fixed and CI is green","kind":"approval","actions":["merge"],"targets":["example-org/demo-app"],"conditions":["review fixed","CI green"],"source":"How should the PRs merge?"}'
+check "add prints the first id" '[ "$(add <<<"$approval")" = A1 ]'
+check "ledger keyed by the repo, words verbatim" 'jq -e ".ledger == \"repo-example-org_demo-app\" and .asks[0].words == \"Merge each one myself once its review is fixed and CI is green\" and .asks[0].status == \"open\" and .asks[0].repo == \"example-org/demo-app\"" $SDLC_KIT_HOME/asks/repo-example-org_demo-app.json >/dev/null'
+check "add refuses an unknown kind" '! add <<<"{\"words\":\"x\",\"kind\":\"wish\"}" 2>/dev/null'
+check "add refuses empty words" '! add <<<"{\"words\":\"\",\"kind\":\"goal\"}" 2>/dev/null'
+check "unmet conditions → exit 1, each named" 'out=$(bash $ASKS check merge example-org/demo-app#15); [ $? = 1 ] && grep -q "unmet: review fixed" <<<"$out" && grep -q "unmet: CI green" <<<"$out"'
+check "other repo → none, exit 0" '[ "$(bash $ASKS check merge org/other#15)" = none ]'
+check "other action → none" '[ "$(bash $ASKS check push example-org/demo-app@main)" = none ]'
+check "meet by index and by text" 'bash $ASKS meet A1 2 example-org/demo-app#15 --sha aaaaaaaa1 --evidence "ci.sh wait pass" >/dev/null && bash $ASKS meet A1 "review fixed" example-org/demo-app#15 --sha aaaaaaaa1 --evidence "deep review, fixes pushed" >/dev/null'
+check "all met at that head → exit 0" 'out=$(bash $ASKS check merge example-org/demo-app#15 --sha aaaaaaaa1); [ $? = 0 ] && grep -q "met:   CI green — ci.sh wait pass" <<<"$out"'
+check "met at an older head → unmet" 'out=$(bash $ASKS check merge example-org/demo-app#15 --sha bbbbbbbb2); [ $? = 1 ] && grep -q "met at aaaaaaa, head is now bbbbbbb" <<<"$out"'
+check "conditions are met per target" '! bash $ASKS check merge example-org/demo-app#16 >/dev/null'
+check "meet needs evidence" '! bash $ASKS meet A1 1 example-org/demo-app#16 2>/dev/null'
+check "meet on a missing condition fails" '! bash $ASKS meet A1 9 example-org/demo-app#16 --evidence x 2>/dev/null'
+check "prohibition blocks its action" 'add <<<"{\"words\":\"never push to build\",\"kind\":\"prohibition\",\"actions\":[\"push\"],\"targets\":[\"example-org/demo-app@build\"]}" >/dev/null; out=$(bash $ASKS check push example-org/demo-app@build); [ $? = 1 ] && grep -q prohibited <<<"$out"'
+check "pattern with * matches" 'add --ledger other <<<"{\"words\":\"no releases this week\",\"kind\":\"prohibition\",\"actions\":[\"release\"],\"targets\":[\"example-org/*\"]}" >/dev/null; ! bash $ASKS check release example-org/demo-app#3 >/dev/null'
+check "check reads every ledger" 'out=$(bash $ASKS check release example-org/demo-app#3); grep -q "\[other\]" <<<"$out"'
+check "withdraw closes it" 'bash $ASKS withdraw A1 --ledger other --evidence "user: releases are fine again" >/dev/null && [ "$(bash $ASKS check release example-org/demo-app#3)" = none ]'
+check "satisfy needs an open ask" 'bash $ASKS satisfy A2 --evidence done >/dev/null && ! bash $ASKS satisfy A2 --evidence again 2>/dev/null'
+check "list shows open asks only; --all shows closed" '[ "$(bash $ASKS list --json | jq length)" = 1 ] && [ "$(bash $ASKS list --all --json | jq length)" = 2 ]'
+check "open lists every ledger for this repo" 'bash $ASKS open | grep -q "^A1 approval \[repo-example-org_demo-app\]"'
+check "hook: SessionStart context names the open asks" 'jq -cn --arg d "$T/repo" "{cwd:\$d}" | bash $ASKS hook | jq -e ".hookSpecificOutput.hookEventName == \"SessionStart\" and (.hookSpecificOutput.additionalContext | contains(\"review fixed\"))" >/dev/null'
+check "hook: silent with nothing open" 'bash $ASKS satisfy A1 --evidence merged >/dev/null; [ -z "$(jq -cn --arg d "$T/repo" "{cwd:\$d}" | bash $ASKS hook)" ]'
+check "SDLC_ASKS_LEDGER names the ledger" 'SDLC_ASKS_LEDGER=sdlc-WEB-1 add <<<"{\"words\":\"x\",\"kind\":\"goal\"}" >/dev/null && [ -f $SDLC_KIT_HOME/asks/sdlc-WEB-1.json ]'
+
+echo "# merge-gate.sh"
+GATE="$PLUGIN/skills/sdlc/merge-gate.sh" MARK="$PLUGIN/skills/review/reviewed.sh"
+mkdir -p "$T/gatebin"
+cat > "$T/gatebin/gh" <<'EOF'
+#!/usr/bin/env bash
+jqx=. prev=
+for a in "$@"; do [ "$prev" = --jq ] && jqx=$a; prev=$a; done
+case "$*" in
+  "pr view"*) [ -n "${GATE_PR_FAIL:-}" ] && exit 1
+    echo "{\"number\":15,\"url\":\"https://github.com/example-org/demo-app/pull/15\",\"headRefOid\":\"${GATE_HEAD:-head1111}\",\"baseRefName\":\"${GATE_BASE:-build}\"}" | jq -r "$jqx" ;;
+  *compare/*) echo "{\"merge_base_commit\":{\"sha\":\"${GATE_MB:-mb000000}\"}}" | jq -r "$jqx" ;;
+  *branches/*) echo "{\"protected\":${GATE_PROTECTED:-false}}" | jq -r "$jqx" ;;
+  "api repos/"*) echo '{"default_branch":"build"}' | jq -r "$jqx" ;;
+esac
+EOF
+chmod +x "$T/gatebin/gh"
+export GATE MARK GP="$T/gatebin:$PATH"
+gate() { jq -cn --arg c "$1" --arg d "$T/repo" '{tool_name:"Bash",tool_input:{command:$c},cwd:$d}' | PATH=$GP bash $GATE; }
+rm -rf "$SDLC_KIT_HOME/asks"
+check "silent for other commands" '[ -z "$(gate "gh pr view 15")" ] && [ -z "$(gate "git merge --no-edit origin/main")" ]'
+check "merge into the default branch without a review → deny" 'gate "gh pr merge 15 --squash" | jq -e ".hookSpecificOutput.permissionDecision == \"deny\" and (.hookSpecificOutput.permissionDecisionReason | contains(\"no review\"))" >/dev/null'
+bash $MARK mark example-org/demo-app 15 deep head1111 mb000000 >/dev/null
+check "review marker on the current head → allowed" '[ -z "$(gate "gh pr merge 15 --squash --repo example-org/demo-app")" ]'
+check "head moved since the review → deny" 'GATE_HEAD=head2222 gate "gh pr merge 15 --squash" | grep -q "stale: reviewed head111"'
+check "review over a different range → deny" 'GATE_MB=mb999999 gate "gh pr merge 15" | grep -q "review the whole range"'
+check "feature base, unprotected → no review needed" '[ -z "$(GATE_HEAD=head3333 GATE_BASE=feature gate "gh pr merge 15")" ]'
+check "protected base needs a review" 'GATE_HEAD=head3333 GATE_BASE=release GATE_PROTECTED=true gate "gh pr merge 15" | grep -q deny'
+add <<<"$approval" >/dev/null
+check "unmet ask condition → deny naming it" 'gate "gh pr merge 15 --squash" | jq -r .hookSpecificOutput.permissionDecisionReason | grep -q "unmet: review fixed"'
+check "API merge is gated" 'gate "gh api -X PUT repos/example-org/demo-app/pulls/15/merge" | grep -q "unmet: CI green"'
+check "release merge.sh --head is gated" 'gate "bash /p/skills/release/merge.sh example-org/demo-app 15 --head head1111" | grep -q deny'
+check "merge.sh --dry-run is not a merge" '[ -z "$(gate "bash /p/skills/release/merge.sh example-org/demo-app 15 --dry-run")" ]'
+check "quoted subject does not hide the PR" 'gate "gh pr merge --subject \"fix 15 things\" 15" | grep -q deny'
+bash $ASKS meet A1 1 example-org/demo-app#15 --sha head1111 --evidence "deep review" >/dev/null
+bash $ASKS meet A1 2 example-org/demo-app#15 --sha head1111 --evidence "ci pass" >/dev/null
+check "conditions met and reviewed → allowed" '[ -z "$(gate "gh pr merge 15 --squash")" ]'
+check "unresolvable PR → deny (fails closed)" 'GATE_PR_FAIL=1 gate "gh pr merge 15" | grep -q "could not resolve"'
+check "GraphQL merge mutation → deny" 'gate "gh api graphql -f query=\"mutation{mergePullRequest(input:{}){clientMutationId}}\"" | grep -q GraphQL'
+check "SDLC_MERGE_GATE=off in the hook env → allowed" '[ -z "$(GATE_HEAD=head9999 SDLC_MERGE_GATE=off gate "gh pr merge 15")" ]'
+check "SDLC_MERGE_GATE=off in the command does not count" 'GATE_HEAD=head9999 gate "SDLC_MERGE_GATE=off gh pr merge 15" | grep -q deny'
+check "hooks.json wires the gate and the SessionStart asks hook" 'jq -e "[.hooks.PreToolUse[].hooks[].command] | any(test(\"merge-gate.sh\"))" $PLUGIN/hooks/hooks.json >/dev/null && jq -e ".hooks.SessionStart[0].matcher == \"resume|compact\"" $PLUGIN/hooks/hooks.json >/dev/null'
 
 echo "# stations"
 SJ="$PLUGIN/skills/sdlc/stations.json" AJ="$PLUGIN/skills/agent-team/stations.json"

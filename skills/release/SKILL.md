@@ -59,7 +59,7 @@ gh pr view $PR --repo $REPO --json state,isDraft,reviewDecision,mergeable,title,
 gh pr checks $PR --repo $REPO --required
 ```
 
-Need: `OPEN`, not draft, `reviewDecision` `APPROVED` (or empty when the repo requires no review), `mergeable` not `CONFLICTING`, required checks all pass. Otherwise list what's missing; red/pending checks → offer `/check-pr $PR`. Stop.
+Need: `OPEN`, not draft, `reviewDecision` `APPROVED` (or empty when the repo requires no review), `mergeable` not `CONFLICTING`, required checks all pass, `bash ${CLAUDE_PLUGIN_ROOT}/skills/sdlc/asks.sh check merge $REPO#$PR --sha <headRefOid>` exits 0 (every condition of the user's asks met at this head), and, into the default or a protected branch, `bash ${CLAUDE_PLUGIN_ROOT}/skills/review/reviewed.sh check $REPO $PR <headRefOid>` exits 0 (the `merge-gate.sh` hook enforces both). Otherwise list what's missing; red/pending checks → offer `/check-pr $PR`. Stop.
 
 ### 3. Confirm merge
 

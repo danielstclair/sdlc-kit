@@ -10,6 +10,16 @@
             "timeout": 120
           }
         ]
+      },
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"${PLUGIN_ROOT}/skills/sdlc/merge-gate.sh\"",
+            "timeout": 30
+          }
+        ]
       }
     ],
     "PostToolUse": [

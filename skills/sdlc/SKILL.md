@@ -52,6 +52,15 @@ Each rule keeps permission prompts few and readable for the human who answers th
 - **Never rebase or force-push.** Sync with base by `git merge --no-edit origin/<base>` and a plain `git push` (`deliver` and `check-pr` say where).
 - **A denied tool call is a hard stop.** A denial is the human's (or the guard's) no: name the exact command or path in the report. Never retry it another way or skip the step it served.
 
+## Asks
+
+The user's asks are state, not conversation: a long run or a compaction must not drop or paraphrase them. They live in a ledger, `bash ${CLAUDE_PLUGIN_ROOT}/skills/sdlc/asks.sh` (`--ledger sdlc-<KEY>` in a run; usage in its header). Every sdlc-kit skill follows this:
+- **Record** each instruction, constraint, prohibition, preference or approval the moment the user gives it: `asks.sh add <<'EOF'` with JSON holding the words verbatim, `kind`, the `actions` and `targets` it covers, and each condition it states in `conditions`. For an AskUserQuestion answer, `source` is the question and `words` the picked option's full label and description. An approval carries every condition its question stated: "merge each once its review is fixed and CI is green" is two conditions.
+- **Meet** a condition only with evidence for that target at its current head: `asks.sh meet <id> <n> <owner/repo#N> --sha <head> --evidence "<what proved it>"`. A new push makes it unmet again.
+- **Before a gate action** (merge, push to a shared or base branch, release, publish, delete): `asks.sh check <action> <target> --sha <head>`. Exit 1 → stop and name each unmet condition. Never decide a condition no longer matters, and never offer to skip a required review. The `merge-gate.sh` hook denies merges with unmet conditions, or into the default or a protected branch without a review of the current head, in every session.
+- **Resume, compaction, pause:** run `asks.sh open` and print it before going on. A decision the user declined to make stays open: ask again, never fill it in yourself.
+- **Close** with `asks.sh satisfy <id> --evidence …`, or `withdraw` when the user takes it back (their words as evidence).
+
 ## Tracker
 
 `bash ${CLAUDE_PLUGIN_ROOT}/skills/sdlc/tracker.sh <REPO> <KEY>` prints `jira`, `linear`, `github` or `sous` (env `SDLC_TRACKER`, then a `<KEY>` that `sous show` finds in a local, not Jira-mirrored, Sous project, then `tracker` in the repo’s `.claude/sdlc.json`, then an `Issue tracker:` line in its `AGENTS.md` or `CLAUDE.md`, default `jira`; create mode has no key yet). Sous tasks of Jira-mirrored projects are Jira tickets. **Sous** calls use the Sous MCP (`mcp__sous__*`); local Sous tasks take no comments, so anything a skill would comment goes in `update_task` `append_notes`. Resolve it once in phase 0; every ticket call below uses that tracker's branch.
@@ -95,7 +104,7 @@ Inside one, every sibling skill applies its `## Unattended` section and asks not
 
 Plain `/sdlc <KEY>` only; factory mode resumes its own runs (`/sdlc resume`).
 
-**Resume.** Before phase 0, run `bash ${CLAUDE_PLUGIN_ROOT}/skills/sdlc/resume.sh <KEY> <REPO>`. Exit 1 → no saved run, start normally. Otherwise show its output, pick the row below, and check what that row needs still exists:
+**Resume.** Before phase 0, run `bash ${CLAUDE_PLUGIN_ROOT}/skills/sdlc/resume.sh <KEY> <REPO>` and `bash ${CLAUDE_PLUGIN_ROOT}/skills/sdlc/asks.sh open --dir <REPO>`; print the open asks. Exit 1 → no saved run, start normally. Otherwise show its output, pick the row below, and check what that row needs still exists:
 
 | Last `stage` | Needs | Resume at |
 |-------|-------|-----------|
@@ -124,6 +133,7 @@ Stop, run `bash ${CLAUDE_PLUGIN_ROOT}/skills/sdlc/stage.sh failed <KEY>`, run ph
 - Merge conflict with base (`deliver` 2, `check-pr` autonomous sync)
 - Local checks still red after `MAX_FIX_ATTEMPTS`
 - Proof still failing after its fix round (`implement` 9.6, `deliver` 4c): the findings and evidence dir go under `Needs you`
+- `asks.sh check` exits 1 before a gate action, or the merge gate denies: the unmet conditions go under `Needs you`
 
 ## Phases
 
@@ -140,7 +150,7 @@ Run every check before any gate, so the run can't fail late on tooling. First `b
 
 ### 1. Plan — `create-ticket`
 
-Above any preview's reply line, add: `Approving starts the autonomous run: implement → PR → CI + review fixes.` Its "yes" is the approval for the whole run. On "cancel", run `bash ${CLAUDE_PLUGIN_ROOT}/skills/sdlc/stage.sh stopped <KEY>` and stop.
+Above any preview's reply line, add: `Approving starts the autonomous run: implement → PR → CI + review fixes.` Its "yes" is the approval for the whole run; record it (`asks.sh add --ledger sdlc-<KEY>`, kind `approval`, with any conditions the user added). On "cancel", run `bash ${CLAUDE_PLUGIN_ROOT}/skills/sdlc/stage.sh stopped <KEY>` and stop.
 
 - **Create mode** (description): apply `create-ticket` in create mode, unchanged. Capture the new key.
 - **Check mode** (key): load the ticket with `acli jira workitem view <KEY> --fields summary,description,labels --json | jq -r -f ${CLAUDE_PLUGIN_ROOT}/skills/fetch-ticket/adf.jq` (Linear: `get_issue`; GitHub: `bash ${CLAUDE_PLUGIN_ROOT}/skills/fetch-ticket/gh-issue.sh <KEY>`; Sous: `mcp__sous__get_task`, its `notes` are the description) and run `create-ticket`'s **Readiness** (pre-checks, classify, label) and quality gate on its description. `ready-for-human` → ask (AskUserQuestion: "<KEY> is ready-for-human: <reason>." run it anyway / stop); run it anyway relabels it `ready-for-agent`, stop runs `stage.sh stopped <KEY>`. Passes → phase 2, no gate. Fails → apply `create-ticket` update mode with the "restructure to template" target, keeping existing content; its preview is the gate.
@@ -208,5 +218,5 @@ Ticket URL: Jira `<JIRA_SITE>/browse/<KEY>`; Linear the issue's `url` (`get_issu
 6. The report's last line is the machine-readable handoff, one line of compact JSON (factory mode parses it; `ready` needs `pr`, `ci: "pass"`, no `blockers`, `needs_human: 0`, and its own check that the PR is open, not a draft, with no failing or pending checks; `ticket.moved: false` is only a warning):
 
 ```
-SDLC-HANDOFF: {"key":"<KEY>","pr":"<url or empty>","diffstat":"<git diff --shortstat origin/<base>...HEAD>","ci":"pass|fail|none","ticket":{"moved":true,"status":"<status or null>"},"review":{"rounds":0,"applied":0,"skipped":0,"needs_human":0},"expo":{"findings":0,"applied":0,"skipped":0},"findings":[{"item":"<file:line — one line>","result":"applied|skipped|needs-human"}],"verify":["<manual T# or step to check by hand>"],"blockers":[{"blocker":"<exact blocker>","fix":"<exact fix>"}]}
+SDLC-HANDOFF: {"key":"<KEY>","pr":"<url or empty>","diffstat":"<git diff --shortstat origin/<base>...HEAD>","ci":"pass|fail|none|pending","ticket":{"moved":true,"status":"<status or null>"},"review":{"rounds":0,"applied":0,"skipped":0,"needs_human":0},"expo":{"findings":0,"applied":0,"skipped":0},"findings":[{"item":"<file:line — one line>","result":"applied|skipped|needs-human"}],"verify":["<manual T# or step to check by hand>"],"blockers":[{"blocker":"<exact blocker>","fix":"<exact fix>"}]}
 ```

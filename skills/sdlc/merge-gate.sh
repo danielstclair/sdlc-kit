@@ -1,0 +1,73 @@
+#!/usr/bin/env bash
+# PreToolUse hook (every session, attended or not): before a PR merge (`gh pr merge`, `gh api …/pulls/N/merge`,
+# release/merge.sh --head, a GraphQL merge or enqueue mutation) it denies when
+#   1. `asks.sh check merge <owner/repo#N> --sha <head>` reports an unmet condition or a prohibition, or
+#   2. the PR merges into the repo's default branch or a protected branch and no review marker
+#      (review/reviewed.sh) covers the PR's current head over the whole range since the merge base.
+# Fails closed: a merge whose PR can't be resolved is denied. Silent for every other command.
+# Override, for the user only: start Claude Code with SDLC_MERGE_GATE=off in its environment (a tool call can't set it),
+# or merge on GitHub or from your own terminal.
+
+set -uo pipefail
+. "$(dirname "$0")/lib.sh"
+here="$(cd "$(dirname "$0")" && pwd)"
+
+input="$(cat)"
+[ "$(jq -r '.tool_name' <<<"$input")" = Bash ] || exit 0
+cmd="$(jq -r '.tool_input.command // ""' <<<"$input")"
+cwd="$(jq -r '.cwd // "."' <<<"$input")"
+
+deny() {
+  jq -cn --arg r "sdlc-kit merge gate: $1
+Stop and tell the user what is unmet. Only the user can override: they merge it themselves, or restart Claude Code with SDLC_MERGE_GATE=off." \
+    '{hookSpecificOutput:{hookEventName:"PreToolUse",permissionDecision:"deny",permissionDecisionReason:$r}}'
+  exit 0
+}
+
+stripped="$(sed -E "s/\"[^\"]*\"/Q/g; s/'[^']*'/Q/g" <<<"$cmd")"
+repo="" sel=""
+if [[ $stripped =~ repos/([^/[:space:]]+/[^/[:space:]]+)/pulls/([0-9]+)/merge ]]; then
+  repo=${BASH_REMATCH[1]} sel=${BASH_REMATCH[2]}
+elif [[ $stripped =~ merge\.sh[\"\']?[[:space:]]+([^[:space:]]+/[^[:space:]]+)[[:space:]]+([0-9]+)[[:space:]]+--head ]]; then
+  repo=${BASH_REMATCH[1]} sel=${BASH_REMATCH[2]}
+elif grep -qE 'gh +pr +merge' <<<"$stripped"; then
+  seg="$(grep -oE 'gh +pr +merge[^;&|]*' <<<"$stripped" | head -1)"
+  prev=""
+  read -ra toks <<<"${seg#*merge}"
+  for tok in "${toks[@]}"; do
+    case "$prev" in --repo|-R) repo=$tok ;; esac
+    case "$tok" in
+      --repo=*) repo=${tok#--repo=} ;;
+      -*) ;;
+      *) case "$prev" in --repo|-R|-t|--subject|-b|--body|-F|--body-file|--match-head-commit|-A|--author-email) ;; *) [ -n "$sel" ] || sel=$tok ;; esac ;;
+    esac
+    prev=$tok
+  done
+elif grep -qE 'gh +api +graphql' <<<"$stripped" && grep -qE 'mergePullRequest|enqueuePullRequest' <<<"$cmd"; then
+  [ "${SDLC_MERGE_GATE:-}" = off ] && exit 0
+  deny "a GraphQL merge can't be checked against the asks ledger or a review. Merge with gh pr merge <N> --repo <owner/repo> instead."
+else
+  exit 0
+fi
+[ "${SDLC_MERGE_GATE:-}" = off ] && exit 0
+
+[ -n "$sel" ] || repo=""
+pr="$(cd "$(target_dir "$cwd" "$cmd" "")" 2>/dev/null && gh pr view ${sel:+"$sel"} ${repo:+--repo "$repo"} --json number,url,headRefOid,baseRefName 2>/dev/null)"
+[ -n "$pr" ] || deny "could not resolve the PR this merges (${repo:-no repo}${sel:+ $sel}); the gate can't check it."
+n="$(jq -r .number <<<"$pr")" head="$(jq -r .headRefOid <<<"$pr")" base="$(jq -r .baseRefName <<<"$pr")"
+repo="$(jq -r '.url | capture("github\\.com/(?<r>[^/]+/[^/]+)/pull/").r' <<<"$pr")"
+target="$repo#$n"
+
+if ! asks="$(bash "$here/asks.sh" check merge "$target" --sha "$head" 2>&1)"; then
+  deny "the user's asks put conditions on merging $target that are not met at head ${head:0:7}:
+$asks"
+fi
+
+default="$(gh api "repos/$repo" --jq .default_branch 2>/dev/null)"
+protected="$(gh api "repos/$repo/branches/$base" --jq .protected 2>/dev/null)"
+if [ "$base" = "$default" ] || [ "$protected" = true ] || [ -z "$default" ]; then
+  mb="$(gh api "repos/$repo/compare/$base...$head" --jq .merge_base_commit.sha 2>/dev/null)"
+  review="$(bash "$here/../review/reviewed.sh" check "$repo" "$n" "$head" ${mb:+"$mb"})" ||
+    deny "$target merges into $base (default or protected branch) and has no review of its current head over the whole range since the merge base (${review}). Run /sdlc-kit:review on $target first."
+fi
+exit 0

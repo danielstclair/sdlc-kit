@@ -37,7 +37,7 @@ The plugin hook `on-pr-create.sh` (a `PostToolUse` Bash hook in the plugin's `ho
 ## Unattended
 
 Inside an [unattended run](../sdlc/SKILL.md#unattended-runs) past its gate nothing here asks: steps run as written, and `pr-feedback` applies its own unattended rule at its gate. Also:
-- After step 2, when `REPO_DIR` is set and `gh pr view <PR> --repo <REPO> --json mergeStateStatus --jq .mergeStateStatus` is `BEHIND` or `DIRTY`: `git -C <REPO_DIR> fetch origin`, `git -C <REPO_DIR> merge --no-edit origin/<base>`, `bash ${CLAUDE_PLUGIN_ROOT}/skills/sdlc/patch-id.sh <REPO_DIR> <base> check <KEY>`, skipped as `changed` when there is no ticket key (`changed` → re-run `implement` step 9.5 as `deliver` step 2 does; `same`/`none` → skip it), `git -C <REPO_DIR> push`, then re-run step 1's `gh pr view` for the new `HEAD_SHA`. Never rebase or force-push. Conflicts → `git -C <REPO_DIR> merge --abort` and hard stop naming the files.
+- After step 2, when `REPO_DIR` is set and `gh pr view <PR> --repo <REPO> --json mergeStateStatus --jq .mergeStateStatus` is `BEHIND` or `DIRTY`: `git -C <REPO_DIR> fetch origin`, `git -C <REPO_DIR> merge --no-edit origin/<base>`, `bash ${CLAUDE_PLUGIN_ROOT}/skills/sdlc/patch-id.sh <REPO_DIR> <base> check <KEY>`, skipped as `changed` when there is no ticket key (`changed` → re-run `implement` step 9.5 as `deliver` step 2 does, with no judgment call on how small the change is, and never `refresh` in its place; `same`/`none` → skip it), `git -C <REPO_DIR> push`, then re-run step 1's `gh pr view` for the new `HEAD_SHA`. Never rebase or force-push. Conflicts → `git -C <REPO_DIR> merge --abort` and hard stop naming the files.
 - Before each `ci.sh wait` (steps 3, 8): `bash ${CLAUDE_PLUGIN_ROOT}/skills/sdlc/stage.sh ci <KEY>`. Before step 7: `bash ${CLAUDE_PLUGIN_ROOT}/skills/sdlc/stage.sh fixing-review <KEY>`.
 
 ## Steps
@@ -62,13 +62,13 @@ Run every command below as its own plain call: no shell functions, loops, or `VA
    c. **`CHECKPR_REPO_ROOTS`** (colon-separated dirs; check with `printenv CHECKPR_REPO_ROOTS`): for each root, `find <root> -maxdepth 3 -name .git` lists clones; a clone whose `git -C <clone> remote get-url origin` names `REPO` (`github.com:<REPO>` or `github.com/<REPO>`, optional `.git`, case-insensitive) and whose `git -C <clone> worktree list --porcelain` has an entry on `refs/heads/<BRANCH>` → `REPO_DIR` = that entry's path.
    d. Otherwise `REPO_DIR` = `""` → **report-only** (no fixes; diagnosis and feedback count still run).
 
-3. **Wait for CI** (zero tokens — the script waits up to ~60s for checks on `HEAD_SHA` to register, then blocks until every check completes and prints one word). It outlasts the Bash foreground timeout: launch it with `run_in_background: true` and wait for its completion notification; never poll its output:
+3. **Wait for CI** (zero tokens — the script waits up to ~2 min for the expected checks on `HEAD_SHA` to register: the base branch's required checks, else every GitHub Actions run, else any check; then it blocks until every check completes and prints one word). It outlasts the Bash foreground timeout: launch it with `run_in_background: true` and wait for its completion notification; never poll its output:
 
    ```bash
    bash ${CLAUDE_PLUGIN_ROOT}/skills/check-pr/ci.sh wait <REPO> <PR> <HEAD_SHA>
    ```
 
-   Prints `pass` (every check passed, skipped, or neutral), `fail` (any check failed or was cancelled), or `none` (no checks ever registered; treat as `pass`). Covers GitHub Actions and external providers alike.
+   Prints `pass` (every check passed, skipped, or neutral), `fail` (any check failed or was cancelled), `pending` (required checks never registered; stderr names them) or `none` (no checks ever registered; treat as `pass`). Covers GitHub Actions and external providers alike. One finished check is not green CI: only `pass` or `none` is.
 
 4. **Count open review feedback** (zero tokens — after CI result is known, before any work begins). Bots and humans both count:
 
@@ -80,6 +80,7 @@ Run every command below as its own plain call: no shell functions, loops, or `VA
 
 5. **Gate on CI result:**
    - `fail` → CI fix (step 6).
+   - `pending` → step 9: report the missing checks under **Needs you**; never "ready for merge".
    - `pass`/`none` with `FEEDBACK_COUNT` == 0 → go to step 9 for the one-line "ready for merge" summary. No PR comment needed.
    - `pass`/`none` with `FEEDBACK_COUNT` > 0 → skip to step 7.
 
@@ -122,7 +123,7 @@ Run every command below as its own plain call: no shell functions, loops, or `VA
    > Then re-run every check CI runs that can run locally, not only the ones that failed (a partial re-run lets a different failure through to CI; a format script that rewrites files is not a gate, run its check mode). List the ones that cannot run locally (secrets, services, other OS) in `notRunLocally`. All green → `git -C <REPO_DIR> add <edited files>` (never `-A`), commit with `git -C <REPO_DIR> commit -F -` and the message `[<KEY>] Fix CI check failures` (no key → the repo's own convention, see `commit-messages`), `git -C <REPO_DIR> push origin HEAD:<BRANCH>`, return `outcome: "success"`. Anything still red → `git -C <REPO_DIR> checkout -- <files you edited>` for only the files that were clean in your porcelain note (leave files that were already modified as they are, and name them in `remainingErrors`), remove only files you created (`git -C <REPO_DIR> clean -f -- <those files>`), return `outcome: "failed"` with `remainingErrors`.
    > Return JSON only: `{ "outcome": "success"|"failed"|"preempted", "filesModified": [...], "summary": "...", "notRunLocally": [...], "remainingErrors": [...] }`.
 
-   `failed` → back to 6b with the same diagnosis (its signature now reads `seen`, so the next tier runs). `success` → when `BRANCH` holds a ticket key, `bash ${CLAUDE_PLUGIN_ROOT}/skills/sdlc/patch-id.sh <REPO_DIR> <base> refresh <KEY>` (the kit's own fix keeps the self-review verdict current; a base merge alone still reads `same`), then step 7. `preempted` → step 7.
+   `failed` → back to 6b with the same diagnosis (its signature now reads `seen`, so the next tier runs). `success` → when `BRANCH` holds a ticket key, `bash ${CLAUDE_PLUGIN_ROOT}/skills/sdlc/patch-id.sh <REPO_DIR> <base> refresh <KEY>` (the kit's own fix keeps the self-review verdict current; a base merge alone still reads `same`; exit 3 means an earlier `check` said `changed`: re-run `implement` step 9.5 and `record` instead), then step 7. `preempted` → step 7.
 
 7. **Review feedback** (only if `FEEDBACK_COUNT` > 0):
    - `REPO_DIR` empty, or its branch ≠ `BRANCH` → **report-only**: note the open feedback count and tell the user to run `/pr-feedback <PR>` from a checkout of the branch.
@@ -150,5 +151,5 @@ Run every command below as its own plain call: no shell functions, loops, or `VA
 
     Then summarize the same information in-conversation and **quit**.
 
-    When CI ended green (`pass`/`none`) and no review feedback remains open, end the summary with one line: "PR <PR> is ready for merge." Never merge the PR yourself.
+    When CI ended green (`pass`/`none`) and no review feedback remains open, end the summary with one line: "PR <PR> is ready for merge." Never merge the PR yourself. "Ready for merge" covers CI and feedback only: it meets no other condition of the user's asks (a review, a deep review of a release PR); `asks.sh check merge <REPO>#<PR> --sha <HEAD_SHA>` decides, and its unmet conditions go in the summary.
 
