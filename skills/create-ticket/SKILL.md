@@ -41,6 +41,26 @@ If any `acli` command fails with an auth error, tell the user to run `! acli jir
 
 ---
 
+## Approval
+
+An explicit ask is the approval to write. Do not ask again.
+
+- **Explicit ask:** the user's own words ask to create, file, open, log or update the ticket(s) ("file tickets for X and Y", "add an AC to PROJ-12"). A subagent brief that says the user asked for creation counts.
+- **Not an ask:** "draft a ticket", "what would a ticket look like", "write this up so I can review it", or a ticket that only came up as a suggestion.
+
+Write directly, then show the result (Create step 5, Update step 6), unless one of these holds:
+
+| Case | Do |
+|------|----|
+| No explicit ask | Preview and ask (Create step 3, Update step 4) |
+| Update replaces or drops existing ticket text (a description section, an AC, a `T#`, the summary) that this session did not write | Preview the before/after and ask |
+| Called from `sdlc` (single or factory gate phase) | Preview and ask: that preview is `sdlc`'s approval for its autonomous run |
+| The draft departs from what the user named (another repo, project, scope or issue type) | Add one line to the result: `Changed: <what> — <why>`, and still write it. Departure reverses their intent (drops what they asked for, or targets what they ruled out) → preview and ask |
+
+The quality gate and Readiness pre-checks still run first, and still block: a failure goes to the user (subagent: to its caller) as a checklist, never a guess.
+
+---
+
 ## Mode detection
 
 - Ticket key **and** edit/update intent (e.g. "update PROJ-1234", "add an AC to PROJ-1234") → **Update mode**
@@ -149,9 +169,9 @@ Issue type is passed by name (e.g. `Task`, `Bug`, `Story`, `Epic`, `Spike`). Der
 
 Boards often filter on components, so every Epic/Story/Task gets one when the project defines any. Valid names: `listJiraProjectComponents` (Atlassian MCP `discover`). Sprint is a custom field whose id varies per site: find the field named `Sprint` (`getJiraIssueTypeMetaWithFields`, or `acli jira workitem view <KEY> --fields '*all' --json` on an existing ticket in the parent epic) and read the active sprint's id from that ticket.
 
-### Step 3 — Gate, then preview
+### Step 3 — Gate, then preview when needed
 
-Run the quality gate. Once it passes, show the full preview. Do not truncate the description: the user is approving exactly what the next agent will read.
+Run the quality gate. Once it passes, skip to step 4 unless **Approval** calls for a preview. Then show the full preview. Do not truncate the description: the user is approving exactly what the next agent will read.
 
 ```
 Ready to create:
@@ -179,10 +199,14 @@ Create it with the tracker's commands: `trackers/<tracker>.md` (Jira: `trackers/
 ### Step 5 — Output
 
 ```
-Created: <KEY>
+Created: <KEY> — <summary>
 URL: https://<site>/browse/<KEY>
+Labels: <labels>   Parent: <key or none>
+Changed: <what> — <why>   (only when the draft departed from the ask)
 Pick up with: /implement <KEY> (run from inside <repo>)
 ```
+
+When created without a preview, end with: `Edit with: update <KEY> …`.
 
 ---
 
@@ -206,11 +230,11 @@ Use what the user already said; otherwise ask. Supported targets:
 
 Change only the targeted sections and leave everything else as fetched. If a section is missing, insert it at its template position. Follow the stable-ID rules, and continue numbering from the highest existing ID. Jira: `trackers/jira.md`, **Update: edit**.
 
-### Step 4 — Gate, then preview
+### Step 4 — Gate, then preview when needed
 
 If the update touches the description, run the quality gate on the whole resulting description. On a legacy ticket that fails, that means it has to be brought up to template first, so offer the restructure. Updates that only change summary, labels, type, or links skip the description checks.
 
-Show a before/after of the changed sections only, with the same targeted edit replies as Create mode. Then AskUserQuestion: "Update <KEY>?" yes / edit / cancel. Nothing is written to the ticket before a yes.
+Once the gate passes, skip to step 5 unless **Approval** calls for a preview. Then show a before/after of the changed sections only, with the same targeted edit replies as Create mode, and AskUserQuestion: "Update <KEY>?" yes / edit / cancel. Nothing previewed is written before a yes.
 
 ### Step 5 — Update
 
@@ -233,4 +257,4 @@ If a tracker command exits non-zero, show its stderr and offer retry or cancel.
 
 ## Unattended
 
-Never reached unattended: `sdlc` (single and factory mode) runs the preview as its human gate before anything runs autonomously, and `stc-mode` hands a ticket task to this skill before its own gate, attended. In a factory run, `sdlc` loads the ticket and skips this skill entirely.
+`sdlc` (single and factory gate phase) always previews; in a factory run, `sdlc` loads the ticket and skips this skill. A subagent with no user to ask: explicit ask → write and report; anything **Approval** sends to a preview → return the preview to the caller, write nothing.

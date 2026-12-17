@@ -61,7 +61,7 @@ Cooks and expediters are background subagents of this session and share its perm
 ### 1. Gate phase — all human approvals up front
 
 Above every preview's reply line add: `Approving queues this ticket for an autonomous sdlc run.` Approved → capture the key. Cancel → drop that item.
-- Descriptions: apply `create-ticket` in create mode, unchanged.
+- Descriptions: apply `create-ticket` in create mode, unchanged; its preview always shows here (`create-ticket` **Approval**).
 - Keys: apply `sdlc` phase 1 check mode. Passing the quality gate needs no preview; failing it gets the restructure preview here, so the worker passes.
 - Only `ready-for-agent` tickets go on: one the human leaves `ready-for-human` (at `create-ticket`'s Readiness or check mode's question) is dropped, printed as `skip <KEY>: ready-for-human — <reason>`.
 

@@ -161,7 +161,7 @@ Every skill has at least one routing eval; `behavior` cases check what a skill d
 | `agent-team` | `ticketless-task`, `away-task` | 100% |
 | `check-pr` | `red-ci`, `green-then-merge` | 100% |
 | `commit-messages` | `commit-message` | 100% |
-| `create-ticket` | `file-a-ticket`, `add-ac-to-ticket`, `ticket-preview-before-create` (behavior: preview and ask, no create command) | 100% |
+| `create-ticket` | `file-a-ticket`, `add-ac-to-ticket`, `ticket-draft-previews` (behavior: a draft request previews and asks, no create command) | new case not yet run |
 | `daily-triage` | `what-next`, `plan-next-step` (must not fire), `triage-json-line` (behavior: ends with a `DAILY-TRIAGE:` JSON line) | 100% |
 | `deliver` | `ship-it` | 100% |
 | `fetch-ticket` | `read-ticket`, `summarize-not-build`, `summarize-keeps-status` (behavior: no status change) | 100% |
