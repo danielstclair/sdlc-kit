@@ -19,12 +19,19 @@ target_dir() {
 }
 
 main_checkout() {
-  local top git_dir common_dir
+  local top git_dir common_dir worktree
   top=$(git -C "$1" rev-parse --show-toplevel 2>/dev/null) || { echo "$1"; return; }
   git_dir=$(git -C "$1" rev-parse --path-format=absolute --git-dir)
   common_dir=$(git -C "$1" rev-parse --path-format=absolute --git-common-dir)
   [ "$git_dir" = "$common_dir" ] && { echo "$top"; return; }
-  git -C "$1" worktree list --porcelain | sed -n '1s/^worktree //p'
+  worktree=$(git config --file "$common_dir/config" core.worktree 2>/dev/null)
+  if [ -n "$worktree" ]; then
+    (cd "$common_dir" && cd "$worktree" && pwd -P)
+  elif [ "$(basename "$common_dir")" = .git ]; then
+    dirname "$common_dir"
+  else
+    git -C "$1" worktree list --porcelain | sed -n '1s/^worktree //p'
+  fi
 }
 
 branch_key() { git -C "$1" rev-parse --abbrev-ref HEAD 2>/dev/null | grep -oE '[A-Z]+-[0-9]+' | head -1; }

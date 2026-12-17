@@ -83,7 +83,7 @@ Follow in order. Do not skip steps. Stop and surface the problem whenever a prec
 
 1. Ticket key = the first argument when it matches `[A-Z]+-\d+` (this includes `LOCAL-<n>`) or `GH-\d+`, else (not in **Worktree mode**) the first such key in `git branch --show-current`. Neither → stop and ask for a key.
 2. Confirm you are inside a git repo: `git rev-parse --is-inside-work-tree`. If not, stop — tell the user to `cd` into the target repo.
-3. Check for a clean working tree: `git status --porcelain -- . ':!.sdlc'` (file tickets under `.sdlc/` are not work). If dirty, **stop**, show `git status`, and let the user decide (stash / commit / abort). Do not proceed on a dirty tree.
+3. Check for a clean working tree: `git status --porcelain -- ':(top,exclude).sdlc'` (file tickets under `.sdlc/` are not work). If dirty, **stop**, show `git status`, and let the user decide (stash / commit / abort). Do not proceed on a dirty tree.
 
 ### 2–3. Fetch the ticket and set status
 

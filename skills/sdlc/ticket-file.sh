@@ -21,21 +21,36 @@ existing_ticket() {
   echo "$path"
 }
 
-claim_number() {
-  local seq_file="${SDLC_KIT_HOME:-$HOME/.claude/sdlc-kit}/local-seq" lock tries=0 highest counter number
-  lock="$seq_file.lock"
-  mkdir -p "$(dirname "$seq_file")"
-  until mkdir "$lock" 2>/dev/null; do
+create_exclusive() { ( set -o noclobber; : > "$1" ) 2>/dev/null; }
+
+fail() { echo "ticket-file.sh: $1" >&2; exit 1; }
+
+claim_ticket() {
+  local kit="${SDLC_KIT_HOME:-$HOME/.claude/sdlc-kit}" highest counter number tries=0
+  mkdir -p "$dir" || fail "cannot create $dir"
+  mkdir -p "$kit/local-claims" || fail "cannot create $kit/local-claims; set SDLC_KIT_HOME to a writable directory"
+  [ -w "$dir" ] || fail "$dir is not writable"
+  [ -w "$kit/local-claims" ] || fail "$kit/local-claims is not writable; set SDLC_KIT_HOME to a writable directory"
+  highest=$(ls "$dir" | sed -nE 's/^LOCAL-([0-9]+)\.md$/\1/p' | sort -n | tail -1)
+  counter=$(grep -E '^[0-9]+$' "$kit/local-seq" 2>/dev/null | head -1)
+  number=$(( ${highest:-0} > ${counter:-0} ? ${highest:-0} : ${counter:-0} ))
+  while [ "$tries" -lt 1000 ]; do
+    number=$((number + 1))
     tries=$((tries + 1))
-    [ "$tries" -lt 100 ] || rmdir "$lock" 2>/dev/null
-    sleep 0.05
+    create_exclusive "$kit/local-claims/LOCAL-$number" || continue
+    create_exclusive "$dir/LOCAL-$number.md" || continue
+    key="LOCAL-$number"
+    record_counter "$kit" "$number"
+    return 0
   done
-  highest=$(ls "$dir" 2>/dev/null | sed -nE 's/^LOCAL-([0-9]+)\.md$/\1/p' | sort -n | tail -1)
-  counter=$(grep -E '^[0-9]+$' "$seq_file" 2>/dev/null | head -1)
-  number=$(( $(( ${highest:-0} > ${counter:-0} ? ${highest:-0} : ${counter:-0} )) + 1 ))
-  echo "$number" > "$seq_file.tmp.$$" && mv "$seq_file.tmp.$$" "$seq_file"
-  rmdir "$lock"
-  echo "$number"
+  fail "no free LOCAL number after $tries tries"
+}
+
+record_counter() {
+  local kit=$1 number=$2 current
+  current=$(grep -E '^[0-9]+$' "$kit/local-seq" 2>/dev/null | head -1)
+  [ "$number" -gt "${current:-0}" ] || return 0
+  { echo "$number" > "$kit/local-seq.tmp.$$" && mv "$kit/local-seq.tmp.$$" "$kit/local-seq"; } 2>/dev/null || rm -f "$kit/local-seq.tmp.$$"
 }
 
 has_frontmatter() { [ "$(head -1 "$1")" = --- ] && sed -n '2,$p' "$1" | grep -qx -- '---'; }
@@ -81,8 +96,7 @@ case "$action" in
     scratch=$(mktemp)
     trap 'rm -f "$scratch"' EXIT
     if [ "$src" = - ]; then cat > "$scratch"; else cat "$src" > "$scratch" || exit 1; fi
-    mkdir -p "$dir"
-    key="LOCAL-$(claim_number)"
+    claim_ticket
     write_ticket "$scratch" "$dir/$key.md"
     echo "$key"
     ;;
@@ -98,6 +112,10 @@ case "$action" in
     path=$(existing_ticket "${3:-}") || exit $?
     scratch=$(mktemp)
     trap 'rm -f "$scratch"' EXIT
+    if ! has_frontmatter "$path"; then
+      write_ticket "$path" "$scratch"
+      cat "$scratch" > "$path"
+    fi
     awk -v status="$4" 'NR == 1 && $0 == "---" { inside = 1; print; next }
       inside && $0 == "---" { if (!done) print "status: " status; inside = 0; print; next }
       inside && /^status:/ { print "status: " status; done = 1; next }

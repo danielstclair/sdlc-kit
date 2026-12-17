@@ -433,6 +433,15 @@ git -C "$T/tfsuper" init -q
 git -C "$T/tfsuper" -c protocol.file.allow=always submodule add -q "$T/subsrc" sub 2>/dev/null
 check "a submodule keeps its tickets in the submodule checkout" 'id=$(bash $TF $T/tfsuper/sub new $T/tfsrc/a.md); [ -f $T/tfsuper/sub/.sdlc/tickets/$id.md ] && [ ! -d $T/tfsuper/.sdlc ]'
 check "a subdirectory of a repo resolves to the repo root" 'mkdir -p $T/tfrepo/deep/er; id=$(bash $TF $T/tfrepo/deep/er new $T/tfsrc/a.md); [ -f $TD/$id.md ] && [ ! -d $T/tfrepo/deep/er/.sdlc ]'
+check "garbage counter and 20 parallel new calls → 20 distinct numbers" 'mkdir -p $T/tfpar2 $T/tfkit-garbage && git -C $T/tfpar2 init -q; echo "not a number" > $T/tfkit-garbage/local-seq; for i in $(seq 20); do SDLC_KIT_HOME=$T/tfkit-garbage bash $TF $T/tfpar2 new $T/tfsrc/a.md > $T/p2.$i & done; wait; [ "$(cat $T/p2.* | sort -u | wc -l | tr -d " ")" = 20 ] && [ "$(ls $T/tfpar2/.sdlc/tickets | wc -l | tr -d " ")" = 20 ]'
+check "cross-repo parallel new calls → all distinct" 'for r in x y z; do mkdir -p $T/tfx$r && git -C $T/tfx$r init -q; done; for i in 1 2 3 4 5 6; do for r in x y z; do SDLC_KIT_HOME=$T/tfkit-multi bash $TF $T/tfx$r new $T/tfsrc/a.md > $T/mx.$r.$i & done; done; wait; [ "$(cat $T/mx.* | sort -u | wc -l | tr -d " ")" = 18 ]'
+touch "$T/afile"
+check "unwritable kit home → exit 1 quickly, no ticket" 'start=$SECONDS; SDLC_KIT_HOME=$T/afile/kit bash $TF $T/tfempty new $T/tfsrc/a.md 2>$T/uw.err; rc=$?; [ $rc = 1 ] && [ $((SECONDS - start)) -le 5 ] && [ -s $T/uw.err ]'
+check "unwritable tickets dir → exit 1 quickly" 'mkdir -p $T/tfro/.sdlc && git -C $T/tfro init -q && touch $T/tfro/.sdlc/tickets; start=$SECONDS; bash $TF $T/tfro new $T/tfsrc/a.md 2>$T/uw2.err; rc=$?; [ $rc = 1 ] && [ $((SECONDS - start)) -le 5 ] && [ -s $T/uw2.err ]'
+check "status on a file without frontmatter adds a block" 'printf "# Plain\nbody line\n" > $TD/LOCAL-30.md; bash $TF $T/tfrepo status LOCAL-30 in-progress && [ "$(head -1 $TD/LOCAL-30.md)" = --- ] && grep -qx "title: Plain" $TD/LOCAL-30.md && grep -qx "status: in-progress" $TD/LOCAL-30.md && grep -qx "body line" $TD/LOCAL-30.md && grep -qx "# Plain" $TD/LOCAL-30.md && [ "$(bash $TF $T/tfrepo show LOCAL-30 | grep -c "^status:")" = 1 ]'
+check "status on a frontmatter-less file twice still has one status" 'bash $TF $T/tfrepo status LOCAL-30 done && [ "$(grep -c "^status:" $TD/LOCAL-30.md)" = 1 ] && grep -qx "status: done" $TD/LOCAL-30.md'
+git -C "$T/tfsuper/sub" worktree add -q "$T/subwt" -b subwt-branch 2>/dev/null
+check "a linked worktree of a submodule keeps tickets in the submodule checkout" 'id=$(bash $TF $T/subwt new $T/tfsrc/a.md); [ -f $T/tfsuper/sub/.sdlc/tickets/$id.md ] && [ ! -d $T/subwt/.sdlc ] && [ ! -d $T/tfsuper/.git/modules/sub/.sdlc ]'
 for badkey in WEB-1 LOCAL-x LOCAL-1x LOCAL- local-1 "../LOCAL-1" "LOCAL-1/../LOCAL-2" ""; do
   check "show rejects key '$badkey' → exit 2" 'bash $TF $T/tfrepo show "'"$badkey"'" >/dev/null 2>&1; [ $? = 2 ]'
   check "status rejects key '$badkey' → exit 2" 'bash $TF $T/tfrepo status "'"$badkey"'" done >/dev/null 2>&1; [ $? = 2 ]'

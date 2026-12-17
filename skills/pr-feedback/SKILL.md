@@ -70,7 +70,7 @@ Extract the PR from the URL, or from the branch's open PR. Nothing found → fal
 gh pr view ${PR} --repo ${OWNER}/${REPO} --json title,headRefName,baseRefName,state
 ```
 
-`git -C <DIR> rev-parse --abbrev-ref HEAD` must equal `headRefName`, and `git -C <DIR> status --porcelain -- . ':!.sdlc'` must be empty. Otherwise **stop** and report — changes are made and pushed from this checkout. `<base>` = `baseRefName`.
+`git -C <DIR> rev-parse --abbrev-ref HEAD` must equal `headRefName`, and `git -C <DIR> status --porcelain -- ':(top,exclude).sdlc'` must be empty. Otherwise **stop** and report — changes are made and pushed from this checkout. `<base>` = `baseRefName`.
 
 ### 2. Fetch feedback (Sonnet subagent)
 
