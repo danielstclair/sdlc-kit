@@ -9,7 +9,7 @@ disable-model-invocation: true
 
 On Codex, follow the [Codex runtime notes](../codex.md) for tool calls and skill paths.
 
-Gates → merge → CI/CD → prod watch → Jira done (or regression options).
+Gates → merge → CI/CD → prod watch → ticket done (or regression options).
 
 Works in any repo. Nothing here assumes one developer's machine: repo specifics live in the target repo's `.claude/release.json` (discovered on first run, see step 5), tracker specifics come from the ticket's own workflow. No config and no Grafana MCP → merge, watch CI/CD via `gh`, and skip the prod watch with a note.
 
@@ -50,7 +50,7 @@ Arg = PR number or PR URL. No arg → `gh pr view --json number,url` from the cu
 
 Ticket `KEY`: first `[A-Z][A-Z0-9]+-\d+` in the PR title, then head branch, then body. None → note "no ticket" and skip step 7.
 
-Tracker, with a `KEY`: `bash ${CLAUDE_PLUGIN_ROOT}/skills/sdlc/tracker.sh . <KEY>` (`jira`, `linear`, `github` or `sous`). Jira: Atlassian MCP `atlassianUserInfo`, else `acli jira auth status`. Linear: `mcp__linear-server__whoami`. GitHub: covered by `gh auth status`. Sous: `mcp__sous__list_projects`. Fails → warn ticket bookkeeping will be skipped; continue.
+Tracker, with a `KEY`: `bash ${CLAUDE_PLUGIN_ROOT}/skills/sdlc/tracker.sh . <KEY>` (`file`, `jira`, `linear`, `github` or `sous`). File: `.sdlc/tickets/<KEY>.md` exists, else warn. Jira: Atlassian MCP `atlassianUserInfo`, else `acli jira auth status`. Linear: `mcp__linear-server__whoami`. GitHub: covered by `gh auth status`. Sous: `mcp__sous__list_projects`. Fails → warn ticket bookkeeping will be skipped; continue.
 
 ### 2. Gate precheck
 
@@ -137,7 +137,7 @@ Clean at the end → terminal table: signal · baseline · post · verdict, deep
 
 ### 7. Ticket → done
 
-Skip when no `KEY` or the tracker is unavailable. Tracker = `bash ${CLAUDE_PLUGIN_ROOT}/skills/sdlc/tracker.sh . $KEY` (a local Sous task prints `sous`). **Linear:** `list_issue_statuses` (`team`: the issue's team), apply the `completed`-type status with `save_issue` (`id: $KEY`, `state: <status id>`), then the comment in 4 via `save_comment`. **GitHub** (`GH-<n>`): `gh issue view <n> --repo $REPO --json state --jq .state`; still open (no `Closes #<n>` merged to the default branch) → `gh issue close <n> --repo $REPO --comment "<comment in 4>"`, else `gh issue comment`. **Sous:** `mcp__sous__update_task` (`id: $KEY`, `status: done`, `append_notes: <comment in 4>`); local Sous tasks take no comments. The rest of this step is Jira. Only runs after a clean watch (or `no_runs` + clean watch); a regression leaves the ticket where it is.
+Skip when no `KEY` or the tracker is unavailable. Tracker = `bash ${CLAUDE_PLUGIN_ROOT}/skills/sdlc/tracker.sh . $KEY` (a local Sous task prints `sous`, a `LOCAL-<n>` ticket file prints `file`). **File:** `bash ${CLAUDE_PLUGIN_ROOT}/skills/sdlc/ticket-file.sh <repo> status $KEY done`, where `<repo>` is the checkout of `$REPO`; the comment in 4 has nowhere to go, so print it. **Linear:** `list_issue_statuses` (`team`: the issue's team), apply the `completed`-type status with `save_issue` (`id: $KEY`, `state: <status id>`), then the comment in 4 via `save_comment`. **GitHub** (`GH-<n>`): `gh issue view <n> --repo $REPO --json state --jq .state`; still open (no `Closes #<n>` merged to the default branch) → `gh issue close <n> --repo $REPO --comment "<comment in 4>"`, else `gh issue comment`. **Sous:** `mcp__sous__update_task` (`id: $KEY`, `status: done`, `append_notes: <comment in 4>`); local Sous tasks take no comments. The rest of this step is Jira. Only runs after a clean watch (or `no_runs` + clean watch); a regression leaves the ticket where it is.
 
 Goal: the ticket ends in a status whose **status category is `done`**, whatever the project calls it. Projects differ, so never hard-code a status or transition name.
 

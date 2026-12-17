@@ -14,10 +14,10 @@ when_to_use:
 
 On Codex, follow the [Codex runtime notes](../codex.md) for tool calls and skill paths.
 
-End-to-end workflow: Jira, Linear or GitHub issue ticket → branch → plan → TDD implementation → local commit → offer `/deliver`.
+End-to-end workflow: a local `LOCAL-<n>` file ticket or a Jira, Linear, GitHub or Sous ticket → branch → plan → TDD implementation → local commit → offer `/deliver`.
 
 **Arguments:** `$ARGUMENTS` — either:
-- `[KEY] [--worktree [repo-path]] [--no-prove]` → **ticket mode** (all steps; with `--worktree`, see **Worktree mode**; `--no-prove` skips step 9.6). `KEY` is a Jira or Linear key (`[A-Z]+-\d+`, e.g. `EXAMPLE-1234`) or `GH-<n>` for a GitHub issue, or
+- `[KEY] [--worktree [repo-path]] [--no-prove]` → **ticket mode** (all steps; with `--worktree`, see **Worktree mode**; `--no-prove` skips step 9.6). `KEY` is a Jira, Linear or Sous key (`[A-Z]+-\d+`, e.g. `EXAMPLE-1234`), `LOCAL-<n>` for a file ticket in `.sdlc/tickets`, or `GH-<n>` for a GitHub issue, or
 - a failure diagnosis handed over by `deliver` → **fix mode** (see below), or
 - approved review items handed over by `pr-feedback` → **review mode** (see below).
 
@@ -81,7 +81,7 @@ Follow in order. Do not skip steps. Stop and surface the problem whenever a prec
 
 ### 1. Preflight
 
-1. Ticket key = the first argument when it matches `[A-Z]+-\d+` or `GH-\d+`, else (not in **Worktree mode**) the first such key in `git branch --show-current`. Neither → stop and ask for a key.
+1. Ticket key = the first argument when it matches `[A-Z]+-\d+` (this includes `LOCAL-<n>`) or `GH-\d+`, else (not in **Worktree mode**) the first such key in `git branch --show-current`. Neither → stop and ask for a key.
 2. Confirm you are inside a git repo: `git rev-parse --is-inside-work-tree`. If not, stop — tell the user to `cd` into the target repo.
 3. Check for a clean working tree: `git status --porcelain`. If dirty, **stop**, show `git status`, and let the user decide (stash / commit / abort). Do not proceed on a dirty tree.
 
@@ -99,8 +99,8 @@ Apply the **`fetch-ticket`** skill with the key and `--start`. It distills the t
 
 ### 5. Plan — HARD GATE
 
-Build an implementation plan from the ticket. Apply the **`superpowers:writing-plans`** skill for structure, but skip its plan-file save and execution handoff: the plan goes through ExitPlanMode below and this skill does the execution. Include an **Interface** section: each file to create or change, with the exported names and signatures (functions, component props, endpoints) the tests will call. Start from the ticket's `## Interface` section when it has one. End the section with a `Seams:` line: the public boundary the tests will call (ideally one, the highest that still observes the AC behavior), with a one-line note on what it catches and what it misses. Tests go only through the Interface at these seams, never against internals. A `T#`'s test file may be the seam's test file. Step 8's test author sees only this section of the plan.
-- Plan approval below is also the seam confirmation `mattpocock-skills:tdd` asks for; do not ask again.
+Build an implementation plan from the ticket. Apply the `plan` step per [`builtin.md`](builtin.md) (configured skill, else `superpowers:writing-plans` when it is in the session's skill list, else the builtin plan) for structure, skipping any plan-file save and execution handoff: the plan goes through ExitPlanMode below and this skill does the execution. Include an **Interface** section: each file to create or change, with the exported names and signatures (functions, component props, endpoints) the tests will call. Start from the ticket's `## Interface` section when it has one. End the section with a `Seams:` line: the public boundary the tests will call (ideally one, the highest that still observes the AC behavior), with a one-line note on what it catches and what it misses. Tests go only through the Interface at these seams, never against internals. A `T#`'s test file may be the seam's test file. Step 8's test author sees only this section of the plan.
+- Plan approval below is also the seam confirmation a `tdd` skill asks for; do not ask again.
 - Ask clarifying questions on **both** the feature behaviour and the **test approach** (what gets tested, at what level) before finalizing.
 - Present the plan via **ExitPlanMode** and wait for approval. Do not write any code until the plan is approved.
 
@@ -125,7 +125,7 @@ Skip when the base branch's latest CI run of the unit-test workflow is green (`g
 
 ### 8. Implement (TDD)
 
-Apply the **`mattpocock-skills:tdd`** skill. In this loop run only the tests related to the files you touch (Jest: `--findRelatedTests <files>`; pytest: the test paths or `-k`; Go: `go test ./<pkg>`; Cargo: `cargo test <name>`; Gradle: `--tests <pattern>`); the full suite waits for step 9.
+Apply the `tdd` step per [`builtin.md`](builtin.md) (configured skill, else `mattpocock-skills:tdd` when it is in the session's skill list, else the builtin TDD loop). In this loop run only the tests related to the files you touch (Jest: `--findRelatedTests <files>`; pytest: the test paths or `-k`; Go: `go test ./<pkg>`; Cargo: `cargo test <name>`; Gradle: `--tests <pattern>`); the full suite waits for step 9.
 
 Every test that covers a `T#` carries the ID in its name (e.g. `it('T2 rejects an expired token', …)`). `deliver` step 3 traces T#s by that name.
 
@@ -149,7 +149,7 @@ Run the **full** test suite. Fix any regressions until green. Do not proceed to 
 
 ### 9.5. Self-review
 
-Ticket mode only (fix and review modes skip it). Catches what PR bots would flag, before the PR exists. Two axes, kept apart so one cannot mask the other (the `mattpocock-skills:code-review` split; do not invoke that skill, it asks questions and has no unattended mode).
+Ticket mode only (fix and review modes skip it). Catches what PR bots would flag, before the PR exists. Two axes, kept apart so one cannot mask the other (a spec and standards split; a configured `skills.review` skill replaces this step's reviewers, per [`builtin.md`](builtin.md), and absent means the two reviewers below).
 
 1. **Reviewers.** Spawn two fresh subagents in parallel, in one message (`subagent_type: "general-purpose"`, descriptions `"Spec review <KEY>"` and `"Standards review <KEY>"`). Give each only `DIR`, the base branch and its axis brief below — not your plan or reasoning, so its read isn't anchored on yours. Each reviews `git -C <DIR> diff origin/<base>` plus untracked files, reading surrounding code as needed.
    - **Spec** (also given the ACs and `T#`s verbatim): an AC missing or only partly met; behavior nobody asked for; implemented but wrong — wrong logic, unhandled edge cases (null/empty/async/error paths), broken callers of changed functions, tests that pass without exercising the behavior.
@@ -179,7 +179,7 @@ Only after the full suite is green:
 
 ## Notes
 
-- Reuse sibling skills as lenses; do not duplicate their rules: `fetch-ticket`, `superpowers:writing-plans`, `mattpocock-skills:tdd`, `commit-messages`.
+- Reuse sibling skills as lenses; do not duplicate their rules: `fetch-ticket`, `commit-messages`, and the `plan` and `tdd` steps of [`builtin.md`](builtin.md). No other plugin is required.
 - Honor the two hard gates (plan approval, commit confirmation) even if the user seems in a hurry.
 - Keep the main context lean — distill ticket payloads rather than pasting them whole.
 
@@ -189,6 +189,7 @@ Unattended = inside an [unattended run](../sdlc/SKILL.md#unattended-runs) past i
 - Step 4.2 and W1.2: base branch = `origin/HEAD`.
 - W3: run the setup list as built.
 - Step 5: plan from the ticket's ACs, `T#`s and `## Interface`; derive `Seams:` from the ticket's `## Interface`; no ExitPlanMode, no clarifying questions.
+- Steps 5 and 8: resolve the skill for the step per [`builtin.md`](builtin.md) with no question; a named skill missing from the session falls back to the builtin.
 - Step 6: use the resolved test command.
 - Step 8.3: a test that contradicts its AC → hard stop (ticket ambiguous).
 - Step 8 testless: manual-only ACs go under Manual checks (the approval at the run's gate covers them). Any other AC with no possible automated test → hard stop.

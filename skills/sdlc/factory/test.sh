@@ -320,6 +320,11 @@ chmod +x "$T/bin/sous"
 printf 'AT-THE-PASS: {"key":"S-1","pr":"https://github.com/org/a/pull/9","wt":"%s","base":"main"}\n' "$WT" | bash "$RUN" pass S-1 >/dev/null
 check "pass writes a local Sous task as the ticket" 'grep -q "^# S-1: Plate it" $SDLC_FACTORY_HOME/expo/S-1.ticket.md && grep -q "AC1 hot" $SDLC_FACTORY_HOME/expo/S-1.ticket.md'
 rm "$T/bin/sous"
+mkdir -p "$A/.sdlc/tickets"
+printf -- '---\ntitle: Plate it\nstatus: in-progress\n---\n\nAC1 hot\n' > "$A/.sdlc/tickets/LOCAL-1.md"
+printf 'AT-THE-PASS: {"key":"LOCAL-1","pr":"https://github.com/org/a/pull/10","wt":"%s","base":"main"}\n' "$WT" | bash "$RUN" pass LOCAL-1 >/dev/null
+check "pass writes a file ticket from the main checkout as the ticket" 'grep -q "^title: Plate it" $SDLC_FACTORY_HOME/expo/LOCAL-1.ticket.md && grep -q "AC1 hot" $SDLC_FACTORY_HOME/expo/LOCAL-1.ticket.md'
+rm -r "$A/.sdlc"
 out=$(printf 'Two issues.\nEXPO: {"findings":[{"item":"plate.txt:1 — cold","kind":"defect","why":"w","fix":"f"},{"item":"AC2 untested","kind":"order","why":"w","fix":"f"}]}\n' | bash "$RUN" expo A-2)
 check "expo stores findings and moves to fixing-review" '[ "$out" = "A-2 expo: 2 findings" ] && [ "$(stage A-2)" = fixing-review ] && [ "$(run A-2 expo.findings)" = 2 ]'
 check "expo-take hands findings over once" '[ "$(bash $RUN expo-take A-2 | jq length)" = 2 ] && [ "$(bash $RUN expo-take A-2)" = "[]" ]'

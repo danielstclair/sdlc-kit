@@ -1,7 +1,7 @@
 ---
 name: sdlc
-description: "Take a feature from ticket to reviewed PR with one approval gate, the ticket preview (plus the few questions listed under Hard stops). Then implement in a worktree, deliver, and fix CI and review feedback unattended. Typed with several tickets, runs them in parallel as factory mode. Jira, Linear, GitHub or Sous."
-argument-hint: "[KEY | EPIC-KEY | \"what to build\"] | [--away] [MAX=n] KEY[@/repo/path]... | status | retry KEY | cancel KEY | clear | resume | away off"
+description: "Take a feature from ticket to reviewed PR with one approval gate, the ticket preview (plus the few questions listed under Hard stops). Then implement in a worktree, deliver, and fix CI and review feedback unattended. Typed with several tickets, runs them in parallel as factory mode. Local markdown, Jira, Linear, GitHub or Sous."
+argument-hint: "[KEY | @ticket.md | EPIC-KEY | \"what to build\"] | [--away] [MAX=n] KEY[@/repo/path]... | status | retry KEY | cancel KEY | clear | resume | away off"
 when_to_use:
   - /sdlc
   - ticket to PR
@@ -32,7 +32,8 @@ Factory mode runs several tickets as background cooks. It starts only from a com
 ## Single-ticket run
 
 **Arguments:** `$ARGUMENTS` — either:
-- a ticket key (`[A-Z]+-\d+`, Jira, Linear or Sous; a GitHub issue as `GH-<n>`, `#<n>` or its URL, normalized to `GH-<n>`) → **Resume** check, then phase 1 in check mode with that key, or
+- a ticket key (`[A-Z]+-\d+`, Jira, Linear or Sous; `LOCAL-<n>` for a file ticket; a GitHub issue as `GH-<n>`, `#<n>` or its URL, normalized to `GH-<n>`) → **Resume** check, then phase 1 in check mode with that key, or
+- `@<path>.md`, or a bare `<path>.md` that exists as a file → import it: `bash ${CLAUDE_PLUGIN_ROOT}/skills/sdlc/ticket-file.sh <REPO> new <path>` prints the new `LOCAL-<n>` key (the script needs no tooling), then handle that key as in the line above: **Resume** check, then phase 0 and phase 1 in check mode (it is a file ticket whatever the repo's tracker). An `@path` that is not a file → say so and stop, or
 - anything else (or nothing) → phase 1 in create mode with it as the starting description.
 
 Runs against one repo, `REPO` (absolute path): the dir a factory worker's prompt names, else `git rev-parse --show-toplevel`. **One human gate:** the `create-ticket` preview (create mode, or a key whose ticket fails the quality gate). Everything after it is autonomous (see **Autonomous mode**). Stop only on a hard stop.
@@ -63,7 +64,7 @@ The user's asks are state, not conversation: a long run or a compaction must not
 
 ## Tracker
 
-`bash ${CLAUDE_PLUGIN_ROOT}/skills/sdlc/tracker.sh <REPO> <KEY>` prints `jira`, `linear`, `github` or `sous` (env `SDLC_TRACKER`, then a `<KEY>` that `sous show` finds in a local, not Jira-mirrored, Sous project, then `tracker` in the repo’s `.claude/sdlc.json`, then an `Issue tracker:` line in its `AGENTS.md` or `CLAUDE.md`, default `jira`; create mode has no key yet). Sous tasks of Jira-mirrored projects are Jira tickets. **Sous** calls use the Sous MCP (`mcp__sous__*`); local Sous tasks take no comments, so anything a skill would comment goes in `update_task` `append_notes`. Resolve it once in phase 0; every ticket call below uses that tracker's branch.
+`bash ${CLAUDE_PLUGIN_ROOT}/skills/sdlc/tracker.sh <REPO> <KEY>` prints `file`, `jira`, `linear`, `github` or `sous` (env `SDLC_TRACKER`, then a `LOCAL-<n>` `<KEY>` with a file in `<REPO>/.sdlc/tickets`, then a `<KEY>` that `sous show` finds in a local, not Jira-mirrored, Sous project, then `tracker` in the repo’s `.claude/sdlc.json`, then an `Issue tracker:` line in its `AGENTS.md` or `CLAUDE.md`, then `jira` when `acli jira auth status` succeeds, else `file`; create mode has no key yet). `preflight.sh` prints which one it picked and why (`tracker: <value> (<source>)`). Sous tasks of Jira-mirrored projects are Jira tickets. **File** tickets are `<REPO>/.sdlc/tickets/LOCAL-<n>.md`, handled only by `bash ${CLAUDE_PLUGIN_ROOT}/skills/sdlc/ticket-file.sh <REPO> new|show|status`; they need no account, CLI or MCP. Their status values are `todo`, `in-progress`, `in-review`, `done`. **Sous** calls use the Sous MCP (`mcp__sous__*`); local Sous tasks take no comments, so anything a skill would comment goes in `update_task` `append_notes`. Resolve it once in phase 0; every ticket call below uses that tracker's branch.
 
 ## Constants
 
@@ -141,11 +142,12 @@ Stop, run `bash ${CLAUDE_PLUGIN_ROOT}/skills/sdlc/stage.sh failed <KEY>`, run ph
 
 Run every check before any gate, so the run can't fail late on tooling. First `bash ${CLAUDE_PLUGIN_ROOT}/skills/sdlc/stage.sh preflight <KEY>` (create mode: once the key exists).
 
-1. `bash ${CLAUDE_PLUGIN_ROOT}/skills/sdlc/preflight.sh <REPO> <KEY>` — one call; it checks the repo, `gh`/`acli` auth, warns on `defaultMode: plan` (harmless once the session has left plan mode), and lists the repo's own Bash `deny`/`ask` rules. Non-zero exit → stop and print its output verbatim; every `FAIL` line carries its fix.
+1. `bash ${CLAUDE_PLUGIN_ROOT}/skills/sdlc/preflight.sh <REPO> <KEY>` — one call; it checks the repo, `gh` auth, the tracker (`acli` only when the tracker is Jira, `sous` only for Sous), the `.claude/sdlc.json` shape, warns on `defaultMode: plan` (harmless once the session has left plan mode), and lists the repo's own Bash `deny`/`ask` rules. Non-zero exit → stop and print its output verbatim; every `FAIL` line carries its fix.
 2. Tracker MCP auth. MCP tools may be deferred: load with ToolSearch before calling them missing.
    - **Jira:** `getAccessibleAtlassianResources` lists the sites: `ATLASSIAN_CLOUD_ID` is the `id` of the one whose `url` matches the `Site:` of `acli jira auth status` (only one site → that one), and `JIRA_SITE` is its `url`. Fails → `/mcp` → re-auth Atlassian.
    - **Linear:** `mcp__linear-server__whoami` returns a user. Fails → `/mcp` → re-auth Linear.
    - **GitHub:** nothing more; `preflight.sh` already checked `gh` auth.
+   - **File:** nothing more; no account, CLI or MCP is involved.
    - **Sous:** `mcp__sous__list_projects` succeeds. Fails → `/mcp` → reconnect sous.
 
 ### 1. Plan — `create-ticket`
@@ -153,7 +155,7 @@ Run every check before any gate, so the run can't fail late on tooling. First `b
 Above any preview's reply line, add: `Approving starts the autonomous run: implement → PR → CI + review fixes.` Its "yes" is the approval for the whole run; record it (`asks.sh add --ledger sdlc-<KEY>`, kind `approval`, with any conditions the user added). On "cancel", run `bash ${CLAUDE_PLUGIN_ROOT}/skills/sdlc/stage.sh stopped <KEY>` and stop.
 
 - **Create mode** (description): apply `create-ticket` in create mode, unchanged. Its preview always shows here, even when the user asked to create: it is the run's gate, not a creation gate (`create-ticket` **Approval**). Capture the new key.
-- **Check mode** (key): load the ticket with `acli jira workitem view <KEY> --fields summary,description,labels --json | jq -r -f ${CLAUDE_PLUGIN_ROOT}/skills/fetch-ticket/adf.jq` (Linear: `get_issue`; GitHub: `bash ${CLAUDE_PLUGIN_ROOT}/skills/fetch-ticket/gh-issue.sh <KEY>`; Sous: `mcp__sous__get_task`, its `notes` are the description) and run `create-ticket`'s **Readiness** (pre-checks, classify, label) and quality gate on its description. `ready-for-human` → ask (AskUserQuestion: "<KEY> is ready-for-human: <reason>." run it anyway / stop); run it anyway relabels it `ready-for-agent`, stop runs `stage.sh stopped <KEY>`. Passes → phase 2, no gate. Fails → apply `create-ticket` update mode with the "restructure to template" target, keeping existing content; its preview is the gate.
+- **Check mode** (key): load the ticket with `acli jira workitem view <KEY> --fields summary,description,labels --json | jq -r -f ${CLAUDE_PLUGIN_ROOT}/skills/fetch-ticket/adf.jq` (Linear: `get_issue`; GitHub: `bash ${CLAUDE_PLUGIN_ROOT}/skills/fetch-ticket/gh-issue.sh <KEY>`; Sous: `mcp__sous__get_task`, its `notes` are the description; file: `bash ${CLAUDE_PLUGIN_ROOT}/skills/sdlc/ticket-file.sh <REPO> show <KEY>`, minus its frontmatter) and run `create-ticket`'s **Readiness** (pre-checks, classify, label) and quality gate on its description. `ready-for-human` → ask (AskUserQuestion: "<KEY> is ready-for-human: <reason>." run it anyway / stop); run it anyway relabels it `ready-for-agent`, stop runs `stage.sh stopped <KEY>`. Passes → phase 2, no gate. Fails → apply `create-ticket` update mode with the "restructure to template" target, keeping existing content; its preview is the gate.
 - **Factory run** (the factory worker prompt says so): the factory's gate phase already approved this ticket, and that approval is also the permission for any `Verified by: manual` AC it contains. Load it and go to phase 2; never run the quality gate or show a preview. A ticket labelled `ready-for-human` (relabelled since it was queued) is a hard stop: blocker `<KEY> is ready-for-human: <reason from Open questions>`, fix `decide it, relabel ready-for-agent, then /sdlc retry <KEY>`.
 
 ### 2. Implement — `implement --worktree`
@@ -193,6 +195,7 @@ Before phase 5, run `bash ${CLAUDE_PLUGIN_ROOT}/skills/check-pr/ci.sh feedback <
    - **Jira:** `getTransitionsForJiraIssue`, then apply (`transitionJiraIssue`, by transition **id**) the one whose target status name contains "Review" (e.g. transition "Ready for Review" → status "Peer Review"). Match on the target status, never on the transition name.
    - **Linear:** `list_issue_statuses` (`team`: the issue's team), pick the status whose name contains "Review", apply with `save_issue` (`id: <KEY>`, `state: <status id>`).
    - **GitHub:** no status to move: the open PR's `Closes #<n>` is the link. `moved: true` when the PR body has that line; report the status as `In Review (PR open)`.
+   - **File:** `bash ${CLAUDE_PLUGIN_ROOT}/skills/sdlc/ticket-file.sh <REPO> status <KEY> in-review`; `moved: true` and the status `in-review` when it exits 0.
    - **Sous:** from `mcp__sous__list_projects`, the first lane, in the task's project's lane order, whose name contains "Review"; apply with `mcp__sous__update_task` (`id: <KEY>`, `status: <lane name>`). No such lane → leave the status, `moved: false`.
 5. Print the report and, when the tool exists, send a short `PushNotification` (done + PR URL):
 
@@ -213,7 +216,7 @@ Needs you:
 - <manual T#s to check by hand>
 ```
 
-Ticket URL: Jira `<JIRA_SITE>/browse/<KEY>`; Linear the issue's `url` (`get_issue`); GitHub `https://github.com/<owner/repo>/issues/<n>`; Sous has no URL: print `<KEY> (Sous)`. Omit `Needs you` when empty.
+Ticket URL: Jira `<JIRA_SITE>/browse/<KEY>`; Linear the issue's `url` (`get_issue`); GitHub `https://github.com/<owner/repo>/issues/<n>`; Sous has no URL: print `<KEY> (Sous)`; file prints `<REPO>/.sdlc/tickets/<KEY>.md`. Omit `Needs you` when empty.
 
 6. The report's last line is the machine-readable handoff, one line of compact JSON (factory mode parses it; `ready` needs `pr`, `ci: "pass"`, no `blockers`, `needs_human: 0`, and its own check that the PR is open, not a draft, with no failing or pending checks; `ticket.moved: false` is only a warning):
 

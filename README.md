@@ -1,6 +1,6 @@
 # sdlc-kit
 
-Plugin for Claude Code and Codex that takes a feature from Jira, Linear, GitHub issue or Sous ticket to reviewed PR. Works with any stack: test/lint/build commands are discovered from `AGENTS.md`/`CLAUDE.md`, CI workflows, then manifests (package.json + lockfile, Makefile, pyproject, Cargo, go.mod, Gradle/Maven, …).
+Plugin for Claude Code and Codex that takes a feature from a local markdown ticket, Jira, Linear, GitHub issue or Sous ticket to reviewed PR. It needs no tracker account: with none configured it keeps tickets as markdown files in the repo. Works with any stack: test/lint/build commands are discovered from `AGENTS.md`/`CLAUDE.md`, CI workflows, then manifests (package.json + lockfile, Makefile, pyproject, Cargo, go.mod, Gradle/Maven, …).
 
 Tour of the pipeline, skills and guardrails: **[danielstclair.github.io/sdlc-kit](https://danielstclair.github.io/sdlc-kit/)**
 
@@ -31,7 +31,7 @@ Copy, fill the angle brackets, run from inside the target repo.
 ```text
 /sdlc-kit:sdlc "Add <behavior> to <component>. Done when <observable result>. Not in scope: <thing>."
 /sdlc-kit:sdlc "Bug: <action> gives <actual> instead of <expected>. Repro: <steps>."
-/sdlc-kit:sdlc @ticket.md                      # a filled-in copy of skills/create-ticket/template.md
+/sdlc-kit:sdlc @ticket.md                      # a filled-in copy of skills/create-ticket/template.md, imported as LOCAL-<n>
 /sdlc-kit:sdlc PROJ-123                        # existing ticket: checked against the template, then built
 /sdlc-kit:sdlc MAX=2 PROJ-1 PROJ-2 OTHER-7@/abs/path/to/other-repo
 /sdlc-kit:implement PROJ-123 --worktree        # your plan gate and commit gate, in an isolated worktree
@@ -48,7 +48,7 @@ A good description names the behavior, how you'd see it's done, and what's out o
 |---|---|
 | `sdlc [KEY \| "description"]` | create/check ticket → implement in worktree → PR → CI + review fixes → ticket In Review; say pause to stop with a handoff note, and `/sdlc KEY` again resumes at the next stage |
 | `sdlc [--away] [MAX=n] KEY KEY[@path]…` / `status` / `retry` / `cancel` / `clear` / `resume` / `away off` (factory mode) | one machine-wide queue of `ready-for-agent` tickets across repos, `sdlc` as N background cooks in your session, an expediter check per PR, live stage dashboard (ready and cancelled runs move to History after a day); `--away` runs it without waiting on you; a lone Jira epic key asks whether to run its open children this way. Typed only: the model never starts it on its own. `/sdlc-factory` is a deprecated alias for one release |
-| `create-ticket`, `fetch-ticket` | write / read agent-ready Jira, Linear, GitHub issue or Sous tickets (GitHub keys are `GH-<n>`); readiness pre-checks (already built? rejected before? bug reproduces?) label each `ready-for-agent` or `ready-for-human`. The description follows [`template.md`](skills/create-ticket/template.md) |
+| `create-ticket`, `fetch-ticket` | write / read agent-ready local file, Jira, Linear, GitHub issue or Sous tickets (file keys are `LOCAL-<n>`, GitHub keys are `GH-<n>`); readiness pre-checks (already built? rejected before? bug reproduces?) label each `ready-for-agent` or `ready-for-human`. The description follows [`template.md`](skills/create-ticket/template.md) |
 | `implement [KEY] [--worktree] [--no-prove]` | TDD implementation of a ticket, optionally in a fresh worktree with deps and env files set up: tests at seams agreed in the plan, then an evidence-backed Spec + Standards self-review pinned to the diff's patch-id, then a black-box `prove-it` run |
 | `deliver`, `check-pr`, `pr-feedback` | local checks → PR (with a Proof section from `prove-it`) → CI watchdog (any GitHub repo, stack, or CI provider; CI fixes climb Sonnet → Sonnet → Opus, skipping tiers for failure signatures already seen) → review-comment fixes |
 | `stc-mode <task>` | Skip The Chatter: one task in plain words. Hands off to `sdlc`, `agent-team` or `create-ticket` when one fits whole; otherwise chains skills, forks leaf skills to the cheapest capable model ([`routing.md`](skills/stc-mode/routing.md)), asks once, then runs unattended under the guard. Each step's tokens are measured from the session transcript into `~/.claude/sdlc-kit/stc-mode-runs.jsonl`: `skills/stc-mode/run.sh report` totals runs, `run.sh usage <transcript.jsonl>` totals any session (e.g. an `/sdlc` run) to compare. Typed only |
@@ -56,9 +56,9 @@ A good description names the behavior, how you'd see it's done, and what's out o
 | `daily-triage` | what to work on now: at most 3 picks from review requests, your PRs, assigned issues, factory-mode runs, Sous tasks and an optional planning dir; read-only and unattended, ending in a `DAILY-TRIAGE:` JSON line the Sous app parses |
 | `pre-review` | headless first pass over a pull request for Sous: reads it through Sous MCP only (no local reads, since it runs unattended on others' code), drafts line comments, and writes a review brief (summary, risk, Focus / Skim / Skip per file), ending in a `PRE-REVIEW:` JSON line; never submits; suggests `review deep` on high risk. The Sous app bundles an identical copy, kept in sync by Sous's `tools/sync-pre-review.sh` and CI |
 | `review [quick\|standard\|deep] [target] [--focus X]… [--comment] [--fix]` | code review in three levels: quick (correctness), standard (+ standards and spec, verified), deep (+ security, blast radius, up to 2 auto lenses); `--focus` adds a lens (`accessibility`, `performance`, `design`, or free text) at any level; axes reported separately; `--comment` drafts a pending GitHub review (Sous can't submit its own drafts on that PR until you submit or discard it), `--fix` hands findings to `implement`; `deliver` runs `quick` before opening a PR; ends in a `REVIEW:` JSON line |
-| `release [PR]` | merge (queue or squash) → watch post-merge CI/CD → watch the app in Grafana → ticket (Jira, Linear or GitHub issue) to its done status; per-repo settings in the target repo's `.claude/release.json`. Typed only: the model never merges on its own |
+| `release [PR]` | merge (queue or squash) → watch post-merge CI/CD → watch the app in Grafana → ticket (file, Jira, Linear, GitHub issue or Sous) to its done status; per-repo settings in the target repo's `.claude/release.json`. Typed only: the model never merges on its own |
 | `prove-it [KEY \| "ACs"] [--base ref] [--allow-qa-deploy] [--post]` | black-box proof that a change works as used: a fresh `prover` finds how the repo verifies changes (its verification skill, then its docs, scripts, CI and recent PR test plans, then [`strategies.md`](skills/prove-it/strategies.md)) and drives it: Playwright spec with video for UI, dry runs for workflows, a local server or an authorized QA deploy for APIs. Evidence lands in `~/.claude/sdlc-kit/proofs/<KEY>/`; ends in a `PROVE-IT:` JSON line. `implement` runs it as step 9.6 (`--no-prove` skips), `deliver` puts a Proof section in the PR, agent-team runs it at its `prove` station. Visual changes are screenshotted on base and branch with a pixel diff; `--post` (and `deliver`'s Proof section) pushes the screenshots, GIFs and videos to a `proof-assets/<KEY>` branch and embeds them in the PR side by side. QA deploys need the repo's explicit permission or yours; production never |
-| `commit-messages` | the commit format the above use (planning and TDD use `superpowers:writing-plans` and `mattpocock-skills:tdd`) |
+| `commit-messages` | the commit format the above use (planning, TDD and the PR body use the [skills map](#skills-map): your skill, a default plugin skill when installed, else the kit's builtin) |
 
 Agents (`agents/`, used by `sdlc` factory mode), a kitchen brigade:
 - **Chef**: the session running `/sdlc KEY KEY…`. Queue, throttle, gates, judgment calls.
@@ -110,6 +110,7 @@ The queue and dashboard are shared between the two clients. Codex runs without a
 ## Prerequisites
 
 - `gh` (authed), `jq`, `node`
+- Nothing else for the default **file** tracker: tickets are markdown under `.sdlc/tickets`, with no account, CLI or MCP
 - Jira repos: `acli` (`acli jira auth login`) + Atlassian MCP connected
 - Linear repos: Linear MCP (`linear-server`) connected
 - Sous tickets: the `sous` CLI (on PATH or in `Sous.app`) and its MCP (`sous mcp`) connected. A key that `sous show` finds in a local Sous project is a Sous ticket in any repo, so `/sdlc WEB-12` works without config; Jira-mirrored Sous projects stay Jira
@@ -118,11 +119,38 @@ The queue and dashboard are shared between the two clients. Codex runs without a
 - `python3` (`sdlc` factory mode serves its dashboard on `127.0.0.1:7433` with `python3 -m http.server` and opens it with `open` on macOS, `xdg-open` on Linux). The shell scripts and tests run on macOS and Linux; Codex factory workers need macOS for the approval dialog
 - Run from inside the target repo; `sdlc` preflight (`skills/sdlc/preflight.sh`) checks auth, warns on `defaultMode: plan`, and lists the repo's Bash `ask`/`deny` rules
 
+## Trackers
+
+The tracker is the first of these that applies; `sdlc` preflight prints it as `tracker: <value> (<source>)`:
+
+1. `SDLC_TRACKER` (`env`)
+2. a ticket key that `sous show` finds in a local Sous project (`sous`), or a `LOCAL-<n>` key whose file exists (`ticket`)
+3. `tracker` in `.claude/sdlc.json` (`sdlc.json`)
+4. an `Issue tracker:` line in `AGENTS.md` or `CLAUDE.md` (`AGENTS.md`, `CLAUDE.md`)
+5. `jira`, when `acli jira auth status` succeeds (`acli`)
+6. `file` (`default`)
+
+Repos that already use Jira keep working when `acli` is signed in; a repo with no tracker configured and no `acli` gets the file tracker. A file ticket is `.sdlc/tickets/LOCAL-<n>.md`: frontmatter with `title:` and `status:` (`todo`, `in-progress`, `in-review`, `done`), then the body in the [`template.md`](skills/create-ticket/template.md) shape. `sdlc` moves `status:` as the run goes (`in-progress` at start, `in-review` at the end, `done` after `release`). Tickets live in the main checkout, so every worktree shares them. Add `.sdlc/tickets` to `.gitignore` to keep them local, or commit it to share them. `/sdlc @ticket.md` (or `/sdlc ticket.md` for an existing file) imports the file as the next `LOCAL-<n>` and runs the ticket check on it. `skills/sdlc/ticket-file.sh <repo> new|show|status` holds the file logic.
+
+## Skills map
+
+`implement` and `deliver` use a planning skill, a TDD skill and a PR-body skill, and `implement` can swap its self-review. None is required. For each step the kit uses, in order:
+
+1. `skills.<step>` in `.claude/sdlc.json`: a skill name, or `builtin` for the kit's own short instructions in [`skills/implement/builtin.md`](skills/implement/builtin.md). A named skill that is not in the session falls back to the builtin.
+2. Otherwise the default, when it is in the session's skill list: `plan` → `superpowers:writing-plans`, `tdd` → `mattpocock-skills:tdd`, `pr` → `mattpocock-skills:pr`.
+3. Otherwise the builtin. `review` has no default skill: absent means the kit's own two-reviewer pass.
+
+```json
+{ "skills": { "plan": "builtin", "tdd": "mattpocock-skills:tdd", "pr": "my-pr-skill", "review": "builtin" } }
+```
+
+Preflight rejects keys other than `plan`, `tdd`, `pr`, `review` and any value that is not a non-empty string.
+
 ## Optional config
 
 | Env var | Effect |
 |---|---|
-| `SDLC_TRACKER` | `jira`, `linear`, `github` or `sous`; overrides Sous detection and the repo config below. Default is Jira |
+| `SDLC_TRACKER` | `file`, `jira`, `linear`, `github` or `sous`; overrides Sous detection and the repo config below. Without it, see [Trackers](#trackers) |
 | `CHECKPR_REPO_ROOTS` | optional colon-separated dirs `check-pr` scans (depth ≤3) for a local clone of the PR's repo when invoked from outside it; a worktree or the current checkout on the PR branch is always preferred |
 | `SDLC_MERGE_GATE` | `off` disables the merge gate hook; set it in the environment you start Claude Code from (a tool call can't) |
 | `SDLC_ASKS_LEDGER` | ledger name for `sdlc/asks.sh` (default `repo-<owner>_<name>` of the repo) |
@@ -141,11 +169,12 @@ Repo config, in the target repo's `.claude/sdlc.json` (every key optional; `sdlc
   "tracker": "jira",
   "jira": { "project": "PROJ", "components": ["web"] },
   "linear": { "team": "ENG" },
-  "sous": { "project": "WEB" }
+  "sous": { "project": "WEB" },
+  "skills": { "plan": "builtin", "tdd": "my-tdd-skill" }
 }
 ```
 
-`tracker` is `jira` (default), `linear`, `github` or `sous`; the rest are `create-ticket` defaults. Repos without the file can keep `Issue tracker: Linear`, `Jira project: PROJ`, `Jira components: a, b`, `Linear team: ENG` and `Sous project: WEB` lines in `AGENTS.md` or `CLAUDE.md`; the JSON wins when both exist.
+`tracker` is `file`, `jira`, `linear`, `github` or `sous` (see [Trackers](#trackers)); `skills` is the [skills map](#skills-map); the rest are `create-ticket` defaults. Repos without the file can keep `Issue tracker: Linear`, `Jira project: PROJ`, `Jira components: a, b`, `Linear team: ENG` and `Sous project: WEB` lines in `AGENTS.md` or `CLAUDE.md`; the JSON wins when both exist.
 
 
 ## Tests

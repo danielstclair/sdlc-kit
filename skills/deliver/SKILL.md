@@ -70,7 +70,7 @@ All green and reviewed → show in one message:
 - Self-review findings from step 4b (or "self-review clean").
 - Commit message for uncommitted changes (only if `git status --porcelain` is non-empty), per the `commit-messages` skill.
 - PR title: `[KEY] <summary>` (no key → plain summary).
-- PR body: fill the repo's `.github/PULL_REQUEST_TEMPLATE*` (if any) using the `mattpocock-skills:pr` skill; link the ticket when a key exists (tracker per `bash ${CLAUDE_PLUGIN_ROOT}/skills/sdlc/tracker.sh <DIR> <KEY>`): Jira `<site>/browse/<KEY>`, the site from the ticket URL, the Atlassian MCP's `getAccessibleAtlassianResources` or `acli jira auth status`; Linear the issue's `url` from `get_issue`; GitHub (`GH-<n>`) a `Closes #<n>` line, no URL; Sous the bare `<KEY>` (naming it links the PR in Sous), no URL.
+- PR body: fill the repo's `.github/PULL_REQUEST_TEMPLATE*` (if any) using the `pr` step per [`builtin.md`](../implement/builtin.md) (configured skill, else `mattpocock-skills:pr` when it is in the session's skill list, else the builtin PR body); link the ticket when a key exists (tracker per `bash ${CLAUDE_PLUGIN_ROOT}/skills/sdlc/tracker.sh <DIR> <KEY>`): Jira `<site>/browse/<KEY>`, the site from the ticket URL, the Atlassian MCP's `getAccessibleAtlassianResources` or `acli jira auth status`; Linear the issue's `url` from `get_issue`; GitHub (`GH-<n>`) a `Closes #<n>` line, no URL; Sous the bare `<KEY>` (naming it links the PR in Sous), no URL; file (`LOCAL-<n>`) the bare `<KEY>`, no URL, since the ticket file is local.
 - PR body **Proof** section, from the latest `PROVE-IT:` verdict in this session or the newest run folder in the evidence dir (its `strategy.md` and `commands.log`): the commit it covers (`git -C <DIR> rev-parse --short HEAD` when it ran), strategy and its source, the commands run, pass / fail / skipped per AC, and the evidence itself, laid out as prove-it step 8.1 says with `{{EVIDENCE}}` placeholders (visual states side by side as base, branch and diff), plus the list of files step 6.2 will upload. Nothing is pushed before the gate. Later fix commits (check-pr, pr-feedback) don't re-prove; the named commit tells reviewers what was proved. No proof ran → one line saying so and why.
 - Base branch.
 
@@ -100,6 +100,6 @@ Unattended = inside an [unattended run](../sdlc/SKILL.md#unattended-runs) past i
 - Step 3: use the resolved commands, no question.
 - Step 4: run `implement` fix mode with the diagnosis, no question; after `sdlc`'s `MAX_FIX_ATTEMPTS` red restarts → hard stop.
 - Step 4b: a `high`-severity finding runs `implement` fix mode with it, no question; it counts toward the same `MAX_FIX_ATTEMPTS`.
-- Step 5: print the preview, continue without waiting.
+- Step 5: resolve the `pr` skill per [`builtin.md`](../implement/builtin.md) with no question (a missing named skill falls back to the builtin), print the preview, continue without waiting.
 - Step 6: push plainly, never force. Right after `gh pr create` (or finding the existing PR): `bash ${CLAUDE_PLUGIN_ROOT}/skills/sdlc/stage.sh pr-open <KEY>`.
 - Step 7: the hook stays silent; invoke `/check-pr <url>`.

@@ -1,5 +1,5 @@
 # shellcheck shell=bash
-# Shared by guard.sh, on-pr-create.sh, preflight.sh, agent-team/away.sh and stc-mode/run.sh. Source it; it defines functions only.
+# Shared by guard.sh, on-pr-create.sh, preflight.sh, tracker.sh, ticket-file.sh, agent-team/away.sh and stc-mode/run.sh. Source it; it defines functions only.
 
 # Directory a tool call acts on. In-session sdlc-factory workers share the parent session's cwd,
 # so the repo comes from a tool's dir flag (`git -C`, `npm --prefix`, `yarn --cwd`, `cargo --manifest-path`, …),
@@ -16,6 +16,12 @@ target_dir() {
   [ -n "$d" ] || d=$cwd
   while [ -n "$d" ] && [ "$d" != / ] && [ ! -d "$d" ]; do d=$(dirname "$d"); done
   echo "${d:-.}"
+}
+
+main_checkout() {
+  local common
+  common="$(git -C "$1" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || { echo "$1"; return; }
+  dirname "$common"
 }
 
 branch_key() { git -C "$1" rev-parse --abbrev-ref HEAD 2>/dev/null | grep -oE '[A-Z]+-[0-9]+' | head -1; }

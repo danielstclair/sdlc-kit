@@ -23,17 +23,23 @@ gh auth status >/dev/null 2>&1 && ok "gh auth" || die "gh not authed" "! gh auth
 command -v jq >/dev/null && ok "jq" || die "jq not on PATH" "brew install jq"
 config="${top:-$dir}/.claude/sdlc.json"
 if [ -f "$config" ]; then
-  jq -e '(.tracker // "jira" | ascii_downcase | IN("jira","linear","github","sous"))' "$config" >/dev/null 2>&1 \
-    && ok "config $config" || die "$config is invalid" "valid JSON with tracker one of jira, linear, github, sous"
+  jq -e '(.tracker // "file" | ascii_downcase | IN("jira","linear","github","sous","file"))
+    and ((.skills // {}) | type == "object" and all(to_entries[]; (.key | IN("plan","tdd","pr","review")) and (.value | type == "string" and length > 0)))' "$config" >/dev/null 2>&1 \
+    && ok "config $config" || die "$config is invalid" "valid JSON with tracker one of jira, linear, github, sous, file and skills only plan, tdd, pr, review, each a non-empty skill name or builtin"
 fi
-tracker="$(bash "$(dirname "$0")/tracker.sh" "$dir" "${2:-}")"
-if [ "$tracker" = linear ]; then
+read -r tracker tracker_source < <(bash "$(dirname "$0")/tracker.sh" --source "$dir" "${2:-}")
+info "tracker: $tracker ($tracker_source)"
+if [ "$tracker" = file ]; then
+  ok "tracker: file (local tickets in .sdlc/tickets)"
+elif [ "$tracker" = linear ]; then
   ok "tracker: linear (Linear MCP auth is checked by sdlc phase 0 step 2)"
 elif [ "$tracker" = github ]; then
   ok "tracker: github (uses gh auth)"
 elif [ "$tracker" = sous ]; then
   sous_bin=$(command -v sous || ls "$HOME/Applications/Sous.app/Contents/Helpers/sous" /Applications/Sous.app/Contents/Helpers/sous 2>/dev/null | head -1)
   [ -n "$sous_bin" ] && "$sous_bin" projects >/dev/null 2>&1 && ok "tracker: sous" || die "sous CLI missing or failing" "install Sous.app or put sous on PATH"
+elif [ "$tracker_source" = acli ]; then
+  ok "acli jira auth"
 else
   acli jira auth status >/dev/null 2>&1 && ok "acli jira auth" || die "acli not authed" "! acli jira auth login"
 fi

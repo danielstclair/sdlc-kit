@@ -412,6 +412,17 @@ for badkey in WEB-1 LOCAL-x LOCAL-1x LOCAL- local-1 "../LOCAL-1" "LOCAL-1/../LOC
   check "status rejects key '$badkey' → exit 2" 'bash $TF $T/tfrepo status "'"$badkey"'" done >/dev/null 2>&1; [ $? = 2 ]'
 done
 
+echo "# ticket-file.sh worktrees and tracker.sh LOCAL keys"
+git -C "$T/tfrepo" -c user.name=t -c user.email=t@t commit -q --allow-empty -m init
+git -C "$T/tfrepo" worktree add -q "$T/tfwt" -b LOCAL-1
+check "show from a worktree reads the main checkout's ticket" 'bash $TF $T/tfwt show LOCAL-1 | cmp -s - $TD/LOCAL-1.md'
+check "status from a worktree edits the main checkout's ticket" 'bash $TF $T/tfwt status LOCAL-1 in-review && grep -qx "status: in-review" $TD/LOCAL-1.md && [ ! -d $T/tfwt/.sdlc ]'
+check "new from a worktree numbers in the main checkout" 'id=$(printf "# From wt\n" | bash $TF $T/tfwt new -); [ -f $TD/$id.md ] && [ ! -d $T/tfwt/.sdlc ]'
+check "tracker.sh: LOCAL key with a ticket file → file even when acli is authed" 'bash $TF $T/tfrepo status LOCAL-1 todo; [ "$(PATH=$AOK SDLC_TRACKER= bash $TR $T/tfrepo LOCAL-1)" = file ]'
+check "tracker.sh: LOCAL key from a worktree → file" '[ "$(PATH=$AOK SDLC_TRACKER= bash $TR $T/tfwt LOCAL-1)" = file ]'
+check "tracker.sh: LOCAL key without a ticket file falls through" '[ "$(PATH=$AOK SDLC_TRACKER= bash $TR $T/tfrepo LOCAL-999)" = jira ]'
+check "tracker.sh --source prints the source" '[ "$(PATH=$AOK SDLC_TRACKER= bash $TR --source $T/tfrepo LOCAL-1)" = "file ticket" ]'
+
 echo "# docs"
 check "plugin manifests share one version" '[ "$(jq -r .version $PLUGIN/.claude-plugin/plugin.json)" = "$(jq -r .version $PLUGIN/.codex-plugin/plugin.json)" ]'
 check "agent-team SKILL.md calls stage.sh --recipe agent-team" 'grep -q "stage.sh" $PLUGIN/skills/agent-team/SKILL.md && grep -qF -- "--recipe agent-team" $PLUGIN/skills/agent-team/SKILL.md'
