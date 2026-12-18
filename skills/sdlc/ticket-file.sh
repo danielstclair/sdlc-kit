@@ -1,0 +1,134 @@
+#!/usr/bin/env bash
+set -uo pipefail
+. "$(dirname "$0")/lib.sh"
+
+usage() { echo "usage: ticket-file.sh <repo dir> new <src.md|-> | show <KEY> | status <KEY> <todo|in-progress|in-review|done>" >&2; exit 2; }
+
+[ $# -ge 2 ] || usage
+repo=$(main_checkout "$1")
+action=$2
+dir="$repo/.sdlc/tickets"
+
+ticket_path() {
+  [[ ${1:-} =~ ^LOCAL-[0-9]+$ ]] || { echo "ticket-file.sh: bad key '${1:-}', expected LOCAL-<n>" >&2; exit 2; }
+  echo "$dir/$1.md"
+}
+
+existing_ticket() {
+  local path
+  path=$(ticket_path "${1:-}") || exit $?
+  [ -f "$path" ] || { echo "ticket-file.sh: no ticket $1 in $dir" >&2; exit 1; }
+  echo "$path"
+}
+
+create_exclusive() { ( set -o noclobber; : > "$1" ) 2>/dev/null; }
+
+fail() { echo "ticket-file.sh: $1" >&2; exit 1; }
+
+claim_ticket() {
+  local kit="${SDLC_KIT_HOME:-$HOME/.claude/sdlc-kit}" highest counter number tries=0
+  mkdir -p "$dir" || fail "cannot create $dir"
+  mkdir -p "$kit/local-claims" || fail "cannot create $kit/local-claims; set SDLC_KIT_HOME to a writable directory"
+  [ -w "$dir" ] || fail "$dir is not writable"
+  [ -w "$kit/local-claims" ] || fail "$kit/local-claims is not writable; set SDLC_KIT_HOME to a writable directory"
+  highest=$(ls "$dir" | sed -nE 's/^LOCAL-([0-9]+)\.md$/\1/p' | sort -n | tail -1)
+  counter=$(grep -E '^[0-9]+$' "$kit/local-seq" 2>/dev/null | head -1)
+  highest=$((10#${highest:-0}))
+  counter=$((10#${counter:-0}))
+  number=$(( highest > counter ? highest : counter ))
+  while [ "$tries" -lt 1000 ]; do
+    number=$((number + 1))
+    tries=$((tries + 1))
+    create_exclusive "$kit/local-claims/LOCAL-$number" || continue
+    create_exclusive "$dir/LOCAL-$number.md" || continue
+    key="LOCAL-$number"
+    record_counter "$kit" "$number"
+    return 0
+  done
+  fail "no free LOCAL number after $tries tries"
+}
+
+record_counter() {
+  local kit=$1 number=$2 current
+  current=$(grep -E '^[0-9]+$' "$kit/local-seq" 2>/dev/null | head -1)
+  [ "$number" -gt $((10#${current:-0})) ] || return 0
+  { echo "$number" > "$kit/local-seq.tmp.$$" && mv "$kit/local-seq.tmp.$$" "$kit/local-seq"; } 2>/dev/null || rm -f "$kit/local-seq.tmp.$$"
+}
+
+has_frontmatter() { [ "$(head -1 "$1")" = --- ] && sed -n '2,$p' "$1" | grep -qx -- '---'; }
+
+frontmatter_lines() { awk 'NR == 1 { next } /^---$/ { exit } { print }' "$1"; }
+
+body_lines() { awk 'NR == 1 { next } done { print; next } /^---$/ { done = 1 }' "$1"; }
+
+derive_title() {
+  local text title
+  text=$(cat)
+  title=$(grep -m1 -E '^# ' <<<"$text" | sed -E 's/^# +//')
+  [ -n "$title" ] || title=$(awk '/^## Goal[[:space:]]*$/ { goal = 1; next } goal && /^#/ { exit } goal && /[^[:space:]]/ { sub(/^[[:space:]]+/, ""); print; exit }' <<<"$text")
+  [ -n "$title" ] || title=$(grep -m1 -E '[^[:space:]]' <<<"$text" | sed -E 's/^#+ *//; s/^[[:space:]]+//')
+  echo "$title"
+}
+
+frontmatter_value() { frontmatter_lines "$1" | grep -m1 -E "^$2:" | sed -E "s/^$2: *//"; }
+
+write_ticket() {
+  local src=$1 out=$2
+  if has_frontmatter "$src"; then
+    {
+      echo ---
+      frontmatter_lines "$src"
+      [ -n "$(frontmatter_value "$src" title)" ] || echo "title: $(body_lines "$src" | derive_title)"
+      [ -n "$(frontmatter_value "$src" status)" ] || echo "status: todo"
+      echo ---
+      body_lines "$src"
+    } > "$out"
+  else
+    {
+      echo ---
+      echo "title: $(derive_title < "$src")"
+      echo "status: todo"
+      echo ---
+      echo
+      cat "$src"
+    } > "$out"
+  fi
+}
+
+case "$action" in
+  new)
+    src=${3:-}
+    [ -n "$src" ] || usage
+    scratch=$(mktemp)
+    trap 'rm -f "$scratch"' EXIT
+    if [ "$src" = - ]; then tr -d '\r' > "$scratch"; else tr -d '\r' < "$src" > "$scratch" || exit 1; fi
+    claim_ticket
+    write_ticket "$scratch" "$dir/$key.md"
+    echo "$key"
+    ;;
+  show)
+    path=$(existing_ticket "${3:-}") || exit $?
+    cat "$path"
+    ;;
+  status)
+    case "${4:-}" in
+      todo|in-progress|in-review|done) ;;
+      *) echo "ticket-file.sh: bad status '${4:-}', expected todo|in-progress|in-review|done" >&2; exit 2 ;;
+    esac
+    path=$(existing_ticket "${3:-}") || exit $?
+    scratch=$(mktemp)
+    staged="$dir/.${3}.tmp.$$"
+    trap 'rm -f "$scratch" "$staged"' EXIT
+    cp -p "$path" "$staged" || fail "cannot write in $dir"
+    normalized=$(mktemp)
+    tr -d '\r' < "$path" > "$normalized"
+    if has_frontmatter "$normalized"; then cp "$normalized" "$scratch"; else write_ticket "$normalized" "$scratch"; fi
+    rm -f "$normalized"
+    awk -v status="$4" 'NR == 1 && $0 == "---" { inside = 1; print; next }
+      inside && $0 == "---" { if (!done) print "status: " status; inside = 0; print; next }
+      inside && /^status:/ { print "status: " status; done = 1; next }
+      { print }' "$scratch" > "$staged"
+    mv "$staged" "$path"
+    ;;
+  *) usage ;;
+esac

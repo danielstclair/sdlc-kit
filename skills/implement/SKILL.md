@@ -14,66 +14,23 @@ when_to_use:
 
 On Codex, follow the [Codex runtime notes](../codex.md) for tool calls and skill paths.
 
-End-to-end workflow: Jira, Linear or GitHub issue ticket → branch → plan → TDD implementation → local commit → offer `/deliver`.
+End-to-end workflow: a local `LOCAL-<n>` file ticket or a Jira, Linear, GitHub or Sous ticket → branch → plan → TDD implementation → local commit → offer `/deliver`.
 
 **Arguments:** `$ARGUMENTS` — either:
-- `[KEY] [--worktree [repo-path]] [--no-prove]` → **ticket mode** (all steps; with `--worktree`, see **Worktree mode**; `--no-prove` skips step 9.6). `KEY` is a Jira or Linear key (`[A-Z]+-\d+`, e.g. `EXAMPLE-1234`) or `GH-<n>` for a GitHub issue, or
-- a failure diagnosis handed over by `deliver` → **fix mode** (see below), or
-- approved review items handed over by `pr-feedback` → **review mode** (see below).
+- `[KEY] [--worktree [repo-path]] [--no-prove]` → **ticket mode** (all steps; with `--worktree`, see [Modes](#modes); `--no-prove` skips step 9.6). `KEY` is a Jira, Linear or Sous key (`[A-Z]+-\d+`, e.g. `EXAMPLE-1234`), `LOCAL-<n>` for a file ticket in `.sdlc/tickets`, or `GH-<n>` for a GitHub issue, or
+- a failure diagnosis handed over by `deliver` → **fix mode**, or approved review items handed over by `pr-feedback` → **review mode** (see [Modes](#modes); ticket mode is the Steps below, and a mode file is read only when its trigger holds).
 
-Runs in one checkout, `DIR`: the worktree from **Worktree mode**, else the cwd's repo. It does not map a ticket to a repo or clone anything. Never rely on `cd` (a subagent's cwd resets between calls): use each tool's own dir flag (`git -C <DIR>`, `npm --prefix`, `pnpm -C`, `yarn --cwd`, `make -C`, `go -C`, `cargo --manifest-path`, `uv --directory`, `./gradlew -p`, `mvn -f`), absolute paths, or a `(cd <DIR> && …)` subshell when a tool has none.
+Runs in one checkout, `DIR`: the worktree from worktree mode, else the cwd's repo. It does not map a ticket to a repo or clone anything. Never rely on `cd` (a subagent's cwd resets between calls): use each tool's own dir flag (`git -C <DIR>`, `npm --prefix`, `pnpm -C`, `yarn --cwd`, `make -C`, `go -C`, `cargo --manifest-path`, `uv --directory`, `./gradlew -p`, `mvn -f`), absolute paths, or a `(cd <DIR> && …)` subshell when a tool has none.
 
-Two hard human gates: **plan approval** (before any code) and **commit confirmation** (before any commit). Pushing belongs to `deliver`. See **Unattended** for what replaces them in an `sdlc` run.
+Two hard human gates: **plan approval** (before any code) and **commit confirmation** (before any commit). Honor both even if the user seems in a hurry. Pushing belongs to `deliver`. [`modes/unattended.md`](modes/unattended.md) says what replaces them in an `sdlc` run.
 
-## Fix mode
-
-Entered when `deliver` hands over a diagnosis of red local checks. The work is already on its feature branch, possibly with uncommitted changes.
-- Skip steps 1.3 (clean tree), 2–4 (ticket, status, branch). Ticket key = first `[A-Z]+-\d+` in the branch name; call `fetch-ticket` only when a fix depends on acceptance criteria.
-- Step 5: a short fix plan covering each diagnosed failure — still a hard gate.
-- Steps 6–9 as normal. Skip step 10: return to `/deliver` once the suite is green.
-
-## Review mode
-
-Entered when `pr-feedback` hands over review items the user already approved at its verdict gate. The work is on the PR's head branch with a clean tree (apart from any repro tests `pr-feedback` left).
-- Skip steps 1.3, 2–5. No plan gate — the verdict table was the gate. Ticket key = first `[A-Z]+-\d+` in the branch name. `DIR` and `<base>` are the ones `pr-feedback` hands over.
-- Steps 6–7 as normal.
-- Step 8 per item: a bug item with a repro test uses it as the failing test; other bug items get a new failing test; rename/refactor/style items need no new test.
-- Step 9: run `deliver` step 3's local checks (test + lint + typecheck), not just the suite. Fix until green.
-- Step 10: no confirmation — commit `[KEY] address PR review feedback` with a body listing the items addressed, then `bash ${CLAUDE_PLUGIN_ROOT}/skills/sdlc/patch-id.sh <DIR> <base> refresh <KEY>` (the kit's own fix keeps the self-review verdict current). Skip the `/deliver` offer; return to `pr-feedback`.
-
-## Worktree mode
-
-`--worktree` runs ticket mode in an isolated worktree at `<MAIN>/.claude/worktrees/<KEY>`, with the app's local setup done first. The worktree stays after `deliver` so check-pr fixes and later review rounds land in it. Run W1–W3 after step 1.1, then continue at step 2 with `DIR` = `WT`: skip steps 1.2 and 1.3 (`WT` is a verified, clean work tree; the caller's cwd may be outside the repo) and step 4 (the branch exists). The key is required: no branch-name fallback, since the cwd's branch is not the ticket's. Return `WT` and the confirmed base to the caller.
-
-Never use `EnterWorktree` (inside a subagent it refuses, or targets the parent session's repo).
-
-### W1. Preflight
-
-1. `MAIN` = the repo path after `--worktree`, else `git rev-parse --show-toplevel`. `git -C <MAIN> rev-parse --is-inside-work-tree` fails → stop; ask for the repo path.
-2. Base branch = `git -C <MAIN> symbolic-ref refs/remotes/origin/HEAD` (short name). Confirm it (AskUserQuestion: "Base branch for <KEY>?" `<detected>` / other).
-3. `git -C <MAIN> fetch origin`.
-4. Prune finished worktrees: for each `git -C <MAIN> worktree list --porcelain` entry under `<MAIN>/.claude/worktrees/`, look up its branch's PR (`gh pr list --repo <org/name> --head <branch> --state all --json state --jq '.[0].state'`). `MERGED` → `git -C <MAIN> worktree remove <path>` then `git -C <MAIN> branch -D <branch>`. `CLOSED` → the same only when `git -C <MAIN> log --oneline <branch> --not --remotes` prints nothing; otherwise it holds unpushed work: list it in the report and keep it. A dirty tree refuses removal: list it in the report and keep it. A `locked` entry whose reason names a pid: `ps -p <pid>` finds nothing → `git -C <MAIN> worktree unlock <path>` first; a live pid → keep it.
-
-### W2. Create the worktree
-
-`WT` = `<MAIN>/.claude/worktrees/<KEY>`.
-
-- `WT` already exists (an earlier run of this ticket): if it is locked by a dead pid (`ps -p <pid>` finds nothing), `git -C <MAIN> worktree unlock <WT>`; a live pid → stop, another session owns it. Reuse it as is: its uncommitted changes are that earlier run's work on this ticket, so keep and build on them.
-- Branch `<KEY>` exists → `git -C <MAIN> worktree add <WT> <KEY>`.
-- Otherwise → `git -C <MAIN> worktree add --no-track -b <KEY> <WT> origin/<base>`.
-
-Done when `git -C <WT> rev-parse --abbrev-ref HEAD` prints `<KEY>`.
-
-### W3. App setup
-
-1. If the repo's `AGENTS.md`, `CLAUDE.md` or `CONTRIBUTING*` has a worktree or dev setup section, use exactly those steps (rewritten with dir flags/absolute paths).
-2. Otherwise build the list from the repo. Run it every time, even for non-code changes, since git hooks need the deps.
-   - **Deps** (each tracked lockfile: `package-lock.json`, `pnpm-lock.yaml`, `yarn.lock`, `bun.lock(b)`, `uv.lock`, `poetry.lock`, `Gemfile.lock`, `go.mod`, `Cargo.lock`; a workspace's root lockfile only; `<dir>` = its folder relative to the repo root): `bash ${CLAUDE_PLUGIN_ROOT}/skills/implement/setup-deps.sh <MAIN>/<dir> <WT>/<dir>`. Non-npm lockfiles get the ecosystem's frozen install (pnpm/yarn/bun with the `.nvmrc` node when one exists); an unknown one prints an OK skip line. For `package-lock.json` the script puts the `.nvmrc` node first on PATH, then clones `node_modules` from main when the lockfiles match, else bun install + `relink-npm-layout.mjs` (npm's exact layout, dependency install scripts the npm way), else `npm ci`, falling back on its own. Exit 2 = a gap in the repo's LavaMoat `allowScripts` policy (npm fails identically): report it and stop. Never probe for bun, and never call node/npm by an nvm path yourself (npm's `#!/usr/bin/env node` shebang runs whatever node PATH has).
-   - **Env files**: plain `git worktree add` ignores `.worktreeinclude`, so this step does its job. `<MAIN>/.worktreeinclude` exists → copy exactly the gitignored files it matches (gitignore syntax, the same file Claude Code's own worktrees honor), listed by `comm -12 <(git -C <MAIN> ls-files -oi --exclude-from=<MAIN>/.worktreeinclude | sort) <(git -C <MAIN> ls-files -oi --exclude-standard | sort)`; `mkdir -p` + `cp` each to the same relative path under `<WT>`. No `.worktreeinclude` → Glob `<MAIN>/**/.env*` (skip dependency dirs) and `cp` each gitignored one the same way. Do the copy yourself; never hand it back to the user to run.
-   - **Sample files**: for each tracked `*.sample` in the repo (e.g. `env.json.sample`; Glob `<WT>/**/*.sample`, skip dependency dirs like `node_modules`, `vendor`, `.venv`) whose target (the name without `.sample`) is missing in `<WT>` and in `<MAIN>`, `cp` the sample to the target. CI does the same; without it typecheck fails on e.g. `Cannot find module '../../env.json'`. A target that exists in `<MAIN>` but is gitignored is copied by **Env files** instead.
-   - docker-compose services: leave them — the main checkout's containers are shared.
-
-Confirm the setup list once (AskUserQuestion: "Run this setup?" run / skip), run it. Done when every step exits 0.
+## Modes
+| Mode | Trigger | Read |
+|---|---|---|
+| Fix | `deliver` hands over red local checks | [`modes/fix.md`](modes/fix.md) |
+| Review | `pr-feedback` hands over approved review items | [`modes/review.md`](modes/review.md) |
+| Worktree | `--worktree` | [`modes/worktree.md`](modes/worktree.md) (W1–W3, after step 1.1) |
+| Unattended | inside an `sdlc` run past its gate | [`modes/unattended.md`](modes/unattended.md) (the fixed answer to every gate) |
 
 ## Steps
 
@@ -81,9 +38,9 @@ Follow in order. Do not skip steps. Stop and surface the problem whenever a prec
 
 ### 1. Preflight
 
-1. Ticket key = the first argument when it matches `[A-Z]+-\d+` or `GH-\d+`, else (not in **Worktree mode**) the first such key in `git branch --show-current`. Neither → stop and ask for a key.
+1. Ticket key = the first argument when it matches `[A-Z]+-\d+` (this includes `LOCAL-<n>`) or `GH-\d+`, else (not in worktree mode) the first such key in `git branch --show-current`. Neither → stop and ask for a key.
 2. Confirm you are inside a git repo: `git rev-parse --is-inside-work-tree`. If not, stop — tell the user to `cd` into the target repo.
-3. Check for a clean working tree: `git status --porcelain`. If dirty, **stop**, show `git status`, and let the user decide (stash / commit / abort). Do not proceed on a dirty tree.
+3. Check for a clean working tree: `git status --porcelain -- ':(top,exclude).sdlc'` (file tickets under `.sdlc/` are not work). If dirty, **stop**, show `git status`, and let the user decide (stash / commit / abort). Do not proceed on a dirty tree.
 
 ### 2–3. Fetch the ticket and set status
 
@@ -99,25 +56,14 @@ Apply the **`fetch-ticket`** skill with the key and `--start`. It distills the t
 
 ### 5. Plan — HARD GATE
 
-Build an implementation plan from the ticket. Apply the **`superpowers:writing-plans`** skill for structure, but skip its plan-file save and execution handoff: the plan goes through ExitPlanMode below and this skill does the execution. Include an **Interface** section: each file to create or change, with the exported names and signatures (functions, component props, endpoints) the tests will call. Start from the ticket's `## Interface` section when it has one. End the section with a `Seams:` line: the public boundary the tests will call (ideally one, the highest that still observes the AC behavior), with a one-line note on what it catches and what it misses. Tests go only through the Interface at these seams, never against internals. A `T#`'s test file may be the seam's test file. Step 8's test author sees only this section of the plan.
-- Plan approval below is also the seam confirmation `mattpocock-skills:tdd` asks for; do not ask again.
+Build an implementation plan from the ticket. Apply the `plan` step per [`builtin.md`](builtin.md) (configured skill, else `superpowers:writing-plans` when it is in the session's skill list, else the builtin plan) for structure, skipping any plan-file save and execution handoff: the plan goes through ExitPlanMode below and this skill does the execution. Include an **Interface** section: each file to create or change, with the exported names and signatures (functions, component props, endpoints) the tests will call. Start from the ticket's `## Interface` section when it has one. End the section with a `Seams:` line: the public boundary the tests will call (ideally one, the highest that still observes the AC behavior), with a one-line note on what it catches and what it misses. Tests go only through the Interface at these seams, never against internals. A `T#`'s test file may be the seam's test file. Step 8's test author sees only this section of the plan.
+- Plan approval below is also the seam confirmation a `tdd` skill asks for; do not ask again.
 - Ask clarifying questions on **both** the feature behaviour and the **test approach** (what gets tested, at what level) before finalizing.
 - Present the plan via **ExitPlanMode** and wait for approval. Do not write any code until the plan is approved.
 
 ### 6. Test command discovery
 
-Determine how to run tests (and lint/typecheck/build, which `deliver` reuses) for this repo, first match wins:
-1. Repo agent docs: `AGENTS.md`, `CLAUDE.md`, `CONTRIBUTING*`.
-2. CI workflow steps (`.github/workflows/*`, `.gitlab-ci.yml`, `.circleci/`, `Jenkinsfile`): copy the commands CI runs.
-3. Manifests:
-   - `package.json` scripts, run with the lockfile's manager: `package-lock.json` → npm, `pnpm-lock.yaml` → pnpm, `yarn.lock` → yarn, `bun.lockb`/`bun.lock` → bun
-   - `Makefile` / `justfile` / `Taskfile.yml` → their `test` / `lint` / `check` targets
-   - `pyproject.toml` / `tox.ini` / `noxfile.py` → `pytest` via `uv run`, `poetry run`, `tox` or `nox` (whichever the repo uses)
-   - `Cargo.toml` → `cargo test`; `go.mod` → `go test ./...`
-   - `build.gradle(.kts)` → `./gradlew test`; `pom.xml` → `./mvnw test` (or `mvn test`)
-   - `*.sln` / `*.csproj` → `dotnet test`; `Gemfile` → `bundle exec rspec` / `rake test`; `mix.exs` → `mix test`; `Package.swift` → `swift test`; `composer.json` → its `test` script or `vendor/bin/phpunit`
-   - `*.xcodeproj` / `*.xcworkspace` → `xcodebuild test` or the repo's `fastlane` lane
-4. Confirm the resolved command once (AskUserQuestion: "Test command?" `<resolved>` / other) before running it.
+Determine how to run tests (and lint/typecheck/build, which `deliver` reuses) for this repo by the first match in [`test-command.md`](test-command.md). Confirm the resolved command once (AskUserQuestion: "Test command?" `<resolved>` / other) before running it.
 
 ### 7. Baseline tests
 
@@ -125,7 +71,7 @@ Skip when the base branch's latest CI run of the unit-test workflow is green (`g
 
 ### 8. Implement (TDD)
 
-Apply the **`mattpocock-skills:tdd`** skill. In this loop run only the tests related to the files you touch (Jest: `--findRelatedTests <files>`; pytest: the test paths or `-k`; Go: `go test ./<pkg>`; Cargo: `cargo test <name>`; Gradle: `--tests <pattern>`); the full suite waits for step 9.
+Apply the `tdd` step per [`builtin.md`](builtin.md) (configured skill, else `mattpocock-skills:tdd` when it is in the session's skill list, else the builtin TDD loop). In this loop run only the tests related to the files you touch (Jest: `--findRelatedTests <files>`; pytest: the test paths or `-k`; Go: `go test ./<pkg>`; Cargo: `cargo test <name>`; Gradle: `--tests <pattern>`); the full suite waits for step 9.
 
 Every test that covers a `T#` carries the ID in its name (e.g. `it('T2 rejects an expired token', …)`). `deliver` step 3 traces T#s by that name.
 
@@ -149,7 +95,7 @@ Run the **full** test suite. Fix any regressions until green. Do not proceed to 
 
 ### 9.5. Self-review
 
-Ticket mode only (fix and review modes skip it). Catches what PR bots would flag, before the PR exists. Two axes, kept apart so one cannot mask the other (the `mattpocock-skills:code-review` split; do not invoke that skill, it asks questions and has no unattended mode).
+Ticket mode only (fix and review modes skip it). Catches what PR bots would flag, before the PR exists. Two axes, kept apart so one cannot mask the other (a spec and standards split; a configured `skills.review` skill replaces this step's reviewers, per [`builtin.md`](builtin.md), and absent means the two reviewers below).
 
 1. **Reviewers.** Spawn two fresh subagents in parallel, in one message (`subagent_type: "general-purpose"`, descriptions `"Spec review <KEY>"` and `"Standards review <KEY>"`). Give each only `DIR`, the base branch and its axis brief below — not your plan or reasoning, so its read isn't anchored on yours. Each reviews `git -C <DIR> diff origin/<base>` plus untracked files, reading surrounding code as needed.
    - **Spec** (also given the ACs and `T#`s verbatim): an AC missing or only partly met; behavior nobody asked for; implemented but wrong — wrong logic, unhandled edge cases (null/empty/async/error paths), broken callers of changed functions, tests that pass without exercising the behavior.
@@ -179,19 +125,5 @@ Only after the full suite is green:
 
 ## Notes
 
-- Reuse sibling skills as lenses; do not duplicate their rules: `fetch-ticket`, `superpowers:writing-plans`, `mattpocock-skills:tdd`, `commit-messages`.
-- Honor the two hard gates (plan approval, commit confirmation) even if the user seems in a hurry.
+- Reuse sibling skills as lenses; do not duplicate their rules: `fetch-ticket`, `commit-messages`, and the `plan` and `tdd` steps of [`builtin.md`](builtin.md). No other plugin is required.
 - Keep the main context lean — distill ticket payloads rather than pasting them whole.
-
-## Unattended
-
-Unattended = inside an [unattended run](../sdlc/SKILL.md#unattended-runs) past its gate. Inside such a run every gate above has one fixed answer; never ask:
-- Step 4.2 and W1.2: base branch = `origin/HEAD`.
-- W3: run the setup list as built.
-- Step 5: plan from the ticket's ACs, `T#`s and `## Interface`; derive `Seams:` from the ticket's `## Interface`; no ExitPlanMode, no clarifying questions.
-- Step 6: use the resolved test command.
-- Step 8.3: a test that contradicts its AC → hard stop (ticket ambiguous).
-- Step 8 testless: manual-only ACs go under Manual checks (the approval at the run's gate covers them). Any other AC with no possible automated test → hard stop.
-- Step 9.6: prove-it runs under its own `## Unattended` section; a second `pass: false` → hard stop with the findings and evidence dir.
-- Step 10: commit, then return to the calling run (`sdlc` or `stc-mode`) without offering `/deliver`.
-- Fix mode step 5: no gate; apply the fix plan.

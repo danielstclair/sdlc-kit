@@ -50,7 +50,7 @@ check "unknown repo exits 1" '! bash $RUN repo org/nope >/dev/null'
 
 echo "# tracker"
 TRACKER="$PLUGIN/skills/sdlc/tracker.sh"
-check "defaults to Jira" '[ "$(SDLC_TRACKER= bash "$TRACKER" "$A")" = jira ]'
+check "defaults to Jira when acli is authed" '[ "$(SDLC_TRACKER= bash "$TRACKER" "$A")" = jira ]'
 printf '%s\n' 'Issue tracker: linear' > "$A/CLAUDE.md"
 check "reads the Claude setting" '[ "$(SDLC_TRACKER= bash "$TRACKER" "$A")" = linear ]'
 printf '%s\n' 'Issue tracker: Jira' > "$A/AGENTS.md"
@@ -66,6 +66,14 @@ check "bold GitHub Issues line → github" '[ "$(SDLC_TRACKER= bash "$TRACKER" "
 check "SDLC_TRACKER=github → github" '[ "$(SDLC_TRACKER=github bash "$TRACKER" "$B")" = github ]'
 printf '%s\n' 'Issue tracker: githubber' > "$C/CLAUDE.md"
 check "unknown tracker word → jira" '[ "$(SDLC_TRACKER= bash "$TRACKER" "$C")" = jira ]'
+mkdir -p "$T/unauthed"
+printf '#!/bin/sh\nexit 1\n' > "$T/unauthed/acli"
+chmod +x "$T/unauthed/acli"
+N="$T/noconfig"; mkdir -p "$N"; git -C "$N" init -q -b main
+check "no config and acli not authed → file" '[ "$(PATH=$T/unauthed:$PATH SDLC_TRACKER= bash "$TRACKER" "$N")" = file ]'
+check "unknown tracker word with acli not authed → file" 'printf "%s\n" "Issue tracker: githubber" > $N/CLAUDE.md; [ "$(PATH=$T/unauthed:$PATH SDLC_TRACKER= bash "$TRACKER" "$N")" = file ]; rc=$?; rm $N/CLAUDE.md; [ $rc = 0 ]'
+check "explicit Issue tracker: jira beats the acli probe" 'printf "%s\n" "Issue tracker: jira" > $N/AGENTS.md; [ "$(PATH=$T/unauthed:$PATH SDLC_TRACKER= bash "$TRACKER" "$N")" = jira ]; rc=$?; rm $N/AGENTS.md; [ $rc = 0 ]'
+check "preflight on a no-config repo without authed acli passes on file" 'out=$(PATH=$T/unauthed:$PATH SDLC_TRACKER= HOME=$T/home bash $PRE "$N"); [ $? = 0 ] && grep -q "tracker: file (default)" <<<"$out" && ! grep -q acli <<<"$out"'
 
 echo "# preflight"
 check "git push:* matches a bare push" 'bash $PRE match "Bash(git push:*)" "git push" >/dev/null'
@@ -312,6 +320,11 @@ chmod +x "$T/bin/sous"
 printf 'AT-THE-PASS: {"key":"S-1","pr":"https://github.com/org/a/pull/9","wt":"%s","base":"main"}\n' "$WT" | bash "$RUN" pass S-1 >/dev/null
 check "pass writes a local Sous task as the ticket" 'grep -q "^# S-1: Plate it" $SDLC_FACTORY_HOME/expo/S-1.ticket.md && grep -q "AC1 hot" $SDLC_FACTORY_HOME/expo/S-1.ticket.md'
 rm "$T/bin/sous"
+mkdir -p "$A/.sdlc/tickets"
+printf -- '---\ntitle: Plate it\nstatus: in-progress\n---\n\nAC1 hot\n' > "$A/.sdlc/tickets/LOCAL-1.md"
+printf 'AT-THE-PASS: {"key":"LOCAL-1","pr":"https://github.com/org/a/pull/10","wt":"%s","base":"main"}\n' "$WT" | bash "$RUN" pass LOCAL-1 >/dev/null
+check "pass writes a file ticket from the main checkout as the ticket" 'grep -q "^title: Plate it" $SDLC_FACTORY_HOME/expo/LOCAL-1.ticket.md && grep -q "AC1 hot" $SDLC_FACTORY_HOME/expo/LOCAL-1.ticket.md'
+rm -r "$A/.sdlc"
 out=$(printf 'Two issues.\nEXPO: {"findings":[{"item":"plate.txt:1 — cold","kind":"defect","why":"w","fix":"f"},{"item":"AC2 untested","kind":"order","why":"w","fix":"f"}]}\n' | bash "$RUN" expo A-2)
 check "expo stores findings and moves to fixing-review" '[ "$out" = "A-2 expo: 2 findings" ] && [ "$(stage A-2)" = fixing-review ] && [ "$(run A-2 expo.findings)" = 2 ]'
 check "expo-take hands findings over once" '[ "$(bash $RUN expo-take A-2 | jq length)" = 2 ] && [ "$(bash $RUN expo-take A-2)" = "[]" ]'

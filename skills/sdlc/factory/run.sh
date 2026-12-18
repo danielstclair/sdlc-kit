@@ -240,6 +240,7 @@ pass() {
   bash "$PLUGIN_ROOT/skills/sdlc/patch-id.sh" "$wt" "$base" > "$H/expo/$key.patch"
   case "$key:$(bash "$PLUGIN_ROOT/skills/sdlc/tracker.sh" "$wt" "$key")" in
     GH-*) bash "$PLUGIN_ROOT/skills/fetch-ticket/gh-issue.sh" "$key" "$wt" ;;
+    *:file) bash "$PLUGIN_ROOT/skills/sdlc/ticket-file.sh" "$wt" show "$key" ;;
     *:jira) acli jira workitem view "$key" --fields summary,description --json | jq -r -f "$PLUGIN_ROOT/skills/fetch-ticket/adf.jq" ;;
     *:sous) "$(command -v sous || ls "$HOME/Applications/Sous.app/Contents/Helpers/sous" /Applications/Sous.app/Contents/Helpers/sous 2>/dev/null | head -1)" show "$key" | jq -r '"# \(.id): \(.title)\n\n\(.notes // "")"' ;;
   esac > "$H/expo/$key.ticket.md" 2>/dev/null

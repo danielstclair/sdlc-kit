@@ -9,7 +9,7 @@ On Codex, follow the [Codex runtime notes](../codex.md) for tool calls and skill
 **Arguments:** the `/sdlc` arguments — one of:
 - `status` → `bash $RUN status`; print its output, then the **Status** extras.
 - `retry KEY` → `bash $RUN retry KEY`, then step 5 for it. `cancel KEY` → stop its `cook-KEY` and `expo-KEY` workers, then run `bash $RUN cancel KEY` to disarm the guard. If a live worker is owned by another session, direct the user to cancel it from that session. `clear` → `bash $RUN clear`. `away off` → `bash $RUN away off`. Print the output.
-- Optional `--away` (see **Away mode**), optional `MAX=n` (`1`–`3`, machine-wide; asked for at step 4 when omitted), then any mix of ticket keys (Jira, Linear, Sous or GitHub `GH-<n>`, which resolves in the cwd repo unless given `@path`), `KEY@/abs/repo/path`, and quoted descriptions.
+- Optional `--away` (see **Away mode**), optional `MAX=n` (`1`–`3`, machine-wide; asked for at step 4 when omitted), then any mix of ticket keys (Jira, Linear, Sous, file `LOCAL-<n>` or GitHub `GH-<n>`; the last two resolve in the cwd repo unless given `@path`), `KEY@/abs/repo/path`, and quoted descriptions.
 - `resume` → re-queue runs orphaned by a crash, reboot or closed session: step 5.
 
 ## Codex dispatch
@@ -70,12 +70,13 @@ Above every preview's reply line add: `Approving queues this ticket for an auton
 First match wins:
 1. `KEY@path` → that path.
 2. The ticket's `Repo: <org>/<name>` Pointers line → `bash $RUN repo <org>/<name>` (looks in `repos.json`, else scans `SDLC_REPO_ROOTS`, colon-separated, for a checkout whose `origin` matches, and caches it). Exit 1 = not found.
+   File ticket (`LOCAL-<n>`): the ticket exists only in the repo it was written in, so skip this rule: the cwd repo (rule 3) unless given `@path`.
    Sous ticket with no such line: the `repo` of its one linked PR (`mcp__sous__get_task` `pull_requests`), resolved the same way; none or several → next.
 3. The cwd repo: `git rev-parse --show-toplevel`.
 
 ### 3. Preflight once per key
 
-For each `KEY@dir`: `bash $RUN preflight <dir> <KEY>` — per key, not per repo, because one repo's keys can resolve to different trackers (a local Sous task beside Jira tickets). Exit 1 → drop that key and print its output verbatim (each `FAIL` line carries its fix). Print `WARN`/`INFO` lines too: `INFO` lists the repo's Bash `deny`/`ask` rules the guard will enforce, so the human knows which prompts to expect.
+For each `KEY@dir`: `bash $RUN preflight <dir> <KEY>` — per key, not per repo, because one repo's keys can resolve to different trackers (a local Sous task or a file ticket beside Jira tickets). Exit 1 → drop that key and print its output verbatim (each `FAIL` line carries its fix). Print `WARN`/`INFO` lines too: `INFO` lists the repo's Bash `deny`/`ask` rules the guard will enforce, so the human knows which prompts to expect.
 
 ### 4. Enqueue
 
@@ -98,7 +99,7 @@ Then `bash $RUN away on` when the arguments had `--away`, else `bash $RUN away o
 Stdin below is the worker's final message, passed as `<<'EOF'` … `EOF`.
 
 **Cook ends with an `AT-THE-PASS:` line** → the pass:
-1. Pipe it into `bash $RUN pass <KEY>`. It prints `ticket:`, `diff:` and `wt:` paths. The ticket file comes from `acli` (Jira) or `gh-issue.sh` (`GH-<n>`); when it says unavailable and a tracker MCP can fetch it (e.g. Linear `get_issue`), overwrite it with the summary and description first.
+1. Pipe it into `bash $RUN pass <KEY>`. It prints `ticket:`, `diff:` and `wt:` paths. The ticket file comes from `ticket-file.sh show` (`LOCAL-<n>`), `acli` (Jira) or `gh-issue.sh` (`GH-<n>`); when it says unavailable and a tracker MCP can fetch it (e.g. Linear `get_issue`), overwrite it with the summary and description first.
 2. Spawn `Agent(name: "expo-<KEY>", subagent_type: "sdlc-kit:expo", description: "expo <KEY>", prompt: "ticket: <path>\ndiff: <path>\nwt: <path>")` in the background. Give it nothing else: its value is a read the cook's reasoning did not shape.
 3. `pass` exits 1 → skip the expediter: `SendMessage(to: "cook-<KEY>")` with "No expediter this run (<its output>). Resume from sdlc phase 3.5." The slot stays the cook's.
 

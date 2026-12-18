@@ -1,5 +1,5 @@
 # shellcheck shell=bash
-# Shared by guard.sh, on-pr-create.sh, preflight.sh, agent-team/away.sh and stc-mode/run.sh. Source it; it defines functions only.
+# Shared by guard.sh, on-pr-create.sh, preflight.sh, agent-team/away.sh and sdlc/chain/run.sh. Source it; it defines functions only.
 
 # Directory a tool call acts on. In-session sdlc-factory workers share the parent session's cwd,
 # so the repo comes from a tool's dir flag (`git -C`, `npm --prefix`, `yarn --cwd`, `cargo --manifest-path`, …),
@@ -16,6 +16,22 @@ target_dir() {
   [ -n "$d" ] || d=$cwd
   while [ -n "$d" ] && [ "$d" != / ] && [ ! -d "$d" ]; do d=$(dirname "$d"); done
   echo "${d:-.}"
+}
+
+main_checkout() {
+  local top git_dir common_dir worktree
+  top=$(git -C "$1" rev-parse --show-toplevel 2>/dev/null) || { echo "$1"; return; }
+  git_dir=$(git -C "$1" rev-parse --path-format=absolute --git-dir)
+  common_dir=$(git -C "$1" rev-parse --path-format=absolute --git-common-dir)
+  [ "$git_dir" = "$common_dir" ] && { echo "$top"; return; }
+  worktree=$(git config --file "$common_dir/config" core.worktree 2>/dev/null)
+  if [ -n "$worktree" ]; then
+    (cd "$common_dir" && cd "$worktree" && pwd -P)
+  elif [ "$(basename "$common_dir")" = .git ]; then
+    dirname "$common_dir"
+  else
+    git -C "$1" worktree list --porcelain | sed -n '1s/^worktree //p'
+  fi
 }
 
 branch_key() { git -C "$1" rev-parse --abbrev-ref HEAD 2>/dev/null | grep -oE '[A-Z]+-[0-9]+' | head -1; }

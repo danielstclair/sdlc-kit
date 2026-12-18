@@ -22,7 +22,7 @@ External feedback is a suggestion to verify, not an order. Bots and humans are t
 
 **Arguments:** $ARGUMENTS — first match wins:
 - a PR URL (`https://github.com/<owner>/<repo>/pull/<n>`) or bare number
-- a ticket key (`[A-Z]+-\d+`, Jira or Linear; GitHub issue `GH-<n>`)
+- a ticket key (`[A-Z]+-\d+`, Jira, Linear or Sous; file ticket `LOCAL-<n>`; GitHub issue `GH-<n>`)
 - nothing → the current branch's PR
 
 `--dir <checkout>` (check-pr passes its `REPO_DIR`) names the checkout to work in. Without it, `DIR` = `git rev-parse --show-toplevel`. Every git command below runs as `git -C <DIR> …`: a caller's cwd is often not the checkout.
@@ -47,7 +47,7 @@ URL → extract `OWNER`, `REPO`, `PR`. Bare number → `PR=$ARG`, repo from `gh 
 
 #### 1b. Resolve PR from ticket (Haiku subagent — only if a ticket ID was given)
 
-Tracker = `bash ${CLAUDE_PLUGIN_ROOT}/skills/sdlc/tracker.sh . <TICKET_ID>` (`jira` | `linear` | `github` | `sous`). **GitHub:** skip the subagent — `gh pr list --repo <owner/repo> --state open --limit 100 --json number,headRefName,body --jq '.[] | select((.headRefName | test("GH-<n>\\b"; "i")) or (.body | test("(?i)(close[sd]?|fix(e[sd])?|resolve[sd]?) #<n>\\b"))) | .number'`. **Linear:** skip the subagent — call `mcp__linear-server__get_issue` (`id: <TICKET_ID>`, `fields: ["attachments", "gitBranchName", "status"]`) and take the GitHub PR from its attachments, else the open PR of branch `<TICKET_ID>` or `gitBranchName`. **Sous:** skip the subagent — `mcp__sous__list_pull_requests` (`task: <TICKET_ID>`, `open: true`); one → its `repo` and `number`, several → ask. **Jira:** as below.
+Tracker = `bash ${CLAUDE_PLUGIN_ROOT}/skills/sdlc/tracker.sh . <TICKET_ID>` (`jira` | `linear` | `github` | `sous` | `file`). **File:** skip the subagent — a file ticket has no PR link, so the PR is the open one of branch `<TICKET_ID>`: `gh pr list --repo <owner/repo> --head <TICKET_ID> --state open --json number --jq '.[0].number'`. **GitHub:** skip the subagent — `gh pr list --repo <owner/repo> --state open --limit 100 --json number,headRefName,body --jq '.[] | select((.headRefName | test("GH-<n>\\b"; "i")) or (.body | test("(?i)(close[sd]?|fix(e[sd])?|resolve[sd]?) #<n>\\b"))) | .number'`. **Linear:** skip the subagent — call `mcp__linear-server__get_issue` (`id: <TICKET_ID>`, `fields: ["attachments", "gitBranchName", "status"]`) and take the GitHub PR from its attachments, else the open PR of branch `<TICKET_ID>` or `gitBranchName`. **Sous:** skip the subagent — `mcp__sous__list_pull_requests` (`task: <TICKET_ID>`, `open: true`); one → its `repo` and `number`, several → ask. **Jira:** as below.
 
 Spawn a subagent (`subagent_type: "general-purpose"`, `model: "haiku"`, description `"Fetch Jira ticket PR link"`) with:
 
@@ -70,7 +70,7 @@ Extract the PR from the URL, or from the branch's open PR. Nothing found → fal
 gh pr view ${PR} --repo ${OWNER}/${REPO} --json title,headRefName,baseRefName,state
 ```
 
-`git -C <DIR> rev-parse --abbrev-ref HEAD` must equal `headRefName`, and `git -C <DIR> status --porcelain` must be empty. Otherwise **stop** and report — changes are made and pushed from this checkout. `<base>` = `baseRefName`.
+`git -C <DIR> rev-parse --abbrev-ref HEAD` must equal `headRefName`, and `git -C <DIR> status --porcelain -- ':(top,exclude).sdlc'` must be empty. Otherwise **stop** and report — changes are made and pushed from this checkout. `<base>` = `baseRefName`.
 
 ### 2. Fetch feedback (Sonnet subagent)
 
@@ -121,7 +121,7 @@ Spawn a subagent (`subagent_type: "general-purpose"`, `model: "opus"`, descripti
 
   > You are verifying PR review feedback before anyone acts on it. Assume each item may be wrong until the code proves otherwise.
   >
-  > Context: `gh pr diff <PR> --repo <OWNER>/<REPO>`, the repo's `CLAUDE.md`, and the ticket (Jira, Linear or GitHub issue) if the branch name contains a key.
+  > Context: `gh pr diff <PR> --repo <OWNER>/<REPO>`, the repo's `CLAUDE.md`, and the ticket (file, Jira, Linear, Sous or GitHub issue) if the branch name contains a key.
   >
   > For each item, reading the code at the current HEAD:
   > 1. Is the claim factually true — does the bug/issue actually exist here?
@@ -181,4 +181,4 @@ Return (and print):
 
 ## Unattended
 
-Unattended = inside an [unattended run](../sdlc/SKILL.md#unattended-runs) past its gate. Step 4 prints the table and does not wait: apply `valid`/`partial`, skip `invalid`/`needs-human` (both still get replies in step 6). Step 1d's dirty-tree or wrong-branch stop stays a hard stop.
+Unattended = inside an [unattended run](../sdlc/autonomous.md#unattended-runs) past its gate. Step 4 prints the table and does not wait: apply `valid`/`partial`, skip `invalid`/`needs-human` (both still get replies in step 6). Step 1d's dirty-tree or wrong-branch stop stays a hard stop.

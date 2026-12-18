@@ -1,6 +1,6 @@
 ---
 name: create-ticket
-description: "Create or update a Jira, Linear, GitHub or Sous ticket an agent can pick up cold: context, testable acceptance criteria, test plan, pointers. Labels it ready-for-agent or ready-for-human."
+description: "Create or update a local markdown, Jira, Linear, GitHub or Sous ticket an agent can pick up cold: context, testable acceptance criteria, test plan, pointers. Labels it ready-for-agent or ready-for-human."
 argument-hint: "[\"what to build\" | KEY to update]"
 when_to_use:
   - create a jira ticket
@@ -25,17 +25,19 @@ when_to_use:
   - edit acceptance criteria
 ---
 
-# Ticket (Jira, Linear, GitHub or Sous)
+# Ticket (file, Jira, Linear, GitHub or Sous)
 
 On Codex, follow the [Codex runtime notes](../codex.md) for tool calls and skill paths.
 
-Create or update a Jira issue via the `acli` CLI, a Linear issue via the Linear MCP, a GitHub issue via `gh`, or a Sous task via the Sous MCP.
+Create or update a markdown ticket file under `.sdlc/tickets` (no account needed), a Jira issue via the `acli` CLI, a Linear issue via the Linear MCP, a GitHub issue via `gh`, or a Sous task via the Sous MCP.
 
 **Repo config:** default Jira project and components, Linear team and Sous project come from the repo's `.claude/sdlc.json` (`jq -r ".jira.project, .jira.components, .linear.team, .sous.project" <repo>/.claude/sdlc.json`), else from a `Jira project: <KEY>` / `Jira components: <a, b>` / `Linear team: <key>` / `Sous project: <KEY>` line in `AGENTS.md` or `CLAUDE.md`; none → ask the user. **Jira site:** the `Site:` line of `acli jira auth status` (else the `url` from Atlassian MCP `getAccessibleAtlassianResources`); ticket URLs are `https://<site>/browse/<KEY>`.
 
-**Tracker:** run `bash ${CLAUDE_PLUGIN_ROOT}/skills/sdlc/tracker.sh . [<KEY>]` (the key when updating) — `jira`, `linear`, `github` or `sous` (env `SDLC_TRACKER`, then a task in a local Sous project, then `tracker` in the repo’s `.claude/sdlc.json`, then an `Issue tracker:` line in its `AGENTS.md` or `CLAUDE.md`, default `jira`). A Jira/Linear/GitHub issue URL the user gives overrides it. The template, AC/testing rules, quality gate and Create step 1 are the same for all; for Linear, GitHub or Sous, read `trackers/<tracker>.md` next to this file and apply it in place of the Jira-specific fields; every tracker's create and update commands live in its `trackers/<tracker>.md`.
+**Tracker:** run `bash ${CLAUDE_PLUGIN_ROOT}/skills/sdlc/tracker.sh . [<KEY>]` (the key when updating) — `file`, `jira`, `linear`, `github` or `sous` (env `SDLC_TRACKER`, then a task in a local Sous project, or a `LOCAL-<n>` key with a file in `.sdlc/tickets` (that one beats the env), then `tracker` in the repo’s `.claude/sdlc.json`, then an `Issue tracker:` line in its `AGENTS.md` or `CLAUDE.md`, then `jira` when `acli jira auth status` succeeds, else `file`). A Jira/Linear/GitHub issue URL the user gives overrides it. The template, AC/testing rules, quality gate and Create step 1 are the same for all; for file, Linear, GitHub or Sous, read `trackers/<tracker>.md` next to this file and apply it in place of the Jira-specific fields; every tracker's create and update commands live in its `trackers/<tracker>.md`.
 
 **The reader is another agent with none of this session's context.** It will run `/implement KEY` from inside a repo: it reads the description, writes one failing test per acceptance criterion, and `review` later grades the diff against the same criteria. Everything that agent needs must be in the ticket.
+
+File tickets live in `<repo>/.sdlc/tickets/LOCAL-<n>.md`. Users may gitignore `.sdlc/tickets` to keep tickets local or commit it to share them; leave that choice to them.
 
 If any `acli` command fails with an auth error, tell the user to run `! acli jira auth login`. A Linear MCP auth error → `/mcp` → re-auth Linear. A `gh` auth error → `! gh auth login`. A Sous MCP error → `/mcp` → reconnect sous.
 
@@ -72,7 +74,7 @@ The quality gate and Readiness pre-checks still run first, and still block: a fa
 
 Draft the description in markdown. Omit optional sections that would be empty.
 
-Use [`template.md`](template.md) next to this file: its sections, in its order. Engineers fill in the same file by hand and pass it as `/sdlc @ticket.md`, so a filled-in template is already a draft: keep its content and only fill gaps.
+Use [`template.md`](template.md) next to this file: its sections, in its order. Engineers fill in the same file by hand and pass it as `/sdlc @ticket.md` (it is imported as a `LOCAL-<n>` ticket), so a filled-in template is already a draft: keep its content and only fill gaps.
 
 Variants by issue type:
 - **Bug**: replace Goal with `## Steps to reproduce`, `## Expected`, `## Actual`. Include an AC proving the bug is fixed and a regression test.
@@ -123,8 +125,8 @@ On failure, show the failed checks as a checklist and ask the user for the missi
 Run in Create step 1, and from `sdlc` check mode on an existing ticket. Not for Epics. Read-only apart from the label.
 
 **Pre-checks** — each hit goes to the user (AskUserQuestion) before going on:
-1. **Already implemented?** Grep the repo for the domain concept the ACs describe (its names, routes, messages, config keys). The behavior already exists → show where (file:line).
-2. **Previously rejected?** Read `.out-of-scope/*.md` only when that dir exists. Search the tracker for a closed match on the same terms: Jira `acli jira workitem search --jql "project = <P> AND resolution = \"Won't Do\" AND text ~ \"<terms>\"" --json` (double-quoted, so the apostrophe in `Won't` survives the shell); Linear `list_issues` (`query: <terms>`, `state: canceled`); GitHub `gh issue list --repo <owner/repo> --state closed --search "<terms> reason:not-planned"`; Sous `sous search "<terms>" --project <KEY> --archived` (discarded or archived tasks). A match → show it and why it was dropped.
+1. **Already implemented?** Grep the repo for the domain concept the ACs describe (its names, routes, messages, config keys). On the file tracker, exclude `.sdlc/tickets` and the ticket's own `<KEY>`: the ticket text describes the concept and would always match. The behavior already exists → show where (file:line).
+2. **Previously rejected?** Read `.out-of-scope/*.md` only when that dir exists. Search the tracker (the file tracker has no closed or won't-do state: skip the tracker search) for a closed match on the same terms: Jira `acli jira workitem search --jql "project = <P> AND resolution = \"Won't Do\" AND text ~ \"<terms>\"" --json` (double-quoted, so the apostrophe in `Won't` survives the shell); Linear `list_issues` (`query: <terms>`, `state: canceled`); GitHub `gh issue list --repo <owner/repo> --state closed --search "<terms> reason:not-planned"`; Sous `sous search "<terms>" --project <KEY> --archived` (discarded or archived tasks). A match → show it and why it was dropped.
 3. **Bug reproduces?** Bugs only: run the repro through the scoped test command (or the Steps to reproduce command). It passes → the bug isn't shown yet; ask before writing it up.
 
 **Classify**, then label the ticket with the kit-owned label (create the label when the tracker lacks it):
