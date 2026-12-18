@@ -7,12 +7,13 @@
 #   asks.sh add [--ledger L] [--dir D] < ask.json      → prints the new id (A<n>). ask.json:
 #       {"words":"<the user's words verbatim, or the picked option's label + description>","kind":"goal|constraint|approval|prohibition|preference",
 #        "actions":["merge"],"targets":["owner/repo#15"],"conditions":["review fixed","CI green"],"source":"<the question, if any>"}
-#       actions: merge|push|release|publish|destroy (empty or * = every action)
+#       actions: merge|push|release|publish|destroy (* = every action; empty = gates nothing, kept for context)
+#       targets: empty = the ask's own repo; * = the ask's own repo, or every repo when recorded outside one
 #   asks.sh list [--ledger L] [--dir D] [--all] [--json] → the ledger's open asks (--all: every status)
 #   asks.sh open [--dir D]                              → open asks of every ledger for this repo (resume, after compaction)
 #   asks.sh meet <id> <n|condition text> <target> --evidence E [--sha S] [--ledger L] → one condition met for one target
 #   asks.sh satisfy|withdraw <id> --evidence E [--ledger L] → close an ask (withdraw: evidence is the user's words)
-#   asks.sh check <action> <target> [--sha S]           → every open ask, in any ledger, that governs the action on the target;
+#   asks.sh check <action> <target> [--sha S]           → every open ask, in any ledger, that names the action and covers the target;
 #       exit 1 when a prohibition matches or a condition is unmet for that target (or was met at another sha than S); none = nothing governs
 #   asks.sh hook                                        → SessionStart hook (resume, compact): open asks for the session's repo as context
 set -uo pipefail
@@ -116,9 +117,13 @@ case "$cmd" in
         | if $m == null then {ok: false, line: "unmet: \(.text)"}
           elif $s != "" and $m.sha != null and $m.sha != $s then {ok: false, line: "unmet: \(.text) (met at \($m.sha[0:7]), head is now \($s[0:7]))"}
           else {ok: true, line: "met:   \(.text) — \($m.evidence)"} end;
+      ($t | sub("[#@].*$"; "") | ascii_downcase) as $target_repo
+      | def own_repo: .repo != null and (.repo | ascii_downcase) == $target_repo;
+        def scoped: if (.targets | length) == 0 then own_repo
+          else (.repo == null or own_repo) as $star | any(.targets[]; if . == "*" then $star else covers($t) end) end;
       [.[] | .ledger as $l | .asks[] | select(.status == "open")
-        | select((.actions | length) == 0 or (.actions | index("*")) or (.actions | index($a)))
-        | select((.targets | length) == 0 or any(.targets[]; covers($t)))
+        | select((.actions | index("*")) or (.actions | index($a)))
+        | select(scoped)
         | . + {ledger: $l}
         | .states = ([.conditions[] | state] + (if .kind == "prohibition" then [{ok: false, line: "prohibited"}] else [] end))]
       | if length == 0 then "none" else
@@ -133,7 +138,7 @@ case "$cmd" in
     cwd=$(jq -r '.cwd // "."' <<<"$input" 2>/dev/null)
     open=$(bash "$0" open --dir "${cwd:-.}")
     [ "$open" = none ] && exit 0
-    jq -cn --arg c "Open asks from the sdlc-kit asks ledger (the user's instructions, constraints and approvals, kept as state). Re-read them now and honor every condition; run \`bash ${0} check <action> <target>\` before any merge, push to a shared branch, release, publish or delete:
+    jq -cn --arg c "Open asks from the sdlc-kit asks ledger (the user's instructions, constraints and approvals, kept as state). Re-read them now and honor every condition; run \`bash ${0} check <action> <target>\` before a merge, release, publish, delete, or a push to a shared branch the user did not ask for:
 $open" '{hookSpecificOutput:{hookEventName:"SessionStart",additionalContext:$c}}'
     ;;
   *) usage ;;
