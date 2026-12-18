@@ -31,6 +31,8 @@ read -r tracker tracker_source < <(bash "$(dirname "$0")/tracker.sh" --source "$
 info "tracker: $tracker ($tracker_source)"
 if [ "$tracker" = file ] && [ "$tracker_source" = default ] && [ -n "${2:-}" ] && [[ ! ${2:-} =~ ^LOCAL-[0-9]+$ ]]; then
   die "$2 is not a file ticket, and no tracker is configured or signed in" "! acli jira auth login, or set SDLC_TRACKER, tracker in .claude/sdlc.json, or an Issue tracker: line in AGENTS.md or CLAUDE.md"
+elif [ "$tracker" = file ] && [[ ${2:-} =~ ^LOCAL-[0-9]+$ ]] && [ ! -f "$(main_checkout "${top:-$dir}")/.sdlc/tickets/$2.md" ]; then
+  die "$2 has no ticket file in .sdlc/tickets" "bash skills/sdlc/ticket-file.sh <repo> new <file.md> creates one, or pass an existing LOCAL-<n>"
 elif [ "$tracker" = file ]; then
   ok "tracker: file (local tickets in .sdlc/tickets)"
 elif [ "$tracker" = linear ]; then

@@ -1,5 +1,5 @@
 # shellcheck shell=bash
-# Shared by guard.sh, on-pr-create.sh, preflight.sh, agent-team/away.sh and stc-mode/run.sh. Source it; it defines functions only.
+# Shared by guard.sh, on-pr-create.sh, preflight.sh, agent-team/away.sh and sdlc/chain/run.sh. Source it; it defines functions only.
 
 # Directory a tool call acts on. In-session sdlc-factory workers share the parent session's cwd,
 # so the repo comes from a tool's dir flag (`git -C`, `npm --prefix`, `yarn --cwd`, `cargo --manifest-path`, …),

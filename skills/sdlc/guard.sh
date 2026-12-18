@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # PreToolUse hook: blocks risky actions during an sdlc factory run, an stc-mode run (stc-mode-<slug>.run marker holding the
-# repo git common dir; see stc-mode/run.sh) or an agent-team away run (team-<slug>.away marker, same shape; see agent-team/away.sh;
+# repo git common dir; see sdlc/chain/run.sh) or an agent-team away run (team-<slug>.away marker, same shape; see agent-team/away.sh;
 # team-<slug>.allow-push names the one branch away mode may push, for an authorized QA deploy).
 # Active when /tmp/sdlc-guard/<KEY>.unattended exists (written by `run.sh claim`), <KEY> being the ticket
 # key in the branch of the dir the call acts on: a tool dir flag or leading `cd` (see lib.sh), the edited file, else cwd

@@ -1,7 +1,7 @@
 ---
 name: sdlc
-description: "Take a feature from ticket to reviewed PR with one approval gate, the ticket preview (plus the few questions listed under Hard stops). Then implement in a worktree, deliver, and fix CI and review feedback unattended. Typed with several tickets, runs them in parallel as factory mode. Local markdown, Jira, Linear, GitHub or Sous."
-argument-hint: "[KEY | @ticket.md | EPIC-KEY | \"what to build\"] | [--away] [MAX=n] KEY[@/repo/path]... | status | retry KEY | cancel KEY | clear | resume | away off"
+description: "The one front door: take a ticket, a description or an @file from ticket to reviewed PR with one approval gate, the ticket preview (plus the few questions listed under Hard stops). Then implement in a worktree, deliver, and fix CI and review feedback unattended. Typed with several tickets, runs them in parallel (factory mode); typed `chain <task>`, chains skills for one task; ticketless or exploratory work goes to agent-team. Local markdown, Jira, Linear, GitHub or Sous."
+argument-hint: "[KEY | @ticket.md | EPIC-KEY | \"what to build\"] | [--away] [MAX=n] KEY[@/repo/path]... | chain <task> | status | retry KEY | cancel KEY | clear | resume | away off"
 when_to_use:
   - /sdlc
   - ticket to PR
@@ -15,16 +15,19 @@ On Codex, follow the [Codex runtime notes](../codex.md) for tool calls and skill
 
 ## Dispatch
 
-Factory mode runs several tickets as background cooks. It starts only from a command the user typed, never from your own reading of a request. First row that matches wins:
+`/sdlc` is the one front door. Factory mode and chain mode start only from a command the user typed, never from your own reading of a request. First row that matches wins:
 
 | How you got here | Arguments | Do |
 |---|---|---|
-| The user's own message is `/sdlc`, `/sdlc-kit:sdlc` or `/sdlc-factory` | exactly `status`, `clear`, `resume`, `away off`, `retry <KEY>` or `cancel <KEY>` | Read [`factory.md`](factory.md), follow it, stop reading here |
+| The user's own message is `/sdlc` or `/sdlc-kit:sdlc` | exactly `status`, `clear`, `resume`, `away off`, `retry <KEY>` or `cancel <KEY>` | Read [`factory.md`](factory.md), follow it, stop reading here |
 | same | only items (bare keys, `KEY@/abs/path`, separately quoted descriptions) plus optional `--away` / `MAX=n`, and: two or more items, or one `KEY@/abs/path`, or `--away` or `MAX=n` given | same |
+| The user's own message is `/sdlc chain <task>` or `/sdlc-kit:sdlc chain <task>` | the task in plain words | Read [`chain.md`](chain.md) with the task, follow it, stop reading here |
 | same | exactly one bare Jira key whose issue type is `Epic` | **Epic** below |
-| `/stc-mode` or `/sdlc-kit:stc-mode` handed you two or more tickets | — | Read [`factory.md`](factory.md) with them as items (stc-mode hands off before its own gate, so factory's gate phase is the only approval) |
+| `/stc-mode` or `/sdlc-kit:stc-mode` (deprecated alias) handed you two or more tickets | — | Read [`factory.md`](factory.md) with them as items (chain hands off before its own gate, so factory's gate phase is the only approval) |
 | A factory worker prompt (`Factory run. Cook <KEY> in repo <dir>.`) | — | Single-ticket run, as a factory run |
 | Any other way (the model picked this skill), and the request names several tickets | — | Print `Several tickets run in parallel only when you type it: /sdlc <KEY> <KEY>…` and stop. Never read `factory.md` |
+| Any way, and the request is exploratory or ticketless: a research question, a spike, or work the user says needs no ticket or no PR | — | Hand it to `agent-team` with the task (`--away` when the user said they will be away): it has no ticket gate, a tester and a verifier. Stop |
+| Any other way, and the request is to chain skills or "skip the chatter" | — | Print `Chaining skills runs only when you type it: /sdlc chain <task>` and stop. Never read `chain.md` |
 | Anything else | — | Single-ticket run |
 
 **Epic:** check the type with `acli jira workitem view <KEY> --fields issuetype --json | jq -r .fields.issuetype.name`. List its open children with `acli jira workitem search --jql "parent = <KEY> AND statusCategory != Done" --fields key,summary,status --json --paginate`, then ask (AskUserQuestion: "<KEY> is an epic with N open tickets: <keys>. Run them in parallel in factory mode?"; options `Factory mode (Recommended)`, `Factory mode, away`, `Just the epic`, `Stop`). Factory mode → Read [`factory.md`](factory.md) with the child keys as items (plus `--away` for the away option); this answer is the user's command. `Just the epic`, or no open children (say so) → the single-ticket run.
@@ -76,30 +79,7 @@ The user's asks are state, not conversation: a long run or a compaction must not
 
 ## Autonomous mode
 
-After the gate, every sibling skill applies the answers under its `## Unattended` heading instead of asking: tell each one it runs inside an unattended run past its gate. No AskUserQuestion, no ExitPlanMode. Permission prompts are not gates: they still go to the human. `MAX_FIX_ATTEMPTS` (`deliver`'s red local-check restarts) and `MAX_REVIEW_ROUNDS` here bound the siblings' retries; CI fixes follow `check-pr`'s own three-tier ladder, whose failure signatures carry across rounds.
-
-### Unattended runs
-
-A run is unattended once it is past its gate in any of these forms:
-- `/sdlc` after its phase 1 gate.
-- A factory run: `/tmp/sdlc-guard/<KEY>.unattended` exists.
-- `/stc-mode` after its gate: `/tmp/sdlc-guard/stc-mode-<slug>.run` exists.
-
-Inside one, every sibling skill applies its `## Unattended` section and asks nothing. When the run has no ticket key (a ticketless stc-mode chain), skip a sibling's `stage.sh <stage> <KEY>` calls and treat its `patch-id.sh … check <KEY>` as `changed`.
-
-**Stages** (for the factory dashboard and the Sous route map): run `bash ${CLAUDE_PLUGIN_ROOT}/skills/sdlc/stage.sh <stage> <KEY>` on entering each one. It always writes the run state to `${SDLC_KIT_HOME:-$HOME/.claude/sdlc-kit}/runs/<run_id>.json`, and in a factory run also records the stage for the dashboard.
-
-| Stage | When |
-|-------|------|
-| `preflight` | phase 0 starts |
-| `implementing` | phase 2 starts |
-| `pr-open` | right after `gh pr create` (`deliver` 6) |
-| `ci` | before each `ci.sh wait` (`check-pr` 3 and 8) |
-| `at-the-pass` | factory run, phase 3.5 |
-| `fixing-review` | before `pr-feedback` runs (`check-pr` 7) |
-| `done` | phase 5 report, before printing it |
-| `failed` | a hard stop, before its report |
-| `stopped` | the user cancels (phase 1) |
+After the gate every sibling skill applies its `## Unattended` section instead of asking, and `stage.sh <stage> <KEY>` records each stage. Read [`autonomous.md`](autonomous.md) for the rules, the unattended-run definition and the stage list. `MAX_FIX_ATTEMPTS` and `MAX_REVIEW_ROUNDS` bound the siblings' retries.
 
 ## Resume and pause
 
@@ -123,7 +103,7 @@ Ask once (AskUserQuestion: "<KEY> stopped at <stage>. Resume at <phase>?" resume
 
 ## Hard stops
 
-Stop, run `bash ${CLAUDE_PLUGIN_ROOT}/skills/sdlc/stage.sh failed <KEY>`, run phase 5 step 1 (denials into the report), send a `PushNotification` naming the blocker (when that tool exists in the session), and print the phase 5 report so far (including the `SDLC-HANDOFF` line) with the blocker as the first `Needs you` line and in `blockers`. The report is the run's last message: factory mode stores only that, so a stop without a report is invisible. Never guess past these:
+Stop, run `bash ${CLAUDE_PLUGIN_ROOT}/skills/sdlc/stage.sh failed <KEY>`, run phase 5 step 1 of [`report.md`](report.md) (denials into the report), send a `PushNotification` naming the blocker (when that tool exists in the session), and print the phase 5 report so far (including the `SDLC-HANDOFF` line) with the blocker as the first `Needs you` line and in `blockers`. The report is the run's last message: factory mode stores only that, so a stop without a report is invisible. Never guess past these:
 - Any phase 0 check fails
 - A guard hook denial, or any other denied tool call (see Command rules)
 - Repo named in the ticket's Pointers is a different repo from this one. Compare IDs, not names, so renames pass: `gh api repos/<pointer repo> --jq .node_id` ≠ `gh api repos/<org/name of REPO> --jq .node_id` (`git -C <REPO> remote get-url origin` gives the name)
@@ -168,16 +148,7 @@ Apply `deliver` with `WT` and that base. Capture the PR URL and `check-pr`'s res
 
 ### 3.5. The pass (factory run only)
 
-Plain `/sdlc` skips this. In a factory run, once phase 3 has a PR:
-
-1. `bash ${CLAUDE_PLUGIN_ROOT}/skills/sdlc/stage.sh at-the-pass <KEY>`.
-2. End your turn with exactly one line and nothing else (`base` = the PR's base branch):
-   ```
-   AT-THE-PASS: {"key":"<KEY>","pr":"<url>","wt":"<WT>","base":"<base>"}
-   ```
-   The chef has the expediter (`expo`) check the PR against the ticket with a fresh read, then resumes you.
-
-**Resume** (the chef's message): run `pr-feedback <url>` once. In a factory run it takes the expediter's findings as items next to any open PR feedback, verifies each like any other, and applies or skips it. Then phase 4. Record the expediter's items in the handoff's `expo` block and in `findings`.
+Plain `/sdlc` skips this. In a factory run, once phase 3 has a PR, Read [`pass.md`](pass.md) and follow it, then go on to phase 4.
 
 ### 4. Review loop
 
@@ -187,39 +158,4 @@ Before phase 5, run `bash ${CLAUDE_PLUGIN_ROOT}/skills/check-pr/ci.sh feedback <
 
 ### 5. Report
 
-1. Factory run: Read `/tmp/sdlc-guard/<KEY>.denied` (missing file = no denials); each line goes under `Needs you`. Leave the markers: `run.sh finish` reads and removes them.
-2. `bash ${CLAUDE_PLUGIN_ROOT}/skills/sdlc/stage.sh done <KEY>`.
-3. Plain `/sdlc` with CI `pass` and nothing under `Needs you` (the factory's `finish` does this for its runs): forget the run's state, `bash ${CLAUDE_PLUGIN_ROOT}/skills/sdlc/patch-id.sh clear <KEY>` and `bash ${CLAUDE_PLUGIN_ROOT}/skills/check-pr/ci.sh sig-clear <repo> <pr>`. Otherwise keep it for a resumed run.
-
-4. Move the ticket to **In Review**. Bookkeeping, never a blocker: record `moved` (did the move succeed) and the resulting `status` for the handoff's `ticket`. None matches → `moved: false`, note it in the report.
-   - **Jira:** `getTransitionsForJiraIssue`, then apply (`transitionJiraIssue`, by transition **id**) the one whose target status name contains "Review" (e.g. transition "Ready for Review" → status "Peer Review"). Match on the target status, never on the transition name.
-   - **Linear:** `list_issue_statuses` (`team`: the issue's team), pick the status whose name contains "Review", apply with `save_issue` (`id: <KEY>`, `state: <status id>`).
-   - **GitHub:** no status to move: the open PR's `Closes #<n>` is the link. `moved: true` when the PR body has that line; report the status as `In Review (PR open)`.
-   - **File:** `bash ${CLAUDE_PLUGIN_ROOT}/skills/sdlc/ticket-file.sh <REPO> status <KEY> in-review`; `moved: true` and the status `in-review` when it exits 0.
-   - **Sous:** from `mcp__sous__list_projects`, the first lane, in the task's project's lane order, whose name contains "Review"; apply with `mcp__sous__update_task` (`id: <KEY>`, `status: <lane name>`). No such lane → leave the status, `moved: false`.
-5. Print the report and, when the tool exists, send a short `PushNotification` (done + PR URL):
-
-```
-SDLC: <KEY> — <summary>
-Ticket:   <ticket URL>  (<status>)
-PR:       <url>
-Worktree: <path>  — after merge: git worktree remove <path>
-
-Round │ CI │ applied │ skipped │ needs-human
-...
-
-Needs you:
-- <needs-human items with their open question>
-- <guard / permission denials, verbatim>
-- <remaining local test failures>
-- <CI still red after final round>
-- <manual T#s to check by hand>
-```
-
-Ticket URL: Jira `<JIRA_SITE>/browse/<KEY>`; Linear the issue's `url` (`get_issue`); GitHub `https://github.com/<owner/repo>/issues/<n>`; Sous has no URL: print `<KEY> (Sous)`; file prints `<REPO>/.sdlc/tickets/<KEY>.md`. Omit `Needs you` when empty.
-
-6. The report's last line is the machine-readable handoff, one line of compact JSON (factory mode parses it; `ready` needs `pr`, `ci: "pass"`, no `blockers`, `needs_human: 0`, and its own check that the PR is open, not a draft, with no failing or pending checks; `ticket.moved: false` is only a warning):
-
-```
-SDLC-HANDOFF: {"key":"<KEY>","pr":"<url or empty>","diffstat":"<git diff --shortstat origin/<base>...HEAD>","ci":"pass|fail|none|pending","ticket":{"moved":true,"status":"<status or null>"},"review":{"rounds":0,"applied":0,"skipped":0,"needs_human":0},"expo":{"findings":0,"applied":0,"skipped":0},"findings":[{"item":"<file:line — one line>","result":"applied|skipped|needs-human"}],"verify":["<manual T# or step to check by hand>"],"blockers":[{"blocker":"<exact blocker>","fix":"<exact fix>"}]}
-```
+Read [`report.md`](report.md) and follow it: denials into `Needs you`, `stage.sh done`, the ticket moved to In Review, the report, and its last line `SDLC-HANDOFF:`. A hard stop prints the same report.

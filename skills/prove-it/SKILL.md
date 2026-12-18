@@ -51,7 +51,7 @@ Last line, for callers: the prover's `PROVE-IT:` JSON line, unchanged, with `"ev
 
 ## Unattended
 
-Unattended = inside an [unattended run](../sdlc/SKILL.md#unattended-runs) past its gate, or agent-team away mode. Inside one:
+Unattended = inside an [unattended run](../sdlc/autonomous.md#unattended-runs) past its gate, or agent-team away mode. Inside one:
 - Step 4: `Mode: unattended`. `Deploy` is `qa authorized` only when the run's original prompt or the approved ticket said so; the prover may also find the repo's own permission.
 - Step 5: `NEEDS-APPROVAL` is never reached (an unattended prover does not ask). `NEEDS-PUSH` → answer "refused": pushing belongs to `deliver`, so the prover falls back to `needs QA deploy`.
 - Step 7: skip; list the suite path under the report's next steps.
