@@ -2,9 +2,13 @@
 
 All notable changes to sdlc-kit. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow the plugin manifests.
 
-## Unreleased
+## 0.28.1 - 2026-12-18
 
-The outcome-eval harness, which scores whole runs against their outcome rather than only skill routing, is being built on a separate branch and is not part of 0.28.0.
+### Added
+- Outcome benchmark (`evals/outcome/`): five seeded-ticket fixture repos, each run with and without the kit, scored by a hidden acceptance test inside a network-less, read-only Docker sandbox. Reports pass rate, median tokens and how often the agent asked the user. No results yet.
+
+### Changed
+- The routing eval command in `docs/reference.md` passes `--tag routing --tag behavior`, so the outcome cases stay out of it.
 
 ## 0.28.0 - 2026-12-17
 

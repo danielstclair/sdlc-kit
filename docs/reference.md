@@ -135,13 +135,13 @@ Repo config, in the target repo's `.claude/sdlc.json` (every key optional; `sdlc
 
 ## Tests
 
-Shell logic: `bash skills/<name>/test.sh` for each skill that has one (plus `skills/sdlc/chain/test.sh` for chain mode, and the markdown link check in `skills/sdlc/test.sh`) (CI runs every suite on macOS and Ubuntu, plus shellcheck and a manifest version check: `.github/workflows/test.yml`). Skill routing and behavior: `claude plugin eval . --ablation none --runs 3 --allow-tools Bash`, cases in `evals/`.
+Shell logic: `bash skills/<name>/test.sh` for each skill that has one (plus `skills/sdlc/chain/test.sh` for chain mode, and the markdown link check in `skills/sdlc/test.sh`) (CI runs every suite on macOS and Ubuntu, plus shellcheck and a manifest version check: `.github/workflows/test.yml`). Skill routing and behavior: `claude plugin eval . --ablation none --runs 3 --allow-tools Bash --tag routing --tag behavior`, cases in `evals/` (the tags keep the long-running `evals/outcome/` cases out of it).
 
 ### Eval coverage
 
-Every skill has at least one routing eval; `behavior` cases check what a skill does after it starts. Scores below are from 0.22.1 (3 runs per case) for the older routing cases, and from single or double runs on 0.23.4 for the cases added or changed then.
+Every skill has at least one routing eval; `behavior` cases check what a skill does after it starts. Routing scores below were measured on 0.22.1 (3 runs per case) for the older cases, and on single or double runs of 0.23.4 for the cases added or changed then. They have not been re-measured on the current release. Whether the work comes out right is measured separately by the [outcome benchmark](../evals/outcome/README.md): seeded tickets, a hidden acceptance test, with and without the kit.
 
-| Skill | Cases | Last score |
+| Skill | Cases | Last score (0.22.1 / 0.23.4) |
 |---|---|---|
 | `agent-team` | `ticketless-task`, `away-task` | 100% |
 | `check-pr` | `red-ci`, `green-then-merge` | 100% |
