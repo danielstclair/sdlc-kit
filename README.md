@@ -11,7 +11,7 @@ Tour of the pipeline, skills and guardrails: **[danielstclair.github.io/sdlc-kit
 | a ticket, a description or an `@file`, and you want a PR | `/sdlc-kit:sdlc <KEY \| "description" \| @file>` |
 | several tickets, maybe across repos | `/sdlc-kit:sdlc KEY KEY…` (factory mode) |
 | a task in plain words, and you don't want to pick the skill | `/sdlc-kit:sdlc chain <task>` |
-| a task with no ticket, or research | `/sdlc-kit:sdlc <task>` hands it to `agent-team`, or call `/sdlc-kit:agent-team` directly |
+| research, a spike, or work that needs no ticket or PR | `/sdlc-kit:sdlc <task>` hands it to `agent-team`, or call `/sdlc-kit:agent-team` directly |
 | a ticket to write up for someone else | `/sdlc-kit:create-ticket` |
 | a ticket you want summarized in this session (read-only; `implement` passes `--start` to move it to In Progress) | `/sdlc-kit:fetch-ticket` |
 | a ticket you want to code yourself, step by step | `/sdlc-kit:implement` then `/sdlc-kit:deliver` |
@@ -22,7 +22,7 @@ Tour of the pipeline, skills and guardrails: **[danielstclair.github.io/sdlc-kit
 | a green, approved PR | `/sdlc-kit:release` |
 | no idea what to do next | `/sdlc-kit:daily-triage` |
 
-`/sdlc` is the one front door: it routes a ticket, a description or an `@file` to a PR, several tickets to factory mode, `chain <task>` to a chain of skills (typed only), and ticketless or exploratory work to `agent-team`. The rest of the table is parts you can call directly. `stc-mode` and the `sdlc-factory` skill were earlier front doors; `/stc-mode` stays one release as a deprecated alias for `/sdlc chain`, and the `sdlc-factory` skill is gone.
+`/sdlc` is the one front door: it routes a ticket, a description or an `@file` to a PR, several tickets to factory mode, `chain <task>` to a chain of skills (typed only), and only research, a spike, or work you say needs no ticket or no PR to `agent-team` (a plain feature description goes to create mode). The rest of the table is parts you can call directly. `stc-mode` and the `sdlc-factory` skill were earlier front doors; `/stc-mode` stays one release as a deprecated alias for `/sdlc chain`, and the `sdlc-factory` skill is gone.
 
 Every skill shows its arguments as a placeholder when you type its name. `implement`, `fetch-ticket`, `check-pr`, `pr-feedback` and `release` fall back to the current branch's ticket or PR when you leave the argument out.
 
@@ -85,7 +85,7 @@ Hooks (auto-registered):
 
 Asks ledger: every skill records the user's instructions, constraints, prohibitions and approvals, verbatim and with their conditions, in `~/.claude/sdlc-kit/asks/<ledger>.json` (`sdlc/asks.sh`, see [sdlc § Asks](skills/sdlc/SKILL.md#asks)), checks them before a merge, push to a shared branch, release, publish or delete, and re-reads them after a resume or compaction.
 
-Autonomous runs (`/sdlc` after its gate, `/sdlc chain` after its gate, and every factory-mode worker): every gated skill those runs drive has an `## Unattended` section with the fixed answer to each of its gates (`commit-messages` has no gates); permission prompts still go to you. `agent-team --away` follows its own `## Away mode`; `daily-triage` and `pre-review` always run unattended; `prove-it` runs unattended inside those runs, so its QA-deploy approval becomes "only when the ticket, your prompt or the repo allows it"; `release` and the factory-mode gate phase are attended. Scripts (`sdlc/preflight.sh`, `sdlc/patch-id.sh` (`… <KEY> proof` pins `prove-it` verdicts), `agent-team/away.sh`, `check-pr/ci.sh`, `implement/setup-deps.sh`, `fetch-ticket/adf.jq`) hold the shell logic so each Bash call is one plain command. Commands name their dir (`git -C`, `--prefix`), since a subagent's cwd resets. Runs never rebase (they merge `origin/<base>`). Each run ends with an `SDLC-HANDOFF` JSON line the factory turns into `ready` / `needs-you`; state lives in `~/.claude/sdlc-factory/`.
+Autonomous runs (`/sdlc` after its gate, `/sdlc chain` after its gate, and every factory-mode worker): every gated skill those runs drive has a `## Unattended` section (`implement`'s lives in [`skills/implement/modes/unattended.md`](skills/implement/modes/unattended.md)) with the fixed answer to each of its gates (`commit-messages` has no gates); permission prompts still go to you. `agent-team --away` follows its own `## Away mode`; `daily-triage` and `pre-review` always run unattended; `prove-it` runs unattended inside those runs, so its QA-deploy approval becomes "only when the ticket, your prompt or the repo allows it"; `release` and the factory-mode gate phase are attended. Scripts (`sdlc/preflight.sh`, `sdlc/patch-id.sh` (`… <KEY> proof` pins `prove-it` verdicts), `agent-team/away.sh`, `check-pr/ci.sh`, `implement/setup-deps.sh`, `fetch-ticket/adf.jq`) hold the shell logic so each Bash call is one plain command. Commands name their dir (`git -C`, `--prefix`), since a subagent's cwd resets. Runs never rebase (they merge `origin/<base>`). Each run ends with an `SDLC-HANDOFF` JSON line the factory turns into `ready` / `needs-you`; state lives in `~/.claude/sdlc-factory/`.
 
 ## Install in Claude Code
 
@@ -184,7 +184,7 @@ Repo config, in the target repo's `.claude/sdlc.json` (every key optional; `sdlc
 
 ## Tests
 
-Shell logic: `bash skills/<name>/test.sh` for each skill that has one (CI runs every suite on macOS and Ubuntu, plus shellcheck and a manifest version check: `.github/workflows/test.yml`). Skill routing and behavior: `claude plugin eval . --ablation none --runs 3 --allow-tools Bash`, cases in `evals/`.
+Shell logic: `bash skills/<name>/test.sh` for each skill that has one (plus `skills/sdlc/chain/test.sh` for chain mode, and the markdown link check in `skills/sdlc/test.sh`) (CI runs every suite on macOS and Ubuntu, plus shellcheck and a manifest version check: `.github/workflows/test.yml`). Skill routing and behavior: `claude plugin eval . --ablation none --runs 3 --allow-tools Bash`, cases in `evals/`.
 
 ### Eval coverage
 

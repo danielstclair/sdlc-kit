@@ -645,6 +645,26 @@ check "chain-never-auto asserts no Read of skills/sdlc/chain.md" 'grep -l "tool:
 check "chain-never-auto asserts no Skill sdlc-kit:stc-mode" 'grep -l "tool: Skill" $EV/chain-never-auto/graders/*.md | xargs grep -q "sdlc-kit:stc-mode"'
 check "chain-never-auto no longer greps the old stc-mode.md path" '! grep -rqE "skills/stc-mode" $EV/chain-never-auto'
 
+echo "# markdown links and dispatch order"
+LK="$PLUGIN/skills/sdlc/links.py"
+check "every relative markdown link and anchor in skills, agents and README resolves" 'out=$(python3 -I $LK $PLUGIN); [ -z "$out" ] || { echo "$out"; false; }'
+mkdir -p "$T/lk/skills/a" "$T/lk/agents"
+printf '# Title\n\n## Real heading\n' > "$T/lk/skills/a/target.md"
+printf '[ok](target.md#real-heading) [bad file](gone.md) [bad anchor](target.md#nope) [self](#nowhere) `[code](nothing.md)` [web](https://x.test/y)\n\n```\n[fenced](nothing.md)\n```\n' > "$T/lk/skills/a/SKILL.md"
+lkout=$(python3 -I "$LK" "$T/lk")
+check "link checker reports a missing file" 'grep -q "gone.md (no such file)" <<<"$lkout"'
+check "link checker reports a missing anchor" 'grep -q "target.md#nope (no such heading)" <<<"$lkout"'
+check "link checker reports a missing in-page anchor" 'grep -q "#nowhere (no such heading)" <<<"$lkout"'
+check "link checker ignores valid links, code spans, fences and URLs" '[ "$(wc -l <<<"$lkout" | tr -d " ")" = 3 ]'
+check "link checker exits 1 on a broken link" '! python3 -I $LK $T/lk >/dev/null'
+epic_row=$(dispatch | grep -n "Epic\` |" | head -1 | cut -d: -f1)
+chain_row=$(dispatch | grep -n "/sdlc chain <task>" | head -1 | cut -d: -f1)
+check "the chain row sits below the Epic row so no same-row binds to it" '[ -n "$epic_row" ] && [ -n "$chain_row" ] && [ "$chain_row" -gt "$epic_row" ]'
+check "every same-row precedes the chain row" '! dispatch | sed -n "$((chain_row - 0)),\$p" | grep -E "^\| same \|" | grep -q .'
+check "dispatch has no unreachable /stc-mode row" '! dispatch | grep -E "^\|" | grep -q "stc-mode"'
+check "implement Modes heading is exactly ## Modes" 'grep -qx "## Modes" $IM'
+check "chain.md has the Codex runtime notes line" 'grep -qF "[Codex runtime notes](../codex.md)" $CH'
+
 echo
 [ "$fails" -eq 0 ] && echo "all passed" || echo "$fails failed"
 exit "$fails"

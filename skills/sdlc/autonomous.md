@@ -6,6 +6,8 @@ After the gate, every sibling skill applies the answers under its `## Unattended
 
 ### Unattended runs
 
+A sibling's `## Unattended` section is in its `SKILL.md`, except `implement`'s, which is in [`../implement/modes/unattended.md`](../implement/modes/unattended.md).
+
 A run is unattended once it is past its gate in any of these forms:
 - `/sdlc` after its phase 1 gate.
 - A factory run: `/tmp/sdlc-guard/<KEY>.unattended` exists.

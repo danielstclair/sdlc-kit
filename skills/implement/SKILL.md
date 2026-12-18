@@ -18,13 +18,13 @@ End-to-end workflow: a local `LOCAL-<n>` file ticket or a Jira, Linear, GitHub o
 
 **Arguments:** `$ARGUMENTS` — either:
 - `[KEY] [--worktree [repo-path]] [--no-prove]` → **ticket mode** (all steps; with `--worktree`, see [Modes](#modes); `--no-prove` skips step 9.6). `KEY` is a Jira, Linear or Sous key (`[A-Z]+-\d+`, e.g. `EXAMPLE-1234`), `LOCAL-<n>` for a file ticket in `.sdlc/tickets`, or `GH-<n>` for a GitHub issue, or
-- a failure diagnosis handed over by `deliver` → **fix mode**, or approved review items handed over by `pr-feedback` → **review mode** (see [Modes](#modes)).
+- a failure diagnosis handed over by `deliver` → **fix mode**, or approved review items handed over by `pr-feedback` → **review mode** (see [Modes](#modes); ticket mode is the Steps below, and a mode file is read only when its trigger holds).
 
 Runs in one checkout, `DIR`: the worktree from worktree mode, else the cwd's repo. It does not map a ticket to a repo or clone anything. Never rely on `cd` (a subagent's cwd resets between calls): use each tool's own dir flag (`git -C <DIR>`, `npm --prefix`, `pnpm -C`, `yarn --cwd`, `make -C`, `go -C`, `cargo --manifest-path`, `uv --directory`, `./gradlew -p`, `mvn -f`), absolute paths, or a `(cd <DIR> && …)` subshell when a tool has none.
 
 Two hard human gates: **plan approval** (before any code) and **commit confirmation** (before any commit). Honor both even if the user seems in a hurry. Pushing belongs to `deliver`. [`modes/unattended.md`](modes/unattended.md) says what replaces them in an `sdlc` run.
 
-## Modes (ticket mode is the Steps below; read a mode file only when its trigger holds)
+## Modes
 | Mode | Trigger | Read |
 |---|---|---|
 | Fix | `deliver` hands over red local checks | [`modes/fix.md`](modes/fix.md) |

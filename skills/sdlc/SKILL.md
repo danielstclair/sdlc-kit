@@ -1,6 +1,6 @@
 ---
 name: sdlc
-description: "The one front door: take a ticket, a description or an @file from ticket to reviewed PR with one approval gate, the ticket preview (plus the few questions listed under Hard stops). Then implement in a worktree, deliver, and fix CI and review feedback unattended. Typed with several tickets, runs them in parallel (factory mode); typed `chain <task>`, chains skills for one task; ticketless or exploratory work goes to agent-team. Local markdown, Jira, Linear, GitHub or Sous."
+description: "The one front door: take a ticket, a description or an @file from ticket to reviewed PR with one approval gate, the ticket preview (plus the few questions listed under Hard stops). Then implement in a worktree, deliver, and fix CI and review feedback unattended. Typed with several tickets, runs them in parallel (factory mode); typed `chain <task>`, chains skills for one task; only research, a spike, or work the user says needs no ticket or no PR goes to agent-team. Local markdown, Jira, Linear, GitHub or Sous."
 argument-hint: "[KEY | @ticket.md | EPIC-KEY | \"what to build\"] | [--away] [MAX=n] KEY[@/repo/path]... | chain <task> | status | retry KEY | cancel KEY | clear | resume | away off"
 when_to_use:
   - /sdlc
@@ -21,12 +21,11 @@ On Codex, follow the [Codex runtime notes](../codex.md) for tool calls and skill
 |---|---|---|
 | The user's own message is `/sdlc` or `/sdlc-kit:sdlc` | exactly `status`, `clear`, `resume`, `away off`, `retry <KEY>` or `cancel <KEY>` | Read [`factory.md`](factory.md), follow it, stop reading here |
 | same | only items (bare keys, `KEY@/abs/path`, separately quoted descriptions) plus optional `--away` / `MAX=n`, and: two or more items, or one `KEY@/abs/path`, or `--away` or `MAX=n` given | same |
-| The user's own message is `/sdlc chain <task>` or `/sdlc-kit:sdlc chain <task>` | the task in plain words | Read [`chain.md`](chain.md) with the task, follow it, stop reading here |
 | same | exactly one bare Jira key whose issue type is `Epic` | **Epic** below |
-| `/stc-mode` or `/sdlc-kit:stc-mode` (deprecated alias) handed you two or more tickets | — | Read [`factory.md`](factory.md) with them as items (chain hands off before its own gate, so factory's gate phase is the only approval) |
+| The user's own message is `/sdlc chain <task>` or `/sdlc-kit:sdlc chain <task>` | the task in plain words | Read [`chain.md`](chain.md) with the task, follow it, stop reading here |
 | A factory worker prompt (`Factory run. Cook <KEY> in repo <dir>.`) | — | Single-ticket run, as a factory run |
 | Any other way (the model picked this skill), and the request names several tickets | — | Print `Several tickets run in parallel only when you type it: /sdlc <KEY> <KEY>…` and stop. Never read `factory.md` |
-| Any way, and the request is exploratory or ticketless: a research question, a spike, or work the user says needs no ticket or no PR | — | Hand it to `agent-team` with the task (`--away` when the user said they will be away): it has no ticket gate, a tester and a verifier. Stop |
+| Any way, and the request is exploratory or ticketless: only research, a spike, or work the user says needs no ticket or no PR (a plain feature description is not: it goes to create mode) | — | Hand it to `agent-team` with the task (`--away` when the user said they will be away): it has no ticket gate, a tester and a verifier. Stop |
 | Any other way, and the request is to chain skills or "skip the chatter" | — | Print `Chaining skills runs only when you type it: /sdlc chain <task>` and stop. Never read `chain.md` |
 | Anything else | — | Single-ticket run |
 

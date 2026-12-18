@@ -1,5 +1,7 @@
 # chain — Skip The Chatter
 
+On Codex, follow the [Codex runtime notes](../codex.md) for tool calls and skill paths.
+
 `RUN=${CLAUDE_PLUGIN_ROOT}/skills/sdlc/chain/run.sh`. `STAGE=${CLAUDE_PLUGIN_ROOT}/skills/sdlc/stage.sh`.
 
 **Arguments:** the task in plain words, what follows `/sdlc chain` (or `/stc-mode`). It may name tickets, PRs, repos or skills.
@@ -10,7 +12,7 @@ Slug: kebab-case summary of the task, at most 40 chars.
 
 ## 1. Route
 
-Read [`routing.md`](routing.md). Only its rows are callable, plus a skill from another plugin that the task names explicitly. Decide in this order and stop at the first match.
+Read [`routing.md`](chain/routing.md). Only its rows are callable, plus a skill from another plugin that the task names explicitly. Decide in this order and stop at the first match.
 
 **Handoffs** run before any gate of chain's own, because each target has its own gate. Log the handoff with `bash $RUN log <slug> 1 <skill> handoff session handoff`, invoke the skill with the Skill tool, and let it run to the end. chain ends there: no Arm, no Finish.
 1. One ticket, or a description of one feature, to a PR → `sdlc` with the key or description (its single-ticket run, [`SKILL.md`](SKILL.md)).
@@ -40,7 +42,7 @@ Session model: <model>. <warning, if any>
 ```
 
 Warnings:
-- The session is on opus and no escalation trigger applies (`routing.md`, Escalation): `Inline steps run on opus. Restart on sonnet to save tokens.`
+- The session is on opus and no escalation trigger applies ([`chain/routing.md`](chain/routing.md), Escalation): `Inline steps run on opus. Restart on sonnet to save tokens.`
 - An escalation trigger applies and the session is not on opus: `<trigger>: inline steps run on <model>, below the opus this change calls for.`
 
 Options: run, change the plan, or cancel. A change gets a new plan and the gate again. Cancel stops with `bash $STAGE stopped <slug> --recipe stc-mode`.
@@ -64,7 +66,7 @@ Tell every step that it runs inside an [unattended run](autonomous.md#unattended
 
 After each step, log it: `bash $RUN log <slug> <n> <skill> <mode> <model> <outcome>`, where outcome is `ok`, `retried`, `failed` or `replanned`. The script measures the step's tokens from this session's transcript, subagents included.
 
-**Failure.** A fork that fails or returns no `STEP:` line gets one retry one tier up (`routing.md`, Escalation). An inline step that fails, or a retry that fails, is a hard stop.
+**Failure.** A fork that fails or returns no `STEP:` line gets one retry one tier up ([`chain/routing.md`](chain/routing.md), Escalation). An inline step that fails, or a retry that fails, is a hard stop.
 
 **Replan.** When a step's output changes what the task needs, change the remaining steps without asking, as long as the change stays inside the approved scope. Examples: review finds a security issue, so add `review deep`; check-pr hands back review items, so add `pr-feedback`. Record each change in `plan.md` and log the step that caused it as `replanned`.
 
