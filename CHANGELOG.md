@@ -2,6 +2,12 @@
 
 All notable changes to sdlc-kit. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow the plugin manifests.
 
+## 0.28.2 - 2026-12-18
+
+### Changed
+- `asks.sh check` gates an action only with asks that name it (`actions` holding it or `*`), and an ask whose targets are `*` or empty covers only its own ledger's repo, so one repo's asks no longer block another's pushes.
+- A push the user asks for while attended needs no asks check; unattended pushes stay blocked by the away guard.
+
 ## 0.28.1 - 2026-12-18
 
 ### Added

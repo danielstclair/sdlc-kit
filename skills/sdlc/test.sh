@@ -194,6 +194,11 @@ check "open lists every ledger for this repo" 'bash $ASKS open | grep -q "^A1 ap
 check "hook: SessionStart context names the open asks" 'jq -cn --arg d "$T/repo" "{cwd:\$d}" | bash $ASKS hook | jq -e ".hookSpecificOutput.hookEventName == \"SessionStart\" and (.hookSpecificOutput.additionalContext | contains(\"review fixed\"))" >/dev/null'
 check "hook: silent with nothing open" 'bash $ASKS satisfy A1 --evidence merged >/dev/null; [ -z "$(jq -cn --arg d "$T/repo" "{cwd:\$d}" | bash $ASKS hook)" ]'
 check "SDLC_ASKS_LEDGER names the ledger" 'SDLC_ASKS_LEDGER=sdlc-WEB-1 add <<<"{\"words\":\"x\",\"kind\":\"goal\"}" >/dev/null && [ -f $SDLC_KIT_HOME/asks/sdlc-WEB-1.json ]'
+check "an ask naming no action gates nothing" 'add <<<"{\"words\":\"do it all locally\",\"kind\":\"constraint\",\"targets\":[\"*\"],\"conditions\":[\"done locally\"]}" >/dev/null; [ "$(bash $ASKS check push example-org/demo-app@main)" = none ]'
+check "* target gates only its own repo" 'add <<<"{\"words\":\"no pushes until proven\",\"kind\":\"constraint\",\"actions\":[\"push\"],\"targets\":[\"*\"],\"conditions\":[\"proven\"]}" >/dev/null; [ "$(bash $ASKS check push org/other@main)" = none ] && ! bash $ASKS check push example-org/demo-app@main >/dev/null'
+check "no targets gates only its own repo" 'add --ledger sdlc-WEB-2 <<<"{\"words\":\"hold releases\",\"kind\":\"prohibition\",\"actions\":[\"release\"]}" >/dev/null; [ "$(bash $ASKS check release org/other#1)" = none ] && ! bash $ASKS check release example-org/demo-app#1 >/dev/null'
+check "* from a repo-less ledger gates every repo" 'add --ledger loose --dir "$T" <<<"{\"words\":\"no publishing anywhere\",\"kind\":\"prohibition\",\"actions\":[\"publish\"],\"targets\":[\"*\"]}" >/dev/null; ! bash $ASKS check publish org/other >/dev/null'
+check "explicit target in another repo still gates there" 'add <<<"{\"words\":\"never push other main\",\"kind\":\"prohibition\",\"actions\":[\"push\"],\"targets\":[\"org/other@main\"]}" >/dev/null; ! bash $ASKS check push org/other@main >/dev/null'
 
 echo "# merge-gate.sh"
 GATE="$PLUGIN/skills/sdlc/merge-gate.sh" MARK="$PLUGIN/skills/review/reviewed.sh"
