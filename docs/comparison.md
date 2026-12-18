@@ -1,51 +1,51 @@
 # sdlc-kit and other skill kits
 
-Three well-known kits solve neighboring problems differently. This page says where sdlc-kit overlaps with them and where it does not. It describes each kit in general terms from its public description; check each source for current details.
+Three well-known kits solve neighboring problems differently. This page says where sdlc-kit overlaps with them and where it does not. Each description comes from the kit's own README and skills.
 
 ## In one line each
 
 | Kit | Shape |
 |---|---|
-| [addyosmani/agent-skills](https://github.com/addyosmani/agent-skills) | Broad lifecycle discipline: skills for each stage of engineering work, with anti-rationalization tables that pre-empt the excuses an agent gives for skipping a step. Built for many harnesses. |
-| [mattpocock/skills](https://github.com/mattpocock/skills) | Small, composable skills you read, own and edit. It argues against kits that take over your process. |
-| poteto's pstack | Principles as leaf skills plus a router, a strong focus on verifying work, and a generator that targets several harnesses. |
+| [addyosmani/agent-skills](https://github.com/addyosmani/agent-skills) | 26 lifecycle skills (define, plan, build, verify, review, ship) behind 10 slash commands. Each skill is a workflow with verification gates and an anti-rationalization table of the excuses agents use to skip steps. Installs into many agents. |
+| [mattpocock/skills](https://github.com/mattpocock/skills) | Small, editable skills for "real engineering": grilling sessions, a shared glossary, TDD, diagnosis, design, review. Its README argues against kits that own the process. |
+| pstack, by Lauren Tan (poteto): [upstream for Cursor](https://github.com/cursor/plugins/tree/main/pstack), [port for Claude Code, Codex and others](https://github.com/michael-denyer/pstack-claude) | About 70 skills: principles as leaf skills, workflow skills and playbooks, and a `poteto-mode` router that says which to invoke. Verification is a theme throughout. The `open-pstack` installer targets many harnesses. |
 | sdlc-kit | One pipeline from ticket to reviewed PR, with its rules enforced by hooks, scripts and tests. Claude Code and Codex. |
 
 ## What each does best
 
-**agent-skills** covers the widest span of the lifecycle and is the better starting point when you want a shared engineering vocabulary across a team that uses different agents. Its anti-rationalization tables are a good idea: they name the shortcut and answer it. They are advice the agent reads. Whether the agent follows them is up to the agent.
+**agent-skills** covers the widest span of the lifecycle and is a good fit when a team that uses different agents wants one shared engineering vocabulary. Its anti-rationalization tables name the shortcut ("I'll add tests later") and answer it in the skill itself. They are advice the agent reads; whether it follows them is up to the agent. It also ships Claude Code hooks and a Gemini CLI adapter, so it is not advice only.
 
-**mattpocock/skills** is the best fit when you want to understand every line of what your agent is told. Each skill is small enough to read in a minute and change. You compose the workflow yourself, so nothing runs that you did not choose.
+**mattpocock/skills** is the best fit when you want to understand and own every line of what your agent is told. Skills are small, split into ones only you can invoke and ones the model reaches for, and composed by you. Its grilling and glossary approach attacks a failure sdlc-kit handles only lightly: the agent not knowing what you meant. Its README names process-owning kits (GSD, BMAD, Spec-Kit) as the thing it exists to avoid. sdlc-kit also owns a process, so that critique applies to it: you adopt the pipeline or you do not.
 
-**pstack** puts the principle in a leaf skill (prove it works, fix root causes, test behavior) and routes to it. Its emphasis on verification and on measuring before trusting a number is close to sdlc-kit's own.
+**pstack** puts each principle in a leaf skill (prove it works, fix root causes, test behavior, subtract before you add) and routes to the right one through `poteto-mode`. It is the closest to sdlc-kit in its emphasis on verifying against the real artifact, and it covers a lot sdlc-kit does not: architecture, type design, prose, formal verification. Its portability across harnesses is a real strength.
 
 ## Where sdlc-kit differs
 
-sdlc-kit owns the whole run, and enforces rather than advises.
+sdlc-kit owns the whole run and enforces rather than advises.
 
 - **Enforcement.** A `PreToolUse` hook blocks pushes, merges, rebases and edits to `.env*` and CI workflows during autonomous runs. A merge gate denies a merge with no review marker for the PR's current head. A skill can be told to behave; a hook does not depend on being told.
 - **Asks ledger.** What you said, with its conditions, is written to a ledger, checked before a merge, push to a shared branch, release, publish or delete, and re-read after a resume or compaction.
 - **One human gate.** `/sdlc` previews the ticket once, then runs in a worktree through PR, CI fixes and review fixes. Every gated skill has an `## Unattended` section with the fixed answer to each gate, so an unattended run never stalls on a question.
 - **Black-box proof.** A fresh `prover` agent, with no view of the implementer's reasoning, drives the change the way a user would and records evidence before the PR opens.
 - **Tests for the kit itself.** Shell logic has suites run on macOS and Linux in CI, routing and behavior have evals, and a link checker covers the docs.
-- **Tickets as a first-class input.** A markdown file, Jira, Linear, GitHub or Sous ticket is the unit of work, with readiness checks and acceptance criteria carried through to the proof.
+- **Tickets as the unit of work.** A markdown file, Jira, Linear, GitHub or Sous ticket carries acceptance criteria through to the proof.
 
-The cost is opinion: sdlc-kit has a process, and you adopt it.
+The cost is opinion, and a narrower reach: Claude Code and Codex only.
 
 ## Using them together
 
-sdlc-kit does not require any other kit. Its planning, TDD, PR-body and review steps read a skills map in `.claude/sdlc.json`, so you can plug in a skill you prefer and keep the enforcement around it:
+sdlc-kit does not require any other kit. Its planning, TDD, PR-body and review steps read a skills map in `.claude/sdlc.json`, so you can plug in a skill you prefer and keep the enforcement around it. With mattpocock/skills installed:
 
 ```json
 { "skills": { "tdd": "mattpocock-skills:tdd", "pr": "mattpocock-skills:pr", "review": "builtin" } }
 ```
 
-A named skill that is not installed falls back to the kit's builtin instructions. See [the skills map](reference.md#skills-map). The leaf skills from the other kits, such as a TDD loop, a diagnosis loop or a verification principle, can run inside an sdlc-kit run, and sdlc-kit's hooks and merge gate still apply around them.
+A named skill that is not installed falls back to the kit's builtin instructions. See [the skills map](reference.md#skills-map). The `tdd` and `pr` skills above are mattpocock's, and they already are the defaults when installed. A leaf skill from pstack or a grilling session before `/sdlc` fits the same way: the skill does its job, and sdlc-kit's hooks and merge gate still apply around it.
 
 ## When not to use sdlc-kit
 
 - You want small composable skills you assemble yourself, and you would rather own the process than adopt one.
 - You do not work from tickets and pull requests. The pipeline assumes a branch, a PR and a ticket, even if the ticket is a markdown file.
-- You need a harness other than Claude Code or Codex. sdlc-kit's hooks and subagent roles use those two; other harnesses are out of scope.
+- You need a harness other than Claude Code or Codex. sdlc-kit's hooks and subagent roles use those two; agent-skills and pstack reach more harnesses.
 - You want advice rather than enforcement. If a hook that blocks a push or a merge would get in your way, the kit will feel like friction.
 - You only need one narrow behavior, such as a commit-message format or a review pass. Take the single skill (`commit-messages`, `review`) or a leaf skill from another kit instead of the whole pipeline.

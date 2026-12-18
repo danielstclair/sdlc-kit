@@ -16,10 +16,11 @@ Claude Code:
 Codex:
 
 ```sh
-git clone https://github.com/danielstclair/sdlc-kit
-codex plugin marketplace add "$PWD/sdlc-kit"
+codex plugin marketplace add danielstclair/sdlc-kit
 codex plugin add sdlc-kit@sdlc-kit
 ```
+
+From a local clone instead: `codex plugin marketplace add /absolute/path/to/sdlc-kit`.
 
 Needs `gh` (authed), `jq` and `node`. Loose copies of these skills in `~/.claude/skills`, or the guard hooks in `~/.claude/settings.json`, make the hooks fire twice: remove them first. Codex details, other trackers and every prerequisite are in [docs/reference.md](docs/reference.md).
 
