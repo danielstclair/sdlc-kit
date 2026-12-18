@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -uo pipefail
 shopt -s nullglob
-. "$(dirname "$0")/../sdlc/lib.sh"
+. "$(dirname "$0")/../lib.sh"
 
 KIT="${SDLC_KIT_HOME:-$HOME/.claude/sdlc-kit}"
 LOG="$KIT/stc-mode-runs.jsonl"
@@ -30,7 +30,7 @@ transcript_of() {
   local hits=("$TRANSCRIPTS"/*/*.jsonl)
   [ ${#hits[@]} -gt 0 ] || return 0
   local f
-  grep -lF "stc-mode/run.sh on $1 " "${hits[@]}" 2>/dev/null | while IFS= read -r f; do
+  grep -lF -e "chain/run.sh on $1 " -e "stc-mode/run.sh on $1 " "${hits[@]}" 2>/dev/null | while IFS= read -r f; do
     printf '%s\t%s\n' "$(stat -f %m "$f" 2>/dev/null || stat -c %Y "$f")" "$f"
   done | sort -rn | head -1 | cut -f2-
 }

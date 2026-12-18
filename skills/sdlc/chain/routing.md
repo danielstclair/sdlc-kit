@@ -1,11 +1,11 @@
-# stc-mode routing table
+# chain routing table
 
 One row per skill in `skills/`. `test.sh` fails when a skill has no row.
 
 - **fork**: runs in a background `Agent` on the row's model and effort. Only for leaf skills: they spawn no subagents and ask the user nothing, or answer their own questions through a `## Unattended` section. A subagent can neither spawn nor ask.
 - **inline**: runs in this session with the Skill tool, on the session model. These skills spawn their own subagents and pick their models themselves, or, like `commit-messages`, are a format other skills load, so a fork would save nothing.
-- **handoff**: the whole task goes to that skill before stc-mode's gate, because the skill has its own gate.
-- **never**: stc-mode does not call it. The user types it, because the skill is typed only.
+- **handoff**: the whole task goes to that skill before chain's gate, because the skill has its own gate.
+- **never**: chain does not call it. The user types it, because the skill is typed only.
 
 | skill | mode | model | effort | inputs | outputs |
 |---|---|---|---|---|---|
@@ -23,7 +23,7 @@ One row per skill in `skills/`. `test.sh` fails when a skill has no row.
 | agent-team | handoff | session | session | task, `--away` | brief, diff or findings |
 | create-ticket | handoff | session | session | description or KEY | KEY |
 | release | never | — | — | PR | type `/release <PR>` |
-| sdlc-factory | never | — | — | — | deprecated alias, use `sdlc` |
+| stc-mode | never | — | — | — | deprecated alias, use `/sdlc chain` |
 
 ## Escalation
 

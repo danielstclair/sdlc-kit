@@ -40,7 +40,7 @@ Record which source you used and why in the evidence (`strategy.md`).
 
 Before giving up on a missing env file or dependency, set `DIR` up the way `implement` sets up its worktrees:
 1. `MAIN` = the first `worktree` path in `git -C <DIR> worktree list --porcelain`. `MAIN` = `DIR` (not a linked worktree) → skip to 3.
-2. **Env files**: follow `${CLAUDE_PLUGIN_ROOT}/skills/implement/SKILL.md` step W3's **Env files** and **Sample files** bullets, with `<WT>` = `DIR`: copy the gitignored env files `MAIN` has and `DIR` lacks (`.worktreeinclude` first, else `**/.env*`). Never overwrite a file `DIR` already has.
+2. **Env files**: follow `${CLAUDE_PLUGIN_ROOT}/skills/implement/modes/worktree.md` step W3's **Env files** and **Sample files** bullets, with `<WT>` = `DIR`: copy the gitignored env files `MAIN` has and `DIR` lacks (`.worktreeinclude` first, else `**/.env*`). Never overwrite a file `DIR` already has.
 3. **Deps**: for each lockfile dir `DIR` lacks deps for, `bash ${CLAUDE_PLUGIN_ROOT}/skills/implement/setup-deps.sh <MAIN>/<dir> <DIR>/<dir>`. Exit 2 or `FAIL` → report it as the blocker.
 4. Record each copied path (names only) and each install in `strategy.md`, so the caller can clean `DIR` up.
 

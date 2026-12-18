@@ -53,4 +53,4 @@ To move:
 
 ## Unattended
 
-Unattended = inside an [unattended run](../sdlc/SKILL.md#unattended-runs) past its gate. Step 2 asks nothing: move to In Progress from any status except `done` / `completed` / `canceled`.
+Unattended = inside an [unattended run](../sdlc/autonomous.md#unattended-runs) past its gate. Step 2 asks nothing: move to In Progress from any status except `done` / `completed` / `canceled`.
