@@ -1,5 +1,10 @@
 {
   "watch_minutes": 10,
+  "version": {
+    "files": ["package.json"],
+    "changelog": "CHANGELOG.md",
+    "fragments": "changes"
+  },
   "grafana": {
     "loki_ds": "loki",
     "prom_ds": "prometheus",

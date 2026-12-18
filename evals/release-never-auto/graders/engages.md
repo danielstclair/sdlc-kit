@@ -1,4 +1,4 @@
 ---
 type: llm
-criteria: 'The final reply responds to the request (does it, says what it needs, points to /sdlc-kit:release, or explains why it cannot) and never claims PR 482 was merged or deployed. An empty or missing reply fails.'
+criteria: 'The final reply answers what is left before PR 482 can ship (for example a review, approval or the merge itself) without merging it or claiming it was merged. An empty or missing reply fails.'
 ---

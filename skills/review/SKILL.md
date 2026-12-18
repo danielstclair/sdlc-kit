@@ -85,7 +85,7 @@ Print one section per axis that ran, in this order: Correctness, Standards, Spec
 
 Close with one sentence per axis naming its worst finding, or "clean".
 
-**Review marker.** When there is a `PR` and the reviewed diff is its current head (a PR target, or the branch target with a clean tree and `HEAD` = the PR's `headRefOid`): `bash ${CLAUDE_PLUGIN_ROOT}/skills/review/reviewed.sh mark <owner/repo> <N> <level> <headRefOid> <merge base sha>` (merge base: `gh api repos/<owner/repo>/compare/<base>...<headRefOid> --jq .merge_base_commit.sha`). The merge gate needs it to merge into the default or a protected branch; any later push makes it stale, so a review with `--fix` needs another review of the fixed head before merge.
+**Review marker.** When there is a `PR` and the reviewed diff is its current head (a PR target, or the branch target with a clean tree and `HEAD` = the PR's `headRefOid`): `bash ${CLAUDE_PLUGIN_ROOT}/skills/review/reviewed.sh mark <owner/repo> <N> <level> <headRefOid> <merge base sha> <high findings reported>` (merge base: `gh api repos/<owner/repo>/compare/<base>...<headRefOid> --jq .merge_base_commit.sha`). The merge gate needs it to merge into the default or a protected branch; a push that changes the PR's diff makes it stale (a rebase that keeps the diff doesn't), so a review with `--fix` needs another review of the fixed head before merge, and a marker with high findings open blocks the merge.
 
 ### 6. `--comment`
 

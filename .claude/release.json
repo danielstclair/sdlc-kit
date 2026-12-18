@@ -1,0 +1,7 @@
+{
+  "version": {
+    "files": [".claude-plugin/plugin.json", ".codex-plugin/plugin.json"],
+    "changelog": "CHANGELOG.md",
+    "fragments": "changes"
+  }
+}
