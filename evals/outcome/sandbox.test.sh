@@ -16,6 +16,7 @@ cell() { awk -F'|' -v c="$1" -v a="$2" -v n="$3" '
   trim($2) == c && trim($3) == a { print trim($n) }' "$4"; }
 
 unset OUTCOME_UNSAFE_HOST_SCORE OUTCOME_ALLOW_WORKSPACE_ACCEPT
+export OUTCOME_RESULTS_DIR="$T/results" OUTCOME_RESULTS_MD="$T/RESULTS.md"
 
 mkdir -p "$T/shim"
 cat > "$T/shim/docker" <<'STUB'
@@ -25,9 +26,13 @@ mkdir -p "$STUB_STATE"
 case "$1" in
   image) exit "${STUB_IMAGE_RC:-0}" ;;
   info) exit "${STUB_INFO_RC:-0}" ;;
-  create) exit "${STUB_CREATE_RC:-0}" ;;
+  create)
+    [ "${STUB_CREATE_RC:-0}" -ne 0 ] && echo "Error response from daemon: stub create failed" >&2
+    exit "${STUB_CREATE_RC:-0}"
+    ;;
   cp)
     case "$3" in *:/scripts/accept.sh) echo "$2" > "$STUB_STATE/${3%%:*}" ;; esac
+    [ "${STUB_CP_RC:-0}" -ne 0 ] && echo "Error response from daemon: stub cp failed" >&2
     exit "${STUB_CP_RC:-0}"
     ;;
   start)
@@ -45,6 +50,8 @@ STUB
 cat > "$T/shim/claude" <<'STUB'
 #!/usr/bin/env bash
 echo called >> "$STUB_CLAUDE_LOG"
+[ -n "${STUB_CLAUDE_SLEEP:-}" ] && sleep "$STUB_CLAUDE_SLEEP"
+exit 0
 STUB
 for tool in git cp diff tar; do
   printf '#!/usr/bin/env bash\necho "%s $PWD $*" >> "$STUB_HOST_LOG"\nexit 99\n' "$tool" > "$T/shim/$tool"
@@ -130,6 +137,8 @@ for var in STUB_CREATE_RC STUB_CP_RC; do
   : > "$STUB_LOG"
   env "$var=1" bash "$RUN" score "$T/cart.json" "$T/err.md" >"$T/o" 2>"$T/e"
   check "$var failing is a sandbox error and still removes the container" '[ "$(cell $CASE with 5 $T/err.md)" = "0/2 (2 sandbox errors)" ] && [ "$(grep -c "^rm -f -v" $STUB_LOG)" = 2 ] && ! grep -q "^start" $STUB_LOG'
+  want="stub cp failed"; [ "$var" = STUB_CREATE_RC ] && want="stub create failed"
+  check "$var failing: the warning names docker and the workspace and carries docker's own line" 'grep -q "docker failed or the workspace could not be copied" $T/e && grep -q "unreadable files, escaping symlinks" $T/e && grep -q "$want" $T/e'
 done
 
 : > "$STUB_LOG"
@@ -151,7 +160,7 @@ check "a symlinked trace is not read" '[ "$(cell $CASE with 6 $T/trace.md)" = 5 
 
 : > "$STUB_LOG"
 mkjson "$CASE" "$T/cart2.json"
-STUB_START_SLEEP=987 bash "$RUN" score "$T/cart2.json" "$T/killed.md" >/dev/null 2>&1 &
+STUB_START_SLEEP="8$$" bash "$RUN" score "$T/cart2.json" "$T/killed.md" >/dev/null 2>&1 &
 scorepid=$!
 for _ in $(seq 50); do grep -q '^start' "$STUB_LOG" && break; sleep 0.1; done
 started=$SECONDS
@@ -159,7 +168,20 @@ kill -TERM "$scorepid"
 wait "$scorepid"
 rc=$?
 check "SIGTERM mid-start removes the container and its volumes, then exits 143 promptly" 'grep -q "^rm -f -v outcome-score-" $STUB_LOG && [ $rc -eq 143 ] && [ $((SECONDS - started)) -lt 20 ] && [ ! -e $T/killed.md ]'
-pkill -f "sleep 987" 2>/dev/null
+pkill -f "sleep 8$$\$" 2>/dev/null
+
+: > "$STUB_CLAUDE_LOG"
+STUB_CLAUDE_SLEEP="9$$" bash "$RUN" run >/dev/null 2>&1 &
+runpid=$!
+for _ in $(seq 100); do [ -s "$STUB_CLAUDE_LOG" ] && break; sleep 0.1; done
+started=$SECONDS
+kill -TERM "$runpid"
+wait "$runpid"
+rc=$?
+elapsed=$((SECONDS - started))
+for _ in $(seq 30); do pgrep -f "sleep 9$$\$" >/dev/null || break; sleep 0.1; done
+check "SIGTERM during the eval phase ends run promptly with 143 and leaves no eval process" '[ $rc -eq 143 ] && [ $elapsed -lt 5 ] && ! pgrep -f "sleep 9$$\$" >/dev/null'
+pkill -f "sleep 9$$\$" 2>/dev/null
 
 check "the host still never ran git, cp, diff or tar" '[ ! -s $STUB_HOST_LOG ]'
 

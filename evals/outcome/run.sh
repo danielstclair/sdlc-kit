@@ -159,6 +159,7 @@ SCORE_SH="${OUTCOME_SCORE_SCRIPT:-$OUTCOME/sandbox/score.sh}"
 ACCEPT_REJECTED=10
 ACTIVE_CONTAINER=""
 ACTIVE_CHILD=""
+ACTIVE_EVAL=""
 
 sandbox_image() {
   echo "sdlc-kit-outcome-sandbox:$(cksum < "$OUTCOME/sandbox/Dockerfile" | cut -d' ' -f1)"
@@ -173,9 +174,16 @@ release_container() {
 }
 
 trap release_container EXIT
-trap 'release_container; exit 129' HUP
-trap 'release_container; exit 130' INT
-trap 'release_container; exit 143' TERM
+
+guard_signals() {
+  trap 'release_container; exit 129' HUP
+  trap 'release_container; exit 130' INT
+  trap 'release_container; exit 143' TERM
+}
+
+unguard_signals() {
+  trap - HUP INT TERM
+}
 
 require_sandbox() {
   [ "${OUTCOME_UNSAFE_HOST_SCORE:-}" = 1 ] && return 0
@@ -208,13 +216,22 @@ bounded() {
   perl -e "$BOUNDED_PERL" "$limit" "$@"
 }
 
+SANDBOX_DETAIL=""
+
+docker_step() {
+  local out
+  out="$("$@" 2>&1 >/dev/null)" && return 0
+  SANDBOX_DETAIL="$(printf '%s' "$out" | tail -n 1 | tr -cd '[:print:]' | cut -c1-200)"
+  return 1
+}
+
 sandbox_stage() {
   local name="$1" ws="$2" accept="$3" flags=() flag
   while IFS= read -r flag; do flags+=("$flag"); done < <(sandbox_flags)
-  "$DOCKER" create --name "$name" "${flags[@]}" "$(sandbox_image)" /scripts/score.sh >/dev/null 2>&1 || return 1
-  bounded 120 "$DOCKER" cp "$ws/." "$name:/ws" >/dev/null 2>&1 || return 1
-  bounded 120 "$DOCKER" cp "$accept" "$name:/scripts/accept.sh" >/dev/null 2>&1 || return 1
-  bounded 120 "$DOCKER" cp "$SCORE_SH" "$name:/scripts/score.sh" >/dev/null 2>&1
+  docker_step "$DOCKER" create --name "$name" "${flags[@]}" "$(sandbox_image)" /scripts/score.sh || return 1
+  docker_step bounded 120 "$DOCKER" cp "$ws/." "$name:/ws" || return 1
+  docker_step bounded 120 "$DOCKER" cp "$accept" "$name:/scripts/accept.sh" || return 1
+  docker_step bounded 120 "$DOCKER" cp "$SCORE_SH" "$name:/scripts/score.sh"
 }
 
 sandbox_exec() {
@@ -222,6 +239,8 @@ sandbox_exec() {
   limit="${OUTCOME_ACCEPT_TIMEOUT:-300}"
   ACTIVE_CONTAINER="outcome-score-$$-$RANDOM"
   SANDBOX_RC=125
+  SANDBOX_DETAIL=""
+  guard_signals
   if sandbox_stage "$ACTIVE_CONTAINER" "$ws" "$accept"; then
     bounded "${OUTCOME_DOCKER_TIMEOUT:-$((limit + 120))}" "$DOCKER" start -a "$ACTIVE_CONTAINER" </dev/null >/dev/null 2>&1 &
     ACTIVE_CHILD=$!
@@ -230,6 +249,7 @@ sandbox_exec() {
     ACTIVE_CHILD=""
   fi
   release_container
+  unguard_signals
 }
 
 verdict_of() {
@@ -247,6 +267,9 @@ accepted_in_sandbox() {
   [ -f "$accept" ] && [ ! -L "$accept" ] && [ -d "$ws" ] && [ ! -L "$ws" ] || return 1
   sandbox_exec "$ws" "$accept"
   verdict_of "$SANDBOX_RC"
+  local verdict=$?
+  [ "$verdict" -eq 2 ] && [ -z "$SANDBOX_DETAIL" ] && SANDBOX_DETAIL="container exit $SANDBOX_RC"
+  return "$verdict"
 }
 
 probe_sandbox() {
@@ -300,7 +323,7 @@ score_run() {
   [ "$rc" -eq 0 ] && passed=true
   if [ "$rc" -eq 2 ]; then
     errored=true
-    echo "run.sh: sandbox error scoring $case $arm run $run (docker failed, not the acceptance test); counted as an error, re-score after fixing docker" >&2
+    echo "run.sh: sandbox error scoring $case $arm run $run: ${SANDBOX_DETAIL:-unknown}. Either docker failed or the workspace could not be copied or run (unreadable files, escaping symlinks, too large for the sandbox); the acceptance test did not decide this run. Counted as an error." >&2
   fi
   jq -cn --arg case "$case" --arg arm "$arm" --argjson run "$run" --argjson pass "$passed" --argjson error "$errored" \
     --argjson tokens "$(tokens_of "$transcript")" --argjson asks "$(asks_of "$transcript")" \
@@ -346,6 +369,11 @@ score() {
   [ "$errors" -eq 0 ] || exit 3
 }
 
+stop_eval() {
+  [ -n "$ACTIVE_EVAL" ] && kill -TERM -- "-$ACTIVE_EVAL" 2>/dev/null
+  ACTIVE_EVAL=""
+}
+
 run_suite() {
   local stamp out trust=()
   require_sandbox
@@ -354,10 +382,18 @@ run_suite() {
   stamp="$(date -u +%Y%m%dT%H%M%SZ)"
   out="${OUTCOME_RESULTS_DIR:-$OUTCOME/results}/$stamp"
   mkdir -p "$out"
-  (cd "$PLUGIN" && claude plugin eval . --eval-dir evals/outcome --ablation with-without \
+  trap 'stop_eval; exit 129' HUP
+  trap 'stop_eval; exit 130' INT
+  trap 'stop_eval; exit 143' TERM
+  EVAL_LOG="$out/eval.log" perl -e 'setpgrp(0, 0); exec @ARGV or exit 127' bash -c 'cd "$1" || exit 1; shift; claude plugin eval "$@" 2>&1 | tee "$EVAL_LOG"' _ "$PLUGIN" \
+    . --eval-dir evals/outcome --ablation with-without \
     --scaffold --keep-temp --threshold 0 --no-publish \
     --allow-tools Bash Write Edit Read Glob Grep Skill Agent AskUserQuestion \
-    --output-dir "$out" --json "$out/result.json" ${trust[@]+"${trust[@]}"} "$@") 2>&1 | tee "$out/eval.log"
+    --output-dir "$out" --json "$out/result.json" ${trust[@]+"${trust[@]}"} "$@" &
+  ACTIVE_EVAL=$!
+  wait "$ACTIVE_EVAL"
+  ACTIVE_EVAL=""
+  unguard_signals
   score "$out/result.json" "${OUTCOME_RESULTS_MD:-$OUTCOME/RESULTS.md}"
 }
 
