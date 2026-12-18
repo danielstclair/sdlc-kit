@@ -41,7 +41,7 @@ workspace_of() {
   root="$(dirname "$(dirname "$trace")")"
   if [ -d "$root/sealed" ]; then
     for path in "$root/sealed" "$root/sealed/home" "$root/sealed/home/cwd"; do
-      [ -L "$path" ] && return 0
+      [ -L "$path" ] && return 1
       chmod u+rx "$path" 2>/dev/null
     done
     [ -d "$root/sealed/home/cwd" ] && echo "$root/sealed/home/cwd"
@@ -186,7 +186,10 @@ unguard_signals() {
 }
 
 require_sandbox() {
-  [ "${OUTCOME_UNSAFE_HOST_SCORE:-}" = 1 ] && return 0
+  if [ "${OUTCOME_UNSAFE_HOST_SCORE:-}" = 1 ]; then
+    echo "run.sh: WARNING: OUTCOME_UNSAFE_HOST_SCORE=1 scores on this host, outside the sandbox: agent-written code runs here. Use only on a throwaway machine." >&2
+    return 0
+  fi
   command -v "$DOCKER" >/dev/null 2>&1 || {
     echo "run.sh: scoring runs agent-written code and needs docker; none found. Install docker, or set OUTCOME_UNSAFE_HOST_SCORE=1 to score on this host (dangerous)." >&2
     exit 1
@@ -309,16 +312,24 @@ tokens_of() {
 asks_of() {
   local transcript="$1"
   [ -f "$transcript" ] && [ ! -L "$transcript" ] || { echo 0; return; }
-  jq -Rn '[inputs | fromjson? | .message.content[]? | select(.type? == "tool_use" and .name? == "AskUserQuestion") | .id] | unique | length' \
-    "$transcript" "${transcript%.jsonl}"/subagents/*.jsonl 2>/dev/null || echo 0
+  local n
+  n="$(jq -Rn '[inputs | fromjson? | .message.content[]? | select(.type? == "tool_use" and .name? == "AskUserQuestion") | .id] | unique | length' \
+    "$transcript" "${transcript%.jsonl}"/subagents/*.jsonl 2>/dev/null)" || n=0
+  [[ $n =~ ^[0-9]+$ ]] || n=0
+  echo "$n"
 }
 
 score_run() {
-  local case="$1" arm="$2" run="$3" ws="$4" transcript="$5" passed=false errored=false rc=1
-  [ -n "$ws" ] || ws="$(workspace_of "$transcript")"
-  if [ -n "$ws" ]; then
+  local case="$1" arm="$2" run="$3" ws="$4" transcript="$5" passed=false errored=false rc=1 refused=""
+  [ -n "$ws" ] || ws="$(workspace_of "$transcript")" || refused=1
+  if [ -n "$refused" ]; then
+    rc=1
+  elif [ -n "$ws" ]; then
     accepted "$case" "$ws"
     rc=$?
+  else
+    rc=2
+    SANDBOX_DETAIL="no workspace found for this run in the eval output (sealed/home/cwd missing, or a symlink on the way)"
   fi
   [ "$rc" -eq 0 ] && passed=true
   if [ "$rc" -eq 2 ]; then

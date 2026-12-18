@@ -153,6 +153,11 @@ ln -s "$T/real-cwd" "$T/e-1/sealed/home/cwd"
 bash "$RUN" score "$T/cart.json" "$T/link.md" >/dev/null 2>&1
 check "a symlinked workspace is refused before any docker call" '[ "$(grep -c "^create" $STUB_LOG)" = 1 ] && ! grep -qF -- "$T/real-cwd" $STUB_LOG && ! grep -qF -- "$T/e-1" $STUB_LOG && [ "$(cell $CASE with 5 $T/link.md)" = "1/2" ]'
 
+: > "$STUB_LOG"
+rm -f "$T/e-1/sealed/home/cwd"
+bash "$RUN" score "$T/cart.json" "$T/missing.md" >/dev/null 2>"$T/e"; rc=$?
+check "a run whose workspace is missing is a sandbox error, not a fail" '[ "$(cell $CASE with 5 $T/missing.md)" = "1/2 (1 sandbox errors)" ] && grep -q "no workspace found" $T/e && [ $rc -eq 3 ]'
+
 mv "$T/e-2/out/trace.jsonl" "$T/real-trace"
 ln -s "$T/real-trace" "$T/e-2/out/trace.jsonl"
 bash "$RUN" score "$T/cart.json" "$T/trace.md" >/dev/null 2>&1

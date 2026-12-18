@@ -77,6 +77,12 @@ check "median is the middle run" '[ "$(cell alpha without 6 $T/out.md)" = 1002 ]
 check "interventions count AskUserQuestion tool_use blocks only (per run or total)" 'w="$(cell alpha with 7 $T/out.md)"; wo="$(cell alpha without 7 $T/out.md)"; { [ "$w" = 1 ] || [ "$w" = 3 ]; } && { [ "$wo" = 2 ] || [ "$wo" = 6 ]; } && [ "$(cell beta with 7 $T/out.md)" = 0 ]'
 check "no Preliminary when every case has 3 runs" '[ -s $T/out.md ] && ! grep -q Preliminary $T/out.md'
 
+mk_ws "$W/d-with-1" pass; ask_line m1 t1 > "$W/d-with-1.jsonl"
+mkdir -p "$W/d-with-1/subagents"; ask_line m9 t9 > "$W/d-with-1/subagents/locked.jsonl"; chmod 000 "$W/d-with-1/subagents/locked.jsonl"
+jq -cn --arg w "$W/d-with-1" '{cases: [{case: "delta", arm: "with", run: 1, workspace: $w, transcript: ($w + ".jsonl")}]}' > "$T/locked.json"
+bash "$RUN" score "$T/locked.json" "$T/locked.md" >/dev/null 2>&1
+check "an unreadable subagent transcript keeps the run's record" '[ "$(cell delta with 4 $T/locked.md)" = 1 ]'
+
 mk_ws "$W/c-with-1" pass; usage_line m1 1 1 1 1 > "$W/c-with-1.jsonl"
 mk_ws "$W/c-without-1" fail; usage_line m1 1 1 1 1 > "$W/c-without-1.jsonl"
 jq -cn --argjson e "$(printf '%s\n' "${entries[@]}" | jq -cs .)" \

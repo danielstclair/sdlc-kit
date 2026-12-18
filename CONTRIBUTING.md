@@ -7,7 +7,7 @@ sdlc-kit enforces its rules in code and tests. A change is ready when every chec
 Every suite, from the repo root:
 
 ```sh
-for t in $(find skills -name test.sh | sort); do bash "$t" || echo "FAILED $t"; done
+for t in $(find skills evals/outcome -name '*test.sh' | sort); do bash "$t" || echo "FAILED $t"; done
 ```
 
 `skills/sdlc/test.sh` also checks that every relative markdown link and anchor in the README, docs, CONTRIBUTING, CHANGELOG, skills and agents resolves, and that both plugin manifests carry the same version.
