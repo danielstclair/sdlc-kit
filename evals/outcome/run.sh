@@ -4,7 +4,7 @@ shopt -s nullglob
 
 OUTCOME="$(cd "$(dirname "$0")" && pwd)"
 PLUGIN="$(cd "$OUTCOME/../.." && pwd)"
-STC_RUN="$PLUGIN/skills/stc-mode/run.sh"
+CHAIN_RUN="$PLUGIN/skills/sdlc/chain/run.sh"
 FIELD_SEP=$'\x1f'
 MIN_RUNS=3
 
@@ -302,7 +302,7 @@ accepted() {
 tokens_of() {
   local transcript="$1" usage
   [ -f "$transcript" ] && [ ! -L "$transcript" ] || { echo null; return; }
-  usage="$("$STC_RUN" usage "$transcript" 2>/dev/null)" || { echo null; return; }
+  usage="$("$CHAIN_RUN" usage "$transcript" 2>/dev/null)" || { echo null; return; }
   jq -e '.input + .cache_read + .cache_write + .output' <<<"$usage" 2>/dev/null || echo null
 }
 

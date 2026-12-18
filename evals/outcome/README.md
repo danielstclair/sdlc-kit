@@ -26,7 +26,7 @@ bash evals/outcome/test.sh               # free: scoring and scaffold checks
 Per case and arm the table reports:
 
 - pass rate: runs whose hidden acceptance test exits 0, out of runs
-- median tokens: input, cache read, cache write and output, summed over the main transcript and its subagents with `skills/stc-mode/run.sh usage`
+- median tokens: input, cache read, cache write and output, summed over the main transcript and its subagents with `skills/sdlc/chain/run.sh usage`
 - interventions: total `AskUserQuestion` calls across the runs
 
 The table is marked Preliminary while any case has fewer than 3 runs.
