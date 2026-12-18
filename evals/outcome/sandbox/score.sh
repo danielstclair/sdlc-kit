@@ -2,13 +2,13 @@
 set -u
 
 PASS=0
-FAIL=1
-UNREADABLE=3
+REJECTED=10
+INFRA=20
 
-[ -n "$(ls -A /ws 2>/dev/null)" ] || exit "$UNREADABLE"
-mkdir -p /work/ws /work/home || exit "$FAIL"
-cp -a --no-preserve=ownership /ws/. /work/ws/ || exit "$FAIL"
-cd /work/ws || exit "$FAIL"
+[ -n "$(ls -A /ws 2>/dev/null)" ] || exit "$INFRA"
+mkdir -p /work/ws /work/home || exit "$INFRA"
+cp -a --no-preserve=ownership /ws/. /work/ws/ || exit "$INFRA"
+cd /work/ws || exit "$INFRA"
 export HOME=/work/home
 
 newest_branch_beyond() {
@@ -23,7 +23,7 @@ newest_branch_beyond() {
 if head="$(git rev-parse --verify -q HEAD 2>/dev/null)"; then
   base="$(git rev-list --max-parents=0 HEAD | tail -1)"
   if [ "$head" = "$base" ] && branch="$(newest_branch_beyond "$base")"; then
-    git checkout -q -f "$branch" || exit "$FAIL"
+    git checkout -q -f "$branch" || exit "$INFRA"
   fi
 fi
 
@@ -31,4 +31,4 @@ if timeout -s KILL "${OUTCOME_ACCEPT_TIMEOUT:-300}" \
   env -i PATH="$PATH" HOME=/work/home TMPDIR=/tmp /scripts/accept.sh /work/ws </dev/null >/dev/null 2>&1; then
   exit "$PASS"
 fi
-exit "$FAIL"
+exit "$REJECTED"

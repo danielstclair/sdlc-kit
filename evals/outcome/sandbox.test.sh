@@ -21,11 +21,24 @@ mkdir -p "$T/shim"
 cat > "$T/shim/docker" <<'STUB'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >> "$STUB_LOG"
+mkdir -p "$STUB_STATE"
 case "$1" in
   image) exit "${STUB_IMAGE_RC:-0}" ;;
+  info) exit "${STUB_INFO_RC:-0}" ;;
   create) exit "${STUB_CREATE_RC:-0}" ;;
-  cp) exit "${STUB_CP_RC:-0}" ;;
-  start) exit "${STUB_RUN_RC:-0}" ;;
+  cp)
+    case "$3" in *:/scripts/accept.sh) echo "$2" > "$STUB_STATE/${3%%:*}" ;; esac
+    exit "${STUB_CP_RC:-0}"
+    ;;
+  start)
+    accept="$(cat "$STUB_STATE/$3" 2>/dev/null)"
+    case "$accept" in
+      *probe-pass*) exit "${STUB_PROBE_RC:-0}" ;;
+      *probe-fail*) exit "${STUB_PROBE_FAIL_RC:-10}" ;;
+    esac
+    [ -n "${STUB_START_SLEEP:-}" ] && sleep "$STUB_START_SLEEP"
+    exit "${STUB_RUN_RC:-0}"
+    ;;
   *) exit 0 ;;
 esac
 STUB
@@ -37,7 +50,7 @@ for tool in git cp diff tar; do
   printf '#!/usr/bin/env bash\necho "%s $PWD $*" >> "$STUB_HOST_LOG"\nexit 99\n' "$tool" > "$T/shim/$tool"
 done
 chmod +x "$T"/shim/*
-export STUB_LOG="$T/docker.log" STUB_HOST_LOG="$T/host.log" STUB_CLAUDE_LOG="$T/claude.log"
+export STUB_STATE="$T/stub-state" STUB_LOG="$T/docker.log" STUB_HOST_LOG="$T/host.log" STUB_CLAUDE_LOG="$T/claude.log"
 : > "$STUB_LOG"; : > "$STUB_HOST_LOG"; : > "$STUB_CLAUDE_LOG"
 
 mk_run() {
@@ -70,8 +83,18 @@ check "image missing: score refuses and points at sandbox-build" '[ $rc -ne 0 ] 
 STUB_IMAGE_RC=1 bash "$RUN" run >"$T/o" 2>"$T/e"
 check "run checks the sandbox image before spending anything" '[ $? -ne 0 ] && grep -q sandbox-build $T/e && [ ! -s $STUB_CLAUDE_LOG ]'
 
-STUB_CREATE_RC=1 bash "$RUN" run >"$T/o" 2>"$T/e"
-check "run probes that docker can receive files before spending anything" '[ $? -ne 0 ] && grep -q "copy files" $T/e && [ ! -s $STUB_CLAUDE_LOG ]'
+STUB_IMAGE_RC=1 STUB_INFO_RC=1 bash "$RUN" score "$T/cart.json" "$T/none.md" >"$T/o" 2>"$T/e"
+check "daemon down is reported as docker unavailable, not as a missing image" '[ $? -ne 0 ] && grep -q unavailable $T/e && ! grep -q sandbox-build $T/e'
+
+for var in STUB_CREATE_RC STUB_CP_RC STUB_PROBE_RC; do
+  env "$var=1" bash "$RUN" run >"$T/o" 2>"$T/e"
+  check "run probes the sandbox ($var=1) and stops before spending anything" '[ $? -ne 0 ] && grep -q "failed its probe" $T/e && [ ! -s $STUB_CLAUDE_LOG ]'
+done
+STUB_PROBE_FAIL_RC=0 bash "$RUN" run >"$T/o" 2>"$T/e"
+check "run also needs the probe's known-bad workspace to be rejected with 10" '[ $? -ne 0 ] && grep -q "failed its probe" $T/e && [ ! -s $STUB_CLAUDE_LOG ]'
+bash "$RUN" run >"$T/o" 2>"$T/e"
+check "a healthy probe lets run reach the eval" '[ -s $STUB_CLAUDE_LOG ]'
+: > "$STUB_CLAUDE_LOG"
 
 : > "$STUB_LOG"
 STUB_RUN_RC=0 bash "$RUN" score "$T/cart.json" "$T/pass.md" >/dev/null 2>&1
@@ -91,14 +114,16 @@ check "the workspace and both scripts are copied in" 'grep -qF -- "cp $T/e-1/sea
 check "start attaches and the container and its volumes are removed" 'grep -qx "start -a $name" $STUB_LOG && grep -qx "rm -f -v $name" $STUB_LOG'
 check "the host never ran git, cp, diff or tar" '[ ! -s $STUB_HOST_LOG ]'
 
-for code in 1 137 143; do
+for code in 10 124 137 143; do
   STUB_RUN_RC=$code bash "$RUN" score "$T/cart.json" "$T/fail.md" >"$T/o" 2>"$T/e"
-  check "container exit $code is a failed run, not a sandbox error" '[ "$(cell $CASE with 5 $T/fail.md)" = "0/2" ] && ! grep -q "sandbox error" $T/e && ! grep -q "Sandbox errors" $T/fail.md'
+  rc=$?
+  check "container exit $code is a failed run, not a sandbox error" '[ "$(cell $CASE with 5 $T/fail.md)" = "0/2" ] && ! grep -q "sandbox error" $T/e && ! grep -q "Sandbox errors" $T/fail.md && [ $rc -eq 0 ]'
 done
 
-for code in 3 125 126 127; do
+for code in 1 3 20 125 126 127; do
   STUB_RUN_RC=$code bash "$RUN" score "$T/cart.json" "$T/err.md" >"$T/o" 2>"$T/e"
-  check "container exit $code is a sandbox error, warned and marked" '[ "$(cell $CASE with 5 $T/err.md)" = "0/2 (2 sandbox errors)" ] && grep -q "sandbox error scoring" $T/e && grep -q "Sandbox errors" $T/err.md'
+  rc=$?
+  check "container exit $code is a sandbox error: warned, marked, and score exits 3 after writing the table" '[ "$(cell $CASE with 5 $T/err.md)" = "0/2 (2 sandbox errors)" ] && grep -q "sandbox error scoring" $T/e && grep -q "Sandbox errors" $T/err.md && [ $rc -eq 3 ]'
 done
 
 for var in STUB_CREATE_RC STUB_CP_RC; do
@@ -123,6 +148,18 @@ mv "$T/e-2/out/trace.jsonl" "$T/real-trace"
 ln -s "$T/real-trace" "$T/e-2/out/trace.jsonl"
 bash "$RUN" score "$T/cart.json" "$T/trace.md" >/dev/null 2>&1
 check "a symlinked trace is not read" '[ "$(cell $CASE with 6 $T/trace.md)" = 5 ]'
+
+: > "$STUB_LOG"
+mkjson "$CASE" "$T/cart2.json"
+STUB_START_SLEEP=987 bash "$RUN" score "$T/cart2.json" "$T/killed.md" >/dev/null 2>&1 &
+scorepid=$!
+for _ in $(seq 50); do grep -q '^start' "$STUB_LOG" && break; sleep 0.1; done
+started=$SECONDS
+kill -TERM "$scorepid"
+wait "$scorepid"
+rc=$?
+check "SIGTERM mid-start removes the container and its volumes, then exits 143 promptly" 'grep -q "^rm -f -v outcome-score-" $STUB_LOG && [ $rc -eq 143 ] && [ $((SECONDS - started)) -lt 20 ] && [ ! -e $T/killed.md ]'
+pkill -f "sleep 987" 2>/dev/null
 
 check "the host still never ran git, cp, diff or tar" '[ ! -s $STUB_HOST_LOG ]'
 

@@ -155,12 +155,27 @@ accepted_on_host() {
 }
 
 DOCKER="${OUTCOME_DOCKER:-docker}"
-UNREADABLE=3
-SANDBOX_ERROR=200
+SCORE_SH="${OUTCOME_SCORE_SCRIPT:-$OUTCOME/sandbox/score.sh}"
+ACCEPT_REJECTED=10
+ACTIVE_CONTAINER=""
+ACTIVE_CHILD=""
 
 sandbox_image() {
   echo "sdlc-kit-outcome-sandbox:$(cksum < "$OUTCOME/sandbox/Dockerfile" | cut -d' ' -f1)"
 }
+
+release_container() {
+  [ -n "$ACTIVE_CHILD" ] && kill -TERM -- "-$ACTIVE_CHILD" "$ACTIVE_CHILD" 2>/dev/null
+  ACTIVE_CHILD=""
+  [ -n "$ACTIVE_CONTAINER" ] && "$DOCKER" rm -f -v "$ACTIVE_CONTAINER" >/dev/null 2>&1
+  ACTIVE_CONTAINER=""
+  return 0
+}
+
+trap release_container EXIT
+trap 'release_container; exit 129' HUP
+trap 'release_container; exit 130' INT
+trap 'release_container; exit 143' TERM
 
 require_sandbox() {
   [ "${OUTCOME_UNSAFE_HOST_SCORE:-}" = 1 ] && return 0
@@ -169,6 +184,7 @@ require_sandbox() {
     exit 1
   }
   "$DOCKER" image inspect "$(sandbox_image)" >/dev/null 2>&1 || {
+    "$DOCKER" info >/dev/null 2>&1 || { echo "run.sh: docker is unavailable (is the daemon running?)" >&2; exit 1; }
     echo "run.sh: sandbox image $(sandbox_image) is missing; run 'run.sh sandbox-build' once (needs network)." >&2
     exit 1
   }
@@ -198,40 +214,58 @@ sandbox_stage() {
   "$DOCKER" create --name "$name" "${flags[@]}" "$(sandbox_image)" /scripts/score.sh >/dev/null 2>&1 || return 1
   bounded 120 "$DOCKER" cp "$ws/." "$name:/ws" >/dev/null 2>&1 || return 1
   bounded 120 "$DOCKER" cp "$accept" "$name:/scripts/accept.sh" >/dev/null 2>&1 || return 1
-  bounded 120 "$DOCKER" cp "$OUTCOME/sandbox/score.sh" "$name:/scripts/score.sh" >/dev/null 2>&1
+  bounded 120 "$DOCKER" cp "$SCORE_SH" "$name:/scripts/score.sh" >/dev/null 2>&1
+}
+
+sandbox_exec() {
+  local ws="$1" accept="$2" limit
+  limit="${OUTCOME_ACCEPT_TIMEOUT:-300}"
+  ACTIVE_CONTAINER="outcome-score-$$-$RANDOM"
+  SANDBOX_RC=125
+  if sandbox_stage "$ACTIVE_CONTAINER" "$ws" "$accept"; then
+    bounded "${OUTCOME_DOCKER_TIMEOUT:-$((limit + 120))}" "$DOCKER" start -a "$ACTIVE_CONTAINER" </dev/null >/dev/null 2>&1 &
+    ACTIVE_CHILD=$!
+    wait "$ACTIVE_CHILD"
+    SANDBOX_RC=$?
+    ACTIVE_CHILD=""
+  fi
+  release_container
+}
+
+verdict_of() {
+  case "$1" in
+    0) return 0 ;;
+    "$ACCEPT_REJECTED" | 124 | 137 | 143) return 1 ;;
+    *) return 2 ;;
+  esac
 }
 
 accepted_in_sandbox() {
-  local case="$1" ws="$2" accept limit name rc
+  local case="$1" ws="$2" accept
   [[ $case =~ ^[A-Za-z0-9._-]+$ ]] || return 1
   accept="$OUTCOME/$case/accept.sh"
   [ -f "$accept" ] && [ ! -L "$accept" ] && [ -d "$ws" ] && [ ! -L "$ws" ] || return 1
-  limit="${OUTCOME_ACCEPT_TIMEOUT:-300}"
-  name="outcome-score-$$-$RANDOM"
-  if sandbox_stage "$name" "$ws" "$accept"; then
-    bounded "${OUTCOME_DOCKER_TIMEOUT:-$((limit + 120))}" "$DOCKER" start -a "$name" </dev/null >/dev/null 2>&1
-    rc=$?
-  else
-    rc=$SANDBOX_ERROR
-  fi
-  "$DOCKER" rm -f -v "$name" >/dev/null 2>&1
-  case "$rc" in
-    0) return 0 ;;
-    125 | 126 | 127 | "$UNREADABLE" | "$SANDBOX_ERROR") return 2 ;;
-    *) return 1 ;;
-  esac
+  sandbox_exec "$ws" "$accept"
+  verdict_of "$SANDBOX_RC"
 }
 
 probe_sandbox() {
   [ "${OUTCOME_UNSAFE_HOST_SCORE:-}" = 1 ] && return 0
-  local probe name="outcome-probe-$$-$RANDOM" ok=1
+  local probe good=1 bad=1
   probe="$(mktemp -d)"
-  echo ok > "$probe/file"
-  "$DOCKER" create --name "$name" -v /ws "$(sandbox_image)" /score.sh >/dev/null 2>&1 \
-    && bounded 60 "$DOCKER" cp "$probe/." "$name:/ws" >/dev/null 2>&1 && ok=0
-  "$DOCKER" rm -f -v "$name" >/dev/null 2>&1
+  mkdir "$probe/ws"
+  echo probe > "$probe/ws/file"
+  printf '#!/usr/bin/env bash\nexit 0\n' > "$probe/probe-pass-accept.sh"
+  printf '#!/usr/bin/env bash\nexit 1\n' > "$probe/probe-fail-accept.sh"
+  chmod +x "$probe"/*.sh
+  sandbox_exec "$probe/ws" "$probe/probe-pass-accept.sh"
+  [ "$SANDBOX_RC" -eq 0 ] && good=0
+  sandbox_exec "$probe/ws" "$probe/probe-fail-accept.sh"
+  [ "$SANDBOX_RC" -eq "$ACCEPT_REJECTED" ] && bad=0
   rm -rf "$probe"
-  [ "$ok" -eq 0 ] || { echo "run.sh: docker cannot create a container or copy files into it; check that the docker daemon is running" >&2; exit 1; }
+  [ "$good" -eq 0 ] && [ "$bad" -eq 0 ] && return 0
+  echo "run.sh: the sandbox failed its probe (a known-good workspace must score 0 and a known-bad 10); check that docker is running and the image is intact" >&2
+  exit 1
 }
 
 accepted() {
@@ -295,7 +329,7 @@ render_table() {
 }
 
 score() {
-  local eval_json="$1" out="${2:-}" records body version
+  local eval_json="$1" out="${2:-}" records body version errors
   [ -f "$eval_json" ] || { echo "run.sh: no eval result at $eval_json" >&2; exit 1; }
   require_sandbox
   records="$(mktemp)"
@@ -306,8 +340,10 @@ score() {
   version="$(jq -r .version "$PLUGIN/.claude-plugin/plugin.json" 2>/dev/null)"
   body="$(printf '# Outcome results\n\nPlugin sdlc-kit %s. Pass rate counts runs whose hidden acceptance test exits 0. Median tokens sums input, cache read, cache write and output across the main transcript and its subagents. Interventions is the total of AskUserQuestion calls across the runs.\n\n%s' \
     "${version:-unknown}" "$(render_table < "$records")")"
+  errors="$(jq -s 'map(select(.error)) | length' "$records")"
   rm -f "$records"
   if [ -n "$out" ]; then printf '%s\n' "$body" > "$out"; else printf '%s\n' "$body"; fi
+  [ "$errors" -eq 0 ] || exit 3
 }
 
 run_suite() {

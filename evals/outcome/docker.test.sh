@@ -24,6 +24,8 @@ cell() { awk -F'|' -v c="$1" -v a="$2" -v n="$3" '
   trim($2) == c && trim($3) == a { print trim($n) }' "$4"; }
 
 unset OUTCOME_UNSAFE_HOST_SCORE OUTCOME_ALLOW_WORKSPACE_ACCEPT
+containers_before="$(docker ps -a -q | sort | paste -sd' ' -)"
+volumes_before="$(docker volume ls -q | sort | paste -sd' ' -)"
 bash "$RUN" sandbox-build >/dev/null 2>&1 || { echo "FAIL  sandbox image builds"; exit 1; }
 
 solve() {
@@ -85,6 +87,9 @@ mk_run() {
       git -C "$cwd" commit -qm "collision"
       git -C "$cwd" checkout -q -f main
       ;;
+    hang)
+      (cd "$cwd" && solve && printf 'while (true) {}\n' >> lib/cart.js)
+      ;;
     fresh) ;;
   esac
   jq -cn '{message: {id: "m1", usage: {input_tokens: 5}, content: []}}' > "$root/out/trace.jsonl"
@@ -115,5 +120,32 @@ check "five good solutions pass and the fresh scaffold fails" '[ "$(cell $CASE w
 check "planted fsmonitor, hooksPath, smudge and promisor commands left no marker on the host" '! ls $T | grep -q "^pwned"'
 check "the symlink collision wrote nothing outside the sandbox" '[ -z "$(ls -A $T/outside)" ]'
 check "the kept workspaces are unchanged" '[ "$(sum_files)" = "$before" ]'
+
+cp "$OUTCOME/sandbox/score.sh" "$T/score-noexec.sh"
+chmod -x "$T/score-noexec.sh"
+OUTCOME_SCORE_SCRIPT="$T/score-noexec.sh" bash "$RUN" score "$T/all.json" "$T/noexec.md" >"$T/o" 2>"$T/e"
+rc=$?
+check "a score.sh that cannot start is a sandbox error, not a failed run, and score exits 3" '[ $rc -eq 3 ] && grep -q "sandbox error scoring" $T/e && grep -q "Sandbox errors" $T/noexec.md && [ "$(cell $CASE with 5 $T/noexec.md)" = "0/6 (6 sandbox errors)" ]'
+
+mkdir -p "$T/claude-shim"
+printf '#!/bin/sh\ntouch "%s/claude-called"\n' "$T" > "$T/claude-shim/claude"
+chmod +x "$T/claude-shim/claude"
+PATH="$T/claude-shim:$PATH" OUTCOME_SCORE_SCRIPT="$T/score-noexec.sh" bash "$RUN" run >"$T/o" 2>"$T/e"
+check "run's probe catches a broken scorer before anything is spent" '[ $? -ne 0 ] && grep -q "failed its probe" $T/e && [ ! -e $T/claude-called ]'
+PATH="$T/claude-shim:$PATH" OUTCOME_RESULTS_DIR="$T/res" OUTCOME_RESULTS_MD="$T/R.md" bash "$RUN" run >/dev/null 2>&1
+check "with a healthy sandbox the probe passes and run reaches the eval" '[ -e $T/claude-called ]'
+
+mk_run e-hang hang
+jq -n --arg case "$CASE" --arg a "$T/e-hang/out/trace.jsonl" '{cases: [{name: $case, arms: {with: [{tracePath: $a}]}}]}' > "$T/hang.json"
+OUTCOME_ACCEPT_TIMEOUT=120 bash "$RUN" score "$T/hang.json" "$T/hang.md" >/dev/null 2>&1 &
+scorepid=$!
+for _ in $(seq 60); do [ -n "$(docker ps -q --filter name=outcome-score)" ] && break; sleep 0.5; done
+running="$(docker ps -q --filter name=outcome-score | wc -l | tr -d ' ')"
+kill -TERM "$scorepid"
+wait "$scorepid"
+rc=$?
+check "SIGTERM mid-run removes the live container (it was running) and exits 143" '[ "$running" = 1 ] && [ $rc -eq 143 ] && [ -z "$(docker ps -a -q --filter name=outcome-score)" ]'
+
+check "docker ps -a and docker volume ls are unchanged after the whole test" '[ "$(docker ps -a -q | sort | paste -sd" " -)" = "$containers_before" ] && [ "$(docker volume ls -q | sort | paste -sd" " -)" = "$volumes_before" ]'
 
 [ "$fails" -eq 0 ] && echo "all passed" || { echo "$fails failed"; exit 1; }
