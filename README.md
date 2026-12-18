@@ -1,6 +1,6 @@
 # sdlc-kit
 
-**Enforced, not advised.** A ticket-to-reviewed-PR pipeline for Claude Code and Codex whose rules are code, not prose: hooks block unsafe git, a merge gate stops unreviewed merges, an asks ledger remembers what you said, every gated step has a fixed Unattended answer, and a fresh agent proves each change black-box before the PR opens.
+**Enforced, not advised.** A ticket-to-reviewed-PR pipeline for Claude Code and Codex whose rules are code, not prose: hooks block unsafe git, a merge gate stops unreviewed merges, an asks ledger remembers what you said, every gated skill an unattended run drives has a fixed Unattended answer, and a fresh agent proves each change black-box before the PR opens.
 
 It needs no tracker account (tickets are markdown files in your repo, or Jira, Linear, GitHub or Sous) and works on any stack: test, lint and build commands are discovered from `AGENTS.md`/`CLAUDE.md`, CI workflows, then manifests.
 
@@ -30,7 +30,7 @@ In any git repo with a GitHub remote, with no config and no ticket account:
 
 1. Write the ticket. Copy [`docs/example-ticket.md`](docs/example-ticket.md) (a small filled-in feature) or the bare [`template.md`](skills/create-ticket/template.md) to `ticket.md`, and replace its content with yours. The ticket check needs every one of these: Context and Goal, the repo in Pointers, acceptance criteria each with Given/When/Then and Verified by, a `T#` per criterion naming its test file, and a real test command. Or skip the file and describe the work in a sentence; `/sdlc` drafts the ticket and asks for what is missing.
 2. Run `/sdlc-kit:sdlc @ticket.md`.
-3. `sdlc` imports the file as `LOCAL-<n>` under `.sdlc/tickets`, checks it against the template and shows one preview. Approve it. That is the only gate.
+3. `sdlc` imports the file as `LOCAL-<n>` under `.sdlc/tickets`, checks it against the template. A ticket that passes goes straight to the build: typing the command is your approval. One that fails gets a checklist of what is missing, then one preview to approve. That preview is the only gate, and a plain description (no file) goes through it too.
 4. It then branches a worktree, writes the failing test first, implements, reviews its own diff against your acceptance criteria, proves the change black-box with [`prove-it`](skills/prove-it/SKILL.md), opens the PR, and fixes CI and review feedback without asking.
 
 Merging stays yours: the merge gate refuses an unreviewed merge, and `/sdlc-kit:release` only runs when you type it.
