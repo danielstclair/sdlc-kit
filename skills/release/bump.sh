@@ -7,7 +7,8 @@
 # Writes the new version to every file, adds `## <version> - <today>` with the entries grouped by heading under a
 # fresh empty `## Unreleased`, deletes the fragments, and prints VERSION=<version> plus one CHANGED=<path> per path
 # to stage. Commits nothing.
-# Exit: 0 bumped · 2 usage · 3 no version config · 4 nothing to release · 5 version files disagree or aren't X.Y.Z
+# Lines with no heading above them in their own fragment go under Changed.
+# Exit: 0 bumped · 2 usage · 3 no version config, changelog or version file · 4 nothing to release · 5 version files disagree or aren't X.Y.Z
 set -euo pipefail
 
 usage() { echo "usage: bump.sh <repo-dir> [major|minor|patch]" >&2; exit 2; }
@@ -23,7 +24,8 @@ fragments_rel=$(jq -r '.version.fragments // "changes"' "$config")
 changelog="$dir/$changelog_rel" fragments="$dir/${fragments_rel%/}"
 files=()
 while IFS= read -r f; do files+=("$f"); done < <(jq -r '.version.files[]' "$config")
-[ -f "$changelog" ] || { echo "bump.sh: no changelog at $changelog" >&2; exit 4; }
+[ -f "$changelog" ] || { echo "bump.sh: no changelog at $changelog" >&2; exit 3; }
+for f in "${files[@]}"; do [ -f "$dir/$f" ] || { echo "bump.sh: no version file $f" >&2; exit 3; }; done
 
 current=$(jq -r .version "$dir/${files[0]}")
 [[ $current =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "bump.sh: ${files[0]} version $current is not X.Y.Z" >&2; exit 5; }
@@ -35,7 +37,10 @@ frags=()
 [ -d "$fragments" ] && while IFS= read -r f; do frags+=("$f"); done < <(find "$fragments" -maxdepth 1 -name '*.md' -type f | sort)
 
 unreleased=$(awk '/^## /{ if (on) exit; on = ($0 ~ /^## Unreleased[[:space:]]*$/); next } on' "$changelog")
-entries=$( { printf '%s\n' "$unreleased"; for f in "${frags[@]+"${frags[@]}"}"; do cat "$f"; echo; done; } | awk '
+source_break="@@bump.sh source break@@"
+entries=$( { printf '%s\n' "$unreleased"; for f in "${frags[@]+"${frags[@]}"}"; do echo "$source_break"; cat "$f"; echo; done; } | awk -v brk="$source_break" '
+  BEGIN { h = "Changed" }
+  $0 == brk { h = "Changed"; next }
   /^### / { h = substr($0, 5); sub(/[[:space:]]+$/, "", h); if (!(h in body)) order[++n] = h; next }
   /[^[:space:]]/ { body[h] = body[h] $0 "\n" }
   END {
@@ -56,7 +61,11 @@ case "$level" in
   patch) next="$major.$minor.$((patch + 1))" ;;
 esac
 
-rewrite() { local tmp; tmp=$(mktemp); "${@:2}" > "$tmp" && cat "$tmp" > "$1"; rm -f "$tmp"; }
+rewrite() {
+  local tmp; tmp=$(mktemp)
+  "${@:2}" > "$tmp" || { rm -f "$tmp"; return 1; }
+  cat "$tmp" > "$1"; rm -f "$tmp"
+}
 for f in "${files[@]}"; do
   rewrite "$dir/$f" jq --indent 2 --arg v "$next" '.version = $v' "$dir/$f"
 done

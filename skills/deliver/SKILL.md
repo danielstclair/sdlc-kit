@@ -53,7 +53,7 @@ Any command or the trace red → diagnose each failure to a root cause (file:lin
 
 ### 4b. Self-review
 
-Skip when `implement` step 9.5 already reviewed this diff: there is a ticket key and `bash ${CLAUDE_PLUGIN_ROOT}/skills/sdlc/patch-id.sh <DIR> <base> check <KEY>` prints `same`. Otherwise (no key, or `none`) → load `sdlc-kit:review` (Skill tool) with `standard` against `<DIR>`'s branch (no target, so it diffs from the merge-base, uncommitted changes included). Run its commands with `git -C <DIR>`. Done when its `REVIEW:` line prints, or the skip is recorded.
+Load `sdlc-kit:review` (Skill tool) with `standard` against `<DIR>`'s branch (no target, so it diffs from the merge-base, uncommitted changes included). Run its commands with `git -C <DIR>`. It runs even when `implement` step 9.5 reviewed the diff: 9.5 has no correctness axis and no severities, and step 6.6 records this review for `release`. Done when its `REVIEW:` line prints.
 
 A `high`-severity finding → treat it like a red check: offer (AskUserQuestion: "Run /implement fix mode on the review findings?" yes / ship anyway / stop) and, after a fix, restart at step 3. Other findings carry into the step 5 preview.
 
@@ -78,7 +78,8 @@ Wait for one confirmation (AskUserQuestion: "Open this PR?" yes / edit / cancel)
 
 ### 6. Ship
 
-1. Commit, if dirty: `git -C <DIR> add -- <each file this run changed>` (never `-A` or `.`; leave stray files such as `node_modules.relink/` or `.prove-it/` unstaged and name them in the report), then `git -C <DIR> commit -F - <<'EOF'`, then, with a ticket key, `bash ${CLAUDE_PLUGIN_ROOT}/skills/sdlc/patch-id.sh <DIR> <base> refresh <KEY>` (fix-mode commits are the kit's own).
+1. Changelog fragment: when `<DIR>/.claude/release.json` has `version`, write `<DIR>/<version.fragments, default changes>/<branch with / as ->.md` holding this change under `### Added`, `### Changed`, `### Fixed` or `### Removed`, one bullet per user-visible change (none → skip). `release` builds the version from these; a PR never edits the changelog or the version itself.
+   Commit, if dirty: `git -C <DIR> add -- <each file this run changed>` (never `-A` or `.`; leave stray files such as `node_modules.relink/` or `.prove-it/` unstaged and name them in the report), then `git -C <DIR> commit -F - <<'EOF'`, then, with a ticket key, `bash ${CLAUDE_PLUGIN_ROOT}/skills/sdlc/patch-id.sh <DIR> <base> refresh <KEY>` (fix-mode commits are the kit's own).
 2. `git -C <DIR> push -u origin HEAD` — its own Bash call. Pushing to a shared branch (one others commit to, or the base) that the user did not ask for in this turn is a gate action: `asks.sh check push <org/name>@<branch>` first ([Asks](../sdlc/SKILL.md#asks)).
    Then, when the Proof section has `{{EVIDENCE}}` placeholders: `bash ${CLAUDE_PLUGIN_ROOT}/skills/prove-it/pr-evidence.sh <DIR> <KEY, else the branch name with / as -> <run folder>`, its own Bash call. Replace every `{{EVIDENCE}}` with the URL prefix it prints; no output (no images or videos) → drop the evidence lines.
 3. `gh pr list --repo <org/name> --head <branch> --state open --json url --jq '.[0].url'`. A URL → that PR already exists (an earlier run of this ticket): capture it and skip to step 7.

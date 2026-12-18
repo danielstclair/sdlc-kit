@@ -92,7 +92,12 @@ bump_repo $'### Changed\n- x\n' 1.2.3-beta
 printf '{"version":"1.2.3-beta"}\n' > "$T/b/.codex-plugin/plugin.json"
 check "a pre-release version → exit 5, nothing written" 'bash $B $T/b 2>/dev/null; [ $? = 5 ] && grep -q "## Unreleased" $T/b/CHANGELOG.md && ! grep -q "1.2.4" $T/b/CHANGELOG.md'
 bump_repo $'### Changed\n- x\n'; rm "$T/b/CHANGELOG.md"
-check "no changelog → exit 4" 'bash $B $T/b 2>/dev/null; [ $? = 4 ]'
+check "no changelog → exit 3" 'bash $B $T/b 2>/dev/null; [ $? = 3 ]'
+bump_repo $'### Fixed\n- x\n'; rm "$T/b/.codex-plugin/plugin.json"
+check "missing version file → exit 3" 'bash $B $T/b 2>/dev/null; [ $? = 3 ]'
+bump_repo ''
+mkdir -p "$T/b/changes"; printf -- '- orphan first\n' > "$T/b/changes/0.md"; printf '### Fixed\n- a\n' > "$T/b/changes/1.md"; printf -- '- orphan last\n' > "$T/b/changes/2.md"
+check "lines with no heading go under Changed, never under another fragment's heading" 'bash $B $T/b >/dev/null && [ "$(awk "/^## 0\.28\.4/{f=1;next} f && /^## /{exit} f && NF" $T/b/CHANGELOG.md | tr "\n" "|")" = "### Changed|- orphan first|- orphan last|### Fixed|- a|" ]'
 rm "$T/b/.claude/release.json"
 check "no version config → exit 3" 'bash $B $T/b 2>/dev/null; [ $? = 3 ]'
 
