@@ -61,8 +61,8 @@ read -r SHA BASE < <(gh pr view "$PR" --repo "$REPO" --json mergeCommit,baseRefN
 echo "MERGE_SHA=$SHA"
 echo "BASE=$BASE"
 
-read -r wf_total wf_active < <(gh api "repos/$REPO/actions/workflows?per_page=100" --jq '"\(.total_count) \([.workflows[] | select(.state == "active")] | length)"') || { wf_total=0; wf_active=0; }
-actions_enabled=$(gh api "repos/$REPO/actions/permissions" --jq .enabled) || actions_enabled=true
+read -r wf_total wf_active < <(command gh api "repos/$REPO/actions/workflows?per_page=100" --jq '"\(.total_count) \([.workflows[] | select(.state == "active")] | length)"') || { wf_total=0; wf_active=0; }
+actions_enabled=$(command gh api "repos/$REPO/actions/permissions" --jq .enabled 2>/dev/null) || actions_enabled=true
 if [ "$actions_enabled" = false ] || { [ "$wf_total" -gt 0 ] && [ "$wf_active" -eq 0 ]; }; then
   echo "ACTIONS=disabled"
   echo "RESULT=no_runs"
