@@ -62,7 +62,14 @@ def broken(root, path):
 
 def main():
     root = Path(sys.argv[1] if len(sys.argv) > 1 else ".").resolve()
-    files = [root / "README.md", *sorted((root / "skills").rglob("*.md")), *sorted((root / "agents").rglob("*.md"))]
+    files = [
+        root / "README.md",
+        root / "CONTRIBUTING.md",
+        root / "CHANGELOG.md",
+        *sorted((root / "docs").glob("*.md")),
+        *sorted((root / "skills").rglob("*.md")),
+        *sorted((root / "agents").rglob("*.md")),
+    ]
     problems = [problem for file in files if file.exists() for problem in broken(root, file)]
     print("\n".join(problems))
     return 1 if problems else 0

@@ -647,7 +647,7 @@ check "chain-never-auto no longer greps the old stc-mode.md path" '! grep -rqE "
 
 echo "# markdown links and dispatch order"
 LK="$PLUGIN/skills/sdlc/links.py"
-check "every relative markdown link and anchor in skills, agents and README resolves" 'out=$(python3 -I $LK $PLUGIN); rc=$?; [ "$rc" = 0 ] && [ -z "$out" ] || { echo "rc=$rc $out"; false; }'
+check "every relative markdown link and anchor in README, CONTRIBUTING, CHANGELOG, docs, skills and agents resolves" 'out=$(python3 -I $LK $PLUGIN); rc=$?; [ "$rc" = 0 ] && [ -z "$out" ] || { echo "rc=$rc $out"; false; }'
 mkdir -p "$T/lk/skills/a" "$T/lk/agents"
 printf '# Title\n\n## Real heading\n\n## snake_case_heading\n' > "$T/lk/skills/a/target.md"
 printf '[ok](target.md#real-heading) [bad file](gone.md) [bad anchor](target.md#nope) [self](#nowhere) [under](target.md#snake_case_heading) `[code](nothing.md)` [web](https://x.test/y)\n\n```\n[fenced](nothing.md)\n```\n' > "$T/lk/skills/a/SKILL.md"
@@ -664,6 +664,15 @@ printf '# x\n' > "$T/lk2/skills/b/x.md"
 check "link checker survives a file that is not valid UTF-8" 'out=$(python3 -I $LK $T/lk2 2>&1); [ $? = 0 ] && ! grep -q Traceback <<<"$out"'
 mkdir -p "$T/lk3/README.md"
 check "link checker reports an unreadable file as an error, not a traceback" 'out=$(python3 -I $LK $T/lk3 2>&1); rc=$?; [ "$rc" = 1 ] && grep -q "README.md: unreadable" <<<"$out" && ! grep -q Traceback <<<"$out"'
+mkdir -p "$T/lk4/docs"
+printf '# Top\n' > "$T/lk4/README.md"
+printf '[gone](gone-contributing.md)\n' > "$T/lk4/CONTRIBUTING.md"
+printf '[gone](gone-changelog.md)\n' > "$T/lk4/CHANGELOG.md"
+printf '[gone](gone-doc.md) [anchor](../README.md#nope)\n' > "$T/lk4/docs/page.md"
+lk4out=$(python3 -I "$LK" "$T/lk4")
+check "link checker covers CONTRIBUTING.md" 'grep -q "CONTRIBUTING.md: gone-contributing.md (no such file)" <<<"$lk4out"'
+check "link checker covers CHANGELOG.md" 'grep -q "CHANGELOG.md: gone-changelog.md (no such file)" <<<"$lk4out"'
+check "link checker covers docs/*.md files and their anchors" 'grep -q "docs/page.md: gone-doc.md (no such file)" <<<"$lk4out" && grep -q "docs/page.md: ../README.md#nope (no such heading)" <<<"$lk4out"'
 epic_row=$(dispatch | grep -n "Epic\` |" | head -1 | cut -d: -f1)
 chain_row=$(dispatch | grep -n "/sdlc chain <task>" | head -1 | cut -d: -f1)
 check "the chain row sits below the Epic row so no same-row binds to it" '[ -n "$epic_row" ] && [ -n "$chain_row" ] && [ "$chain_row" -gt "$epic_row" ]'
