@@ -2,6 +2,11 @@
 
 All notable changes to sdlc-kit. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow the plugin manifests.
 
+## 0.28.3 - 2026-12-18
+
+### Changed
+- In a repo whose Actions workflows are all disabled, `check-pr`'s `ci.sh wait` returns `none` after one look, and `release`'s `watch-ci.sh` returns `RESULT=no_runs` with `ACTIONS=disabled` at once, instead of waiting out their grace periods. Required checks still count.
+
 ## 0.28.2 - 2026-12-18
 
 ### Changed

@@ -25,6 +25,7 @@ case "$*" in
   "api graphql"*enqueuePullRequest*) echo POSITION=1 ;;
   "api graphql"*mergeQueueEntry*) fx member.json ;;
   "api graphql"*) fx queue.json ;;
+  "api repos/"*actions/workflows*) fx workflows.json ;;
   "api repos/"*) fx repo.json ;;
   "pr view"*) fx pr.json ;;
   "pr merge"*) ;;
@@ -37,6 +38,7 @@ chmod +x "$T/bin/gh"
 
 echo '{"id":"PRID","baseRefName":"main","state":"MERGED","mergeCommit":{"oid":"abc"}}' > "$F/pr.json"
 echo '{"allow_squash_merge":true}' > "$F/repo.json"
+echo '{"total_count":1,"workflows":[{"state":"active"}]}' > "$F/workflows.json"
 noqueue() { echo '{"data":{"repository":{"mergeQueue":null}}}' > "$F/queue.json"; }
 queue() { echo '{"data":{"repository":{"mergeQueue":{"id":"MQ"}}}}' > "$F/queue.json"; }
 M() { : > "$GH_LOG"; bash "$DIR/merge.sh" o/r 7 "$@"; }
@@ -60,6 +62,11 @@ pr_state MERGED
 echo "[$(ok_run 1 deploy success 2030-01-01T00:00:00Z)]" > "$F/runs.json"
 echo '[]' > "$F/mq.json"
 check "all runs green → deployed" 'out=$(W); [ $? = 0 ] && grep -qx RESULT=deployed <<<"$out" && grep -qx MERGE_SHA=abc <<<"$out"'
+echo '[]' > "$F/runs.json"
+echo '{"total_count":2,"workflows":[{"state":"disabled_manually"},{"state":"disabled_inactivity"}]}' > "$F/workflows.json"
+check "every workflow disabled → no_runs without the grace wait" 'out=$(INTERVAL=30 W); [ $? = 40 ] && grep -qx RESULT=no_runs <<<"$out" && grep -qx ACTIONS=disabled <<<"$out"'
+echo '{"total_count":1,"workflows":[{"state":"active"}]}' > "$F/workflows.json"
+echo "[$(ok_run 1 deploy success 2030-01-01T00:00:00Z)]" > "$F/runs.json"
 
 queue
 echo "[$(mq_run 8 failure 2030-01-01T00:00:00Z)]" > "$F/mq.json"
