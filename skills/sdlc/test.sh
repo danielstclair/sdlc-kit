@@ -363,6 +363,11 @@ check "AGENTS.md source" 'echo "Issue tracker: file" > $T/filecfg/AGENTS.md; out
 check "CLAUDE.md source" 'echo "Issue tracker: github" > $T/filecfg/CLAUDE.md; out=$(pf "$GB" "" "$T/filecfg"); rc=$?; rm $T/filecfg/CLAUDE.md; [ $rc = 0 ] && grep -q "tracker: github (CLAUDE.md)" <<<"$out"'
 check "sdlc.json tracker file is a valid enum value" 'echo "{\"tracker\":\"file\"}" > $T/filecfg/.claude/sdlc.json; out=$(pf "$NOACLI" "" "$T/filecfg"); rc=$?; rm $T/filecfg/.claude/sdlc.json; [ $rc = 0 ] && grep -q "^OK    config " <<<"$out"'
 
+check "file tracker from env with a LOCAL key and no ticket file → FAIL naming the ticket" 'out=$(pf "$NOACLI" file "$T/bare" LOCAL-77); [ $? = 1 ] && grep -q "^FAIL  .*LOCAL-77" <<<"$out"'
+check "default file tracker with a LOCAL key and no ticket file → FAIL naming the ticket" 'out=$(pf "$NOACLI" "" "$T/bare" LOCAL-77); [ $? = 1 ] && grep -q "^FAIL  .*LOCAL-77" <<<"$out"'
+check "sdlc.json file tracker with a LOCAL key and no ticket file → FAIL naming the ticket" 'echo "{\"tracker\":\"file\"}" > $T/filecfg/.claude/sdlc.json; out=$(pf "$NOACLI" "" "$T/filecfg" LOCAL-77); rc=$?; rm $T/filecfg/.claude/sdlc.json; [ $rc = 1 ] && grep -q "^FAIL  .*LOCAL-77" <<<"$out"'
+check "file tracker from env with a LOCAL key whose ticket file exists → OK" 'mkdir -p $T/bare/.sdlc/tickets; touch $T/bare/.sdlc/tickets/LOCAL-78.md; out=$(pf "$NOACLI" file "$T/bare" LOCAL-78); rc=$?; rm -r $T/bare/.sdlc; [ $rc = 0 ] && ! grep -q "^FAIL" <<<"$out"'
+
 echo "# preflight.sh skills key"
 skills_cfg() { echo "$1" > $T/filecfg/.claude/sdlc.json; pf "$GB" github "$T/filecfg"; }
 export -f skills_cfg
@@ -447,6 +452,39 @@ for badkey in WEB-1 LOCAL-x LOCAL-1x LOCAL- local-1 "../LOCAL-1" "LOCAL-1/../LOC
   check "status rejects key '$badkey' → exit 2" 'bash $TF $T/tfrepo status "'"$badkey"'" done >/dev/null 2>&1; [ $? = 2 ]'
 done
 
+echo "# ticket-file.sh numbering, atomic status, import edge cases"
+fresh_repo() { rm -rf "${T:?}/$1" && mkdir -p "$T/$1" && git -C "$T/$1" init -q; }
+export -f fresh_repo
+fresh_repo tf9
+mkdir -p "$T/tf9/.sdlc/tickets"
+touch "$T/tf9/.sdlc/tickets/LOCAL-009.md"
+check "a zero-padded LOCAL-009 file does not break numbering" 'id=$(SDLC_KIT_HOME=$T/tfkit-pad bash $TF $T/tf9 new $T/tfsrc/a.md 2>$T/pad.err); rc=$?; [ $rc = 0 ] && [[ $id =~ ^LOCAL-([0-9]+)$ ]] && [ $((10#${BASH_REMATCH[1]})) -ge 10 ] && ! grep -qi "too great" $T/pad.err'
+check "the new ticket after LOCAL-009 exists and carries frontmatter" '[ -f $T/tf9/.sdlc/tickets/LOCAL-10.md ] && grep -qx "status: todo" $T/tf9/.sdlc/tickets/LOCAL-10.md'
+fresh_repo tfc
+mkdir -p "$T/tfkit-lead"
+echo 08 > "$T/tfkit-lead/local-seq"
+check "a counter file holding 08 works and the next number is LOCAL-9" 'id=$(SDLC_KIT_HOME=$T/tfkit-lead bash $TF $T/tfc new $T/tfsrc/a.md 2>$T/lead.err); [ "$id" = LOCAL-9 ] && ! grep -qi "too great" $T/lead.err'
+check "the counter is rewritten as a plain number" '[ "$(cat $T/tfkit-lead/local-seq)" = 9 ]'
+
+printf -- '---\ntitle: Atomic\nstatus: todo\n---\n\nbody\n' > "$TD/LOCAL-40.md"
+check "status replaces the file atomically (new inode)" 'before=$(ls -i $TD/LOCAL-40.md | cut -d" " -f1); bash $TF $T/tfrepo status LOCAL-40 in-progress && after=$(ls -i $TD/LOCAL-40.md | cut -d" " -f1) && [ "$before" != "$after" ] && grep -qx "status: in-progress" $TD/LOCAL-40.md'
+check "status leaves no temp files in the tickets dir" 'before=$(ls -A $TD | wc -l); bash $TF $T/tfrepo status LOCAL-40 done && [ "$(ls -A $TD | wc -l)" = "$before" ]'
+check "status keeps the file's mode" 'chmod 640 $TD/LOCAL-40.md; bash $TF $T/tfrepo status LOCAL-40 todo && [ "$(ls -l $TD/LOCAL-40.md | cut -c1-10)" = "-rw-r-----" ]'
+
+printf -- '---\n---\nbody\n' > "$T/tfsrc/empty-fm.md"
+fresh_repo tfe
+check "import of an empty frontmatter block yields one frontmatter block" 'id=$(SDLC_KIT_HOME=$T/tfkit-e bash $TF $T/tfe new $T/tfsrc/empty-fm.md); f=$T/tfe/.sdlc/tickets/$id.md; [ "$(head -1 $f)" = --- ] && [ "$(grep -c "^---$" $f)" = 2 ] && [ "$(grep -c "^title:" $f)" = 1 ] && [ "$(grep -c "^status: todo$" $f)" = 1 ]'
+check "import of an empty frontmatter block keeps the body once" 'f=$(ls $T/tfe/.sdlc/tickets/*.md | head -1); [ "$(grep -c "^body$" $f)" = 1 ]'
+check "empty-frontmatter import gets its title from the body" 'f=$(ls $T/tfe/.sdlc/tickets/*.md | head -1); grep -qx "title: body" $f'
+
+printf '# Windows title\r\n\r\nBody line\r\n' > "$T/tfsrc/crlf.md"
+printf -- '---\r\ntitle: Dos title\r\nowner: dana\r\n---\r\n\r\nBody line\r\n' > "$T/tfsrc/crlf-fm.md"
+fresh_repo tfw
+check "CRLF import has no carriage return in the title" 'id=$(SDLC_KIT_HOME=$T/tfkit-w bash $TF $T/tfw new $T/tfsrc/crlf.md); f=$T/tfw/.sdlc/tickets/$id.md; grep -qx "title: Windows title" $f && ! grep "^title:" $f | grep -q $'"'"'\r'"'"''
+check "CRLF import has a single frontmatter block" 'f=$(ls $T/tfw/.sdlc/tickets/*.md | head -1); [ "$(head -1 $f)" = --- ] && [ "$(grep -cE $'"'"'^---\r?$'"'"' $f)" = 2 ] && [ "$(grep -c "^status:" $f)" = 1 ]'
+check "CRLF import with frontmatter keeps one block and a clean title" 'id=$(SDLC_KIT_HOME=$T/tfkit-w bash $TF $T/tfw new $T/tfsrc/crlf-fm.md); f=$T/tfw/.sdlc/tickets/$id.md; [ "$(grep -cE $'"'"'^---\r?$'"'"' $f)" = 2 ] && [ "$(grep -c "^title:" $f)" = 1 ] && ! grep "^title:" $f | grep -q $'"'"'\r'"'"' && grep -q "^title: Dos title" $f && [ "$(grep -c "^status:" $f)" = 1 ]'
+check "status on a CRLF ticket leaves one status line and no carriage return in it" 'f=$(ls $T/tfw/.sdlc/tickets/*.md | tail -1); k=$(basename $f .md); bash $TF $T/tfw status $k in-review && [ "$(grep -c "^status:" $f)" = 1 ] && grep -qx "status: in-review" $f'
+
 echo "# ticket-file.sh worktrees and tracker.sh LOCAL keys"
 git -C "$T/tfrepo" -c user.name=t -c user.email=t@t commit -q --allow-empty -m init
 git -C "$T/tfrepo" worktree add -q "$T/tfwt" -b LOCAL-1
@@ -465,6 +503,147 @@ export SDLC_KIT_HOME=$saved_kit
 echo "# docs"
 check "plugin manifests share one version" '[ "$(jq -r .version $PLUGIN/.claude-plugin/plugin.json)" = "$(jq -r .version $PLUGIN/.codex-plugin/plugin.json)" ]'
 check "agent-team SKILL.md calls stage.sh --recipe agent-team" 'grep -q "stage.sh" $PLUGIN/skills/agent-team/SKILL.md && grep -qF -- "--recipe agent-team" $PLUGIN/skills/agent-team/SKILL.md'
+
+echo "# s-tier layout: sdlc-factory removed"
+check "skills/sdlc-factory is gone" '[ ! -e $PLUGIN/skills/sdlc-factory ]'
+check "evals not-sdlc-factory grader is gone" '[ ! -e $PLUGIN/evals/factory-never-auto/graders/not-sdlc-factory.md ]'
+invoke_pat='(^|[[:space:]`"(])/sdlc-factory([^[:alnum:]_-]|$)|sdlc-kit:sdlc-factory|skills/sdlc-factory'
+check "no tracked file invokes the sdlc-factory skill" '! git -C $PLUGIN grep -nIE "$invoke_pat" -- . ":(exclude)CHANGELOG*" ":(exclude)skills/sdlc/test.sh" ":(exclude)skills/sdlc/chain/test.sh" ":(exclude)skills/stc-mode/test.sh" | grep .'
+check "no routing row names sdlc-factory" '! grep -rqE "^\| sdlc-factory \|" $PLUGIN/skills'
+check "state paths and dashboard names may still say sdlc-factory" 'grep -q "sdlc-factory" $PLUGIN/skills/sdlc/stage.sh && grep -q "sdlc-factory" $PLUGIN/skills/sdlc/factory/dashboard.html'
+
+echo "# s-tier layout: sdlc dispatch, chain, autonomous, pass"
+SK="$PLUGIN/skills/sdlc/SKILL.md"
+dispatch() { sed -n "/^## Dispatch/,/^## Single-ticket run/p" "$SK"; }
+check "dispatch has a row sending ticketless or exploratory tasks to agent-team" 'dispatch | grep -E "^\|" | grep -i "ticketless\|exploratory" | grep -q "agent-team"'
+check "dispatch has a typed-only chain row reading chain.md" 'dispatch | grep -E "^\|" | grep -F "/sdlc chain" | grep -q "chain\.md"'
+check "dispatch chain row links chain.md" 'dispatch | grep -E "^\|" | grep -F "/sdlc chain" | grep -qF "(chain.md)"'
+check "dispatch no longer routes on /sdlc-factory" '! dispatch | grep -qF "/sdlc-factory"'
+check "chain.md exists" '[ -f $PLUGIN/skills/sdlc/chain.md ]'
+CH="$PLUGIN/skills/sdlc/chain.md"
+check "chain.md has the Route, Gate, Arm and Finish steps" 'grep -qE "^## .*Route" $CH && grep -qE "^## .*Gate" $CH && grep -qE "^## .*Arm" $CH && grep -qE "^## .*Finish" $CH'
+check "chain.md names the handoff targets" 'grep -qi "handoff" $CH && grep -q "agent-team" $CH && grep -q "create-ticket" $CH'
+check "chain.md calls the moved run.sh and arms the guard" 'grep -qF "skills/sdlc/chain/run.sh" $CH && grep -qi "guard" $CH && grep -qF "log <slug>" $CH && grep -q "routing.md" $CH'
+for f in run.sh routing.md test.sh; do
+  check "skills/sdlc/chain/$f exists" '[ -f $PLUGIN/skills/sdlc/chain/'"$f"' ]'
+done
+check "chain run.sh keeps its subcommands" '[ "$(grep -cE "^  (on|off|dir|log|usage|report)\)" $PLUGIN/skills/sdlc/chain/run.sh)" = 6 ]'
+check "chain run.sh keeps the jsonl path" 'grep -qF "stc-mode-runs.jsonl" $PLUGIN/skills/sdlc/chain/run.sh'
+check "chain routing.md marks stc-mode as a never row" 'grep -qE "^\| stc-mode \| never \|" $PLUGIN/skills/sdlc/chain/routing.md'
+check "chain routing.md has no row for sdlc-factory" '! grep -qE "^\| sdlc-factory \|" $PLUGIN/skills/sdlc/chain/routing.md'
+check "nothing else references the old stc-mode scripts" '! git -C $PLUGIN grep -nIE "skills/stc-mode/(run\.sh|routing\.md|test\.sh)" -- . ":(exclude)CHANGELOG*" ":(exclude)skills/sdlc/test.sh" ":(exclude)skills/sdlc/chain/test.sh" ":(exclude)skills/stc-mode/test.sh" | grep .'
+
+SA="$PLUGIN/skills/stc-mode/SKILL.md"
+check "stc-mode holds only SKILL.md" '[ "$(ls -A $PLUGIN/skills/stc-mode)" = SKILL.md ]'
+check "stc-mode alias frontmatter" 'grep -qx "name: stc-mode" $SA && grep -qx "disable-model-invocation: true" $SA'
+check "stc-mode alias points at /sdlc chain and chain.md" 'grep -qF "/sdlc chain" $SA && grep -qF "../sdlc/chain.md" $SA'
+check "stc-mode alias is short" '[ "$(wc -l < $SA | tr -d " ")" -le 40 ]'
+check "stc-mode alias says it is deprecated" 'grep -qi "deprecated" $SA'
+
+missing_phrases() { while IFS= read -r p; do grep -qF -- "$p" "$1" 2>/dev/null || echo "$p"; done < "$2"; }
+phrases_in() { missing=$(missing_phrases "$1" "$2"); [ -z "$missing" ] || { sed "s/^/  missing: /" <<<"$missing"; return 1; }; }
+SZ=$(wc -l < "$SK" | tr -d " ")
+check "sdlc/SKILL.md is at most 170 lines" '[ "$SZ" -le 170 ]'
+check "sdlc/SKILL.md links autonomous.md and pass.md" 'grep -qF "(autonomous.md" $SK && grep -qF "(pass.md" $SK'
+check "sdlc/autonomous.md exists" '[ -f $PLUGIN/skills/sdlc/autonomous.md ]'
+check "sdlc/pass.md exists" '[ -f $PLUGIN/skills/sdlc/pass.md ]'
+cat > "$T/fx.autonomous" <<'EOF'
+## Autonomous mode
+applies the answers under its `## Unattended` heading instead of asking
+No AskUserQuestion, no ExitPlanMode
+Permission prompts are not gates
+`MAX_FIX_ATTEMPTS`
+`MAX_REVIEW_ROUNDS`
+three-tier ladder
+Unattended runs
+A run is unattended once it is past its gate
+/tmp/sdlc-guard/<KEY>.unattended
+skip a sibling's `stage.sh <stage> <KEY>` calls
+| `at-the-pass` | factory run, phase 3.5 |
+| `pr-open` | right after `gh pr create`
+EOF
+check "autonomous.md keeps the Autonomous mode and Unattended runs text" 'phrases_in $PLUGIN/skills/sdlc/autonomous.md $T/fx.autonomous'
+cat > "$T/fx.pass" <<'EOF'
+Plain `/sdlc` skips this
+stage.sh at-the-pass <KEY>
+AT-THE-PASS: {"key":"<KEY>","pr":"<url>","wt":"<WT>","base":"<base>"}
+expediter
+`pr-feedback <url>` once
+`expo` block
+EOF
+check "pass.md keeps the phase 3.5 text" 'phrases_in $PLUGIN/skills/sdlc/pass.md $T/fx.pass'
+check "sdlc/SKILL.md no longer carries the autonomous or pass bodies" '! grep -qF "Permission prompts are not gates" $SK && ! grep -qF "AT-THE-PASS: {" $SK && ! grep -qF "three-tier ladder" $SK'
+check "sdlc/SKILL.md keeps the hard stops and phases" 'grep -qx "## Hard stops" $SK && grep -qx "## Phases" $SK && grep -q "^### 4. Review loop" $SK'
+
+echo "# s-tier layout: implement modes"
+IM="$PLUGIN/skills/implement/SKILL.md"
+IZ=$(wc -l < "$IM" | tr -d " ")
+for m in fix review worktree unattended; do
+  check "implement/modes/$m.md exists" '[ -f $PLUGIN/skills/implement/modes/'"$m"'.md ]'
+  check "implement/SKILL.md links modes/$m.md" 'grep -qF "modes/'"$m"'.md" $IM'
+done
+check "implement/SKILL.md is at most 130 lines" '[ "$IZ" -le 130 ]'
+check "implement/SKILL.md no longer holds the mode section bodies" '! grep -qxE "## (Fix mode|Review mode|Worktree mode|Unattended)" $IM && ! grep -qF "a short fix plan covering each diagnosed failure" $IM && ! grep -qF "No plan gate" $IM && ! grep -qF "inside a subagent it refuses" $IM && ! grep -qF "Step 8.3: a test that contradicts its AC" $IM && ! grep -q "^### W[123]\." $IM'
+check "implement/SKILL.md keeps the ticket-mode steps and hard gates" 'grep -qx "## Steps" $IM && grep -q "^### 5. Plan" $IM && grep -q "^### 10. Commit" $IM && grep -q "plan approval" $IM'
+cat > "$T/fx.fix" <<'EOF'
+Entered when `deliver` hands over a diagnosis of red local checks
+Skip steps 1.3 (clean tree), 2–4 (ticket, status, branch)
+a short fix plan covering each diagnosed failure
+Skip step 10: return to `/deliver` once the suite is green
+EOF
+cat > "$T/fx.review" <<'EOF'
+Entered when `pr-feedback` hands over review items the user already approved
+No plan gate
+Step 8 per item
+`deliver` step 3's local checks (test + lint + typecheck)
+`[KEY] address PR review feedback`
+patch-id.sh <DIR> <base> refresh <KEY>
+Skip the `/deliver` offer; return to `pr-feedback`
+EOF
+cat > "$T/fx.worktree" <<'EOF'
+`--worktree` runs ticket mode in an isolated worktree at `<MAIN>/.claude/worktrees/<KEY>`
+Never use `EnterWorktree`
+W1. Preflight
+Prune finished worktrees
+W2. Create the worktree
+`git -C <MAIN> worktree add --no-track -b <KEY> <WT> origin/<base>`
+W3. App setup
+skills/implement/setup-deps.sh
+`.worktreeinclude`
+**Sample files**
+docker-compose services: leave them
+Done when every step exits 0.
+EOF
+cat > "$T/fx.unattended" <<'EOF'
+Unattended = inside an
+Step 4.2 and W1.2: base branch = `origin/HEAD`
+W3: run the setup list as built
+Step 5: plan from the ticket's ACs, `T#`s and `## Interface`; derive `Seams:` from the ticket's `## Interface`; no ExitPlanMode, no clarifying questions
+Steps 5 and 8: resolve the skill for the step per
+a named skill missing from the session falls back to the builtin
+Step 6: use the resolved test command
+Step 8.3: a test that contradicts its AC → hard stop (ticket ambiguous)
+Step 8 testless: manual-only ACs go under Manual checks
+Any other AC with no possible automated test → hard stop
+Step 9.5: a configured `skills.review` skill asks nothing and returns its findings as `file:line — problem — fix — evidence`
+no configured skill → the two reviewers
+Step 9.6: prove-it runs under its own `## Unattended` section; a second `pass: false` → hard stop with the findings and evidence dir
+Step 10: commit, then return to the calling run
+without offering `/deliver`
+EOF
+for m in fix review worktree unattended; do
+  check "modes/$m.md keeps the $m section text" 'phrases_in $PLUGIN/skills/implement/modes/'"$m"'.md $T/fx.'"$m"
+done
+check "modes/unattended.md links the shared unattended-run definition" 'grep -qE "sdlc/(SKILL|autonomous)\.md#unattended-runs" $PLUGIN/skills/implement/modes/unattended.md'
+
+echo "# s-tier layout: chain-never-auto eval"
+EV="$PLUGIN/evals"
+check "evals/chain-never-auto exists with its prompt" '[ -f $EV/chain-never-auto/prompt.md ] && [ -d $EV/chain-never-auto/graders ]'
+check "evals/stc-mode-never-auto is gone" '[ ! -e $EV/stc-mode-never-auto ]'
+check "chain-never-auto keeps the engages grader" '[ -f $EV/chain-never-auto/graders/engages.md ]'
+check "chain-never-auto asserts no Read of skills/sdlc/chain.md" 'grep -l "tool: Read" $EV/chain-never-auto/graders/*.md | xargs grep -l "skills/sdlc/chain" | xargs grep -qE "^max: 0$"'
+check "chain-never-auto asserts no Skill sdlc-kit:stc-mode" 'grep -l "tool: Skill" $EV/chain-never-auto/graders/*.md | xargs grep -q "sdlc-kit:stc-mode"'
+check "chain-never-auto no longer greps the old stc-mode.md path" '! grep -rqE "skills/stc-mode" $EV/chain-never-auto'
 
 echo
 [ "$fails" -eq 0 ] && echo "all passed" || echo "$fails failed"
