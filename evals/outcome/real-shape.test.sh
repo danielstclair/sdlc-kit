@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2016,SC2034
 set -uo pipefail
+export OUTCOME_UNSAFE_HOST_SCORE=1
 
 PLUGIN="$(cd "$(dirname "$0")/../.." && pwd)"
 OUTCOME="$PLUGIN/evals/outcome"

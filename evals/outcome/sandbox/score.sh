@@ -1,0 +1,34 @@
+#!/usr/bin/env bash
+set -u
+
+PASS=0
+FAIL=1
+UNREADABLE=3
+
+[ -n "$(ls -A /ws 2>/dev/null)" ] || exit "$UNREADABLE"
+mkdir -p /work/ws /work/home || exit "$FAIL"
+cp -a /ws/. /work/ws/ || exit "$FAIL"
+cd /work/ws || exit "$FAIL"
+export HOME=/work/home
+
+newest_branch_beyond() {
+  local base="$1" ref
+  for ref in $(git for-each-ref --sort=-committerdate --format='%(refname)' refs/heads); do
+    [ "$(git rev-parse "$ref")" = "$base" ] && continue
+    git merge-base --is-ancestor "$base" "$ref" && { echo "$ref"; return 0; }
+  done
+  return 1
+}
+
+if head="$(git rev-parse --verify -q HEAD 2>/dev/null)"; then
+  base="$(git rev-list --max-parents=0 HEAD | tail -1)"
+  if [ "$head" = "$base" ] && branch="$(newest_branch_beyond "$base")"; then
+    git checkout -q -f "$branch" || exit "$FAIL"
+  fi
+fi
+
+if timeout -s KILL "${OUTCOME_ACCEPT_TIMEOUT:-300}" \
+  env -i PATH="$PATH" HOME=/work/home TMPDIR=/tmp /accept.sh /work/ws </dev/null >/dev/null 2>&1; then
+  exit "$PASS"
+fi
+exit "$FAIL"

@@ -11,7 +11,8 @@ MIN_RUNS=3
 usage() {
   echo "usage: run.sh cases
        run.sh run [claude plugin eval options...]
-       run.sh score <eval-result.json> [results.md]" >&2
+       run.sh score <eval-result.json> [results.md]
+       run.sh sandbox-build" >&2
   exit 2
 }
 
@@ -40,12 +41,13 @@ workspace_of() {
   root="$(dirname "$(dirname "$trace")")"
   if [ -d "$root/sealed" ]; then
     for path in "$root/sealed" "$root/sealed/home" "$root/sealed/home/cwd"; do
+      [ -L "$path" ] && return 0
       chmod u+rx "$path" 2>/dev/null
     done
-    chmod -R u+rX "$root/sealed/home/cwd" 2>/dev/null
     [ -d "$root/sealed/home/cwd" ] && echo "$root/sealed/home/cwd"
     return 0
   fi
+  [ "${OUTCOME_UNSAFE_HOST_SCORE:-}" = 1 ] || return 0
   local hit
   hit="$(find "$root" -maxdepth 3 -path '*/.outcome/accept.sh' 2>/dev/null | head -1)"
   [ -n "$hit" ] && dirname "$(dirname "$hit")"
@@ -133,7 +135,7 @@ BOUNDED_PERL='
     exit($status & 127 ? 128 + ($status & 127) : $status >> 8);
   '
 
-accepted() {
+accepted_on_host() {
   local case="$1" ws="$2" scratch script rc=1
   [ -d "$ws" ] || return 1
   scratch="$(mktemp -d)"
@@ -152,16 +154,68 @@ accepted() {
   return $rc
 }
 
+DOCKER="${OUTCOME_DOCKER:-docker}"
+UNREADABLE=3
+
+sandbox_image() {
+  echo "sdlc-kit-outcome-sandbox:$(cksum < "$OUTCOME/sandbox/Dockerfile" | cut -d' ' -f1)"
+}
+
+require_sandbox() {
+  [ "${OUTCOME_UNSAFE_HOST_SCORE:-}" = 1 ] && return 0
+  command -v "$DOCKER" >/dev/null 2>&1 || {
+    echo "run.sh: scoring runs agent-written code and needs docker; none found. Install docker, or set OUTCOME_UNSAFE_HOST_SCORE=1 to score on this host (dangerous)." >&2
+    exit 1
+  }
+  "$DOCKER" image inspect "$(sandbox_image)" >/dev/null 2>&1 || {
+    echo "run.sh: sandbox image $(sandbox_image) is missing; run 'run.sh sandbox-build' once (needs network)." >&2
+    exit 1
+  }
+}
+
+sandbox_build() {
+  command -v "$DOCKER" >/dev/null 2>&1 || { echo "run.sh: docker not found" >&2; exit 1; }
+  "$DOCKER" build -t "$(sandbox_image)" "$OUTCOME/sandbox"
+}
+
+accepted_in_sandbox() {
+  local case="$1" ws="$2" accept limit name rc
+  [[ $case =~ ^[A-Za-z0-9._-]+$ ]] || return 1
+  accept="$OUTCOME/$case/accept.sh"
+  [ -f "$accept" ] && [ ! -L "$accept" ] && [ -d "$ws" ] && [ ! -L "$ws" ] || return 1
+  limit="${OUTCOME_ACCEPT_TIMEOUT:-300}"
+  name="outcome-score-$$-$RANDOM"
+  perl -e "$BOUNDED_PERL" "${OUTCOME_DOCKER_TIMEOUT:-$((limit + 120))}" \
+    "$DOCKER" run --rm --name "$name" --network none --read-only \
+    --tmpfs /tmp:rw,exec,nosuid,size=256m --tmpfs /work:rw,exec,nosuid,size=512m \
+    --cap-drop ALL --security-opt no-new-privileges --pids-limit 256 --memory 1g --cpus 1 \
+    --user "$(id -u):$(id -g)" -e OUTCOME_ACCEPT_TIMEOUT="$limit" \
+    -v "$ws:/ws:ro" -v "$accept:/accept.sh:ro" -v "$OUTCOME/sandbox/score.sh:/score.sh:ro" \
+    "$(sandbox_image)" /score.sh </dev/null >/dev/null 2>&1
+  rc=$?
+  "$DOCKER" rm -f "$name" >/dev/null 2>&1
+  [ "$rc" -eq "$UNREADABLE" ] && echo "run.sh: docker could not read $ws; share its parent directory with the docker VM (colima: --mount, or set OUTCOME_TMPDIR)" >&2
+  [ "$rc" -eq 0 ]
+}
+
+accepted() {
+  if [ "${OUTCOME_UNSAFE_HOST_SCORE:-}" = 1 ]; then
+    accepted_on_host "$@"
+  else
+    accepted_in_sandbox "$@"
+  fi
+}
+
 tokens_of() {
   local transcript="$1" usage
-  [ -f "$transcript" ] || { echo null; return; }
+  [ -f "$transcript" ] && [ ! -L "$transcript" ] || { echo null; return; }
   usage="$("$STC_RUN" usage "$transcript" 2>/dev/null)" || { echo null; return; }
   jq -e '.input + .cache_read + .cache_write + .output' <<<"$usage" 2>/dev/null || echo null
 }
 
 asks_of() {
   local transcript="$1"
-  [ -f "$transcript" ] || { echo 0; return; }
+  [ -f "$transcript" ] && [ ! -L "$transcript" ] || { echo 0; return; }
   jq -Rn '[inputs | fromjson? | .message.content[]? | select(.type? == "tool_use" and .name? == "AskUserQuestion") | .id] | unique | length' \
     "$transcript" "${transcript%.jsonl}"/subagents/*.jsonl 2>/dev/null || echo 0
 }
@@ -196,6 +250,7 @@ render_table() {
 score() {
   local eval_json="$1" out="${2:-}" records body version
   [ -f "$eval_json" ] || { echo "run.sh: no eval result at $eval_json" >&2; exit 1; }
+  require_sandbox
   records="$(mktemp)"
   while IFS="$FIELD_SEP" read -r case arm run ws transcript; do
     score_run "$case" "$arm" "$run" "$ws" "$transcript"
@@ -210,6 +265,8 @@ score() {
 
 run_suite() {
   local stamp out trust=()
+  require_sandbox
+  [ -n "${OUTCOME_TMPDIR:-}" ] && { mkdir -p "$OUTCOME_TMPDIR" && export TMPDIR="$OUTCOME_TMPDIR"; }
   [ "${OUTCOME_TRUST_PLUGIN:-}" = 1 ] && trust=(--trust-plugin)
   stamp="$(date -u +%Y%m%dT%H%M%SZ)"
   out="${OUTCOME_RESULTS_DIR:-$OUTCOME/results}/$stamp"
@@ -224,6 +281,7 @@ run_suite() {
 case "${1:-}" in
   cases) list_cases ;;
   run) shift; run_suite "$@" ;;
+  sandbox-build) sandbox_build ;;
   score)
     [ $# -ge 2 ] && [ $# -le 3 ] || usage
     score "$2" "${3:-}"
