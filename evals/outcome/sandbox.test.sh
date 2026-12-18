@@ -23,16 +23,22 @@ cat > "$T/shim/docker" <<'STUB'
 printf '%s\n' "$*" >> "$STUB_LOG"
 case "$1" in
   image) exit "${STUB_IMAGE_RC:-0}" ;;
-  run) exit "${STUB_RUN_RC:-0}" ;;
+  create) exit "${STUB_CREATE_RC:-0}" ;;
+  cp) exit "${STUB_CP_RC:-0}" ;;
+  start) exit "${STUB_RUN_RC:-0}" ;;
   *) exit 0 ;;
 esac
+STUB
+cat > "$T/shim/claude" <<'STUB'
+#!/usr/bin/env bash
+echo called >> "$STUB_CLAUDE_LOG"
 STUB
 for tool in git cp diff tar; do
   printf '#!/usr/bin/env bash\necho "%s $PWD $*" >> "$STUB_HOST_LOG"\nexit 99\n' "$tool" > "$T/shim/$tool"
 done
 chmod +x "$T"/shim/*
-export STUB_LOG="$T/docker.log" STUB_HOST_LOG="$T/host.log"
-: > "$STUB_LOG"; : > "$STUB_HOST_LOG"
+export STUB_LOG="$T/docker.log" STUB_HOST_LOG="$T/host.log" STUB_CLAUDE_LOG="$T/claude.log"
+: > "$STUB_LOG"; : > "$STUB_HOST_LOG"; : > "$STUB_CLAUDE_LOG"
 
 mk_run() {
   local root="$T/$1"
@@ -62,30 +68,48 @@ rc=$?
 check "image missing: score refuses and points at sandbox-build" '[ $rc -ne 0 ] && grep -q sandbox-build $T/e && [ ! -e $T/none.md ]'
 
 STUB_IMAGE_RC=1 bash "$RUN" run >"$T/o" 2>"$T/e"
-check "run checks the sandbox before spending anything" '[ $? -ne 0 ] && grep -q sandbox-build $T/e'
+check "run checks the sandbox image before spending anything" '[ $? -ne 0 ] && grep -q sandbox-build $T/e && [ ! -s $STUB_CLAUDE_LOG ]'
+
+STUB_CREATE_RC=1 bash "$RUN" run >"$T/o" 2>"$T/e"
+check "run probes that docker can receive files before spending anything" '[ $? -ne 0 ] && grep -q "copy files" $T/e && [ ! -s $STUB_CLAUDE_LOG ]'
 
 : > "$STUB_LOG"
 STUB_RUN_RC=0 bash "$RUN" score "$T/cart.json" "$T/pass.md" >/dev/null 2>&1
 check "container exit 0 is a pass" '[ "$(cell $CASE with 5 $T/pass.md)" = "2/2" ]'
-runline="$(grep '^run ' "$STUB_LOG" | head -1)"
-for flag in "--rm" "--network none" "--read-only" "--tmpfs /tmp:rw,exec,nosuid,size=256m" "--tmpfs /work:rw,exec,nosuid,size=512m" \
-  "--cap-drop ALL" "--security-opt no-new-privileges" "--pids-limit 256" "--memory 1g" "--cpus 1" \
-  "-v $T/e-1/sealed/home/cwd:/ws:ro" "-v $OUTCOME/$CASE/accept.sh:/accept.sh:ro" "-v $OUTCOME/sandbox/score.sh:/score.sh:ro" "$image /score.sh"; do
-  check "docker run has: $flag" 'grep -qF -- "$flag" <<<"$runline"'
+verbs="$(awk '{print $1}' "$STUB_LOG" | paste -sd' ' -)"
+check "each run is create, three cp, start, rm in that order" '[ "$verbs" = "image create cp cp cp start rm create cp cp cp start rm" ]'
+name="$(awk '$1 == "create" {print $3; exit}' "$STUB_LOG")"
+createline="$(grep '^create ' "$STUB_LOG" | head -1)"
+for flag in "--network none" "--read-only" "--tmpfs /tmp:rw,exec,nosuid,size=256m" "--tmpfs /work:rw,exec,nosuid,size=512m" \
+  "--cap-drop ALL" "--security-opt no-new-privileges" "--pids-limit 256" "--memory 1g" "--cpus 1" "-v /ws" "-v /scripts" \
+  "$image /scripts/score.sh"; do
+  check "docker create has: $flag" 'grep -qF -- "$flag" <<<"$createline"'
 done
-check "every bind mount is read-only" '[ "$(grep -o -- "-v [^ ]*" <<<"$runline" | grep -vc ":ro$")" = 0 ]'
-check "no privileged or host-network escape hatches" '! grep -qE -- "--privileged|--network host|--pid host|docker.sock|--cap-add" <<<"$runline"'
-check "the container is removed after each run" '[ "$(grep -c "^rm -f" $STUB_LOG)" = 2 ]'
+check "no host path is bind-mounted" '[ "$(grep -o -- "-v [^ ]*" <<<"$createline" | grep -vcE -- "-v /(ws|scripts)$")" = 0 ]'
+check "no privileged or host-network escape hatches" '! grep -qE -- "--privileged|--network host|--pid host|docker.sock|--cap-add" <<<"$createline"'
+check "the workspace and both scripts are copied in" 'grep -qF -- "cp $T/e-1/sealed/home/cwd/. $name:/ws" $STUB_LOG && grep -qF -- "cp $OUTCOME/$CASE/accept.sh $name:/scripts/accept.sh" $STUB_LOG && grep -qF -- "cp $OUTCOME/sandbox/score.sh $name:/scripts/score.sh" $STUB_LOG'
+check "start attaches and the container and its volumes are removed" 'grep -qx "start -a $name" $STUB_LOG && grep -qx "rm -f -v $name" $STUB_LOG'
 check "the host never ran git, cp, diff or tar" '[ ! -s $STUB_HOST_LOG ]'
 
-for code in 1 3 125 137; do
-  STUB_RUN_RC=$code bash "$RUN" score "$T/cart.json" "$T/fail.md" >/dev/null 2>&1
-  check "container exit $code is a failed run" '[ "$(cell $CASE with 5 $T/fail.md)" = "0/2" ]'
+for code in 1 137 143; do
+  STUB_RUN_RC=$code bash "$RUN" score "$T/cart.json" "$T/fail.md" >"$T/o" 2>"$T/e"
+  check "container exit $code is a failed run, not a sandbox error" '[ "$(cell $CASE with 5 $T/fail.md)" = "0/2" ] && ! grep -q "sandbox error" $T/e && ! grep -q "Sandbox errors" $T/fail.md'
+done
+
+for code in 3 125 126 127; do
+  STUB_RUN_RC=$code bash "$RUN" score "$T/cart.json" "$T/err.md" >"$T/o" 2>"$T/e"
+  check "container exit $code is a sandbox error, warned and marked" '[ "$(cell $CASE with 5 $T/err.md)" = "0/2 (2 sandbox errors)" ] && grep -q "sandbox error scoring" $T/e && grep -q "Sandbox errors" $T/err.md'
+done
+
+for var in STUB_CREATE_RC STUB_CP_RC; do
+  : > "$STUB_LOG"
+  env "$var=1" bash "$RUN" score "$T/cart.json" "$T/err.md" >"$T/o" 2>"$T/e"
+  check "$var failing is a sandbox error and still removes the container" '[ "$(cell $CASE with 5 $T/err.md)" = "0/2 (2 sandbox errors)" ] && [ "$(grep -c "^rm -f -v" $STUB_LOG)" = 2 ] && ! grep -q "^start" $STUB_LOG'
 done
 
 : > "$STUB_LOG"
 bash "$RUN" score "$T/ghost.json" "$T/ghost.md" >/dev/null 2>&1
-check "a case with no host-side accept.sh fails without starting a container" '[ "$(cell ghost with 5 $T/ghost.md)" = "0/2" ] && ! grep -q "^run " $STUB_LOG'
+check "a case with no host-side accept.sh fails without starting a container" '[ "$(cell ghost with 5 $T/ghost.md)" = "0/2" ] && ! grep -q "^create" $STUB_LOG'
 
 : > "$STUB_LOG"
 mkdir -p "$T/real-cwd"
@@ -93,7 +117,7 @@ rm -rf "$T/e-1/sealed" 2>/dev/null || { chmod -R u+rwx "$T/e-1/sealed"; rm -rf "
 mkdir -p "$T/e-1/sealed/home"
 ln -s "$T/real-cwd" "$T/e-1/sealed/home/cwd"
 bash "$RUN" score "$T/cart.json" "$T/link.md" >/dev/null 2>&1
-check "a symlinked workspace is never mounted" '[ "$(grep -c "^run " $STUB_LOG)" = 1 ] && [ "$(cell $CASE with 5 $T/link.md)" = "1/2" ]'
+check "a symlinked workspace is refused before any docker call" '[ "$(grep -c "^create" $STUB_LOG)" = 1 ] && ! grep -qF -- "$T/real-cwd" $STUB_LOG && ! grep -qF -- "$T/e-1" $STUB_LOG && [ "$(cell $CASE with 5 $T/link.md)" = "1/2" ]'
 
 mv "$T/e-2/out/trace.jsonl" "$T/real-trace"
 ln -s "$T/real-trace" "$T/e-2/out/trace.jsonl"

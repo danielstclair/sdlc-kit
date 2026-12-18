@@ -156,6 +156,7 @@ accepted_on_host() {
 
 DOCKER="${OUTCOME_DOCKER:-docker}"
 UNREADABLE=3
+SANDBOX_ERROR=200
 
 sandbox_image() {
   echo "sdlc-kit-outcome-sandbox:$(cksum < "$OUTCOME/sandbox/Dockerfile" | cut -d' ' -f1)"
@@ -178,6 +179,28 @@ sandbox_build() {
   "$DOCKER" build -t "$(sandbox_image)" "$OUTCOME/sandbox"
 }
 
+sandbox_flags() {
+  printf '%s\n' --network none --read-only \
+    --tmpfs /tmp:rw,exec,nosuid,size=256m --tmpfs /work:rw,exec,nosuid,size=512m \
+    --cap-drop ALL --security-opt no-new-privileges --pids-limit 256 --memory 1g --cpus 1 \
+    --user "$(id -u):$(id -g)" -e OUTCOME_ACCEPT_TIMEOUT="${OUTCOME_ACCEPT_TIMEOUT:-300}" \
+    -v /ws -v /scripts
+}
+
+bounded() {
+  local limit="$1"; shift
+  perl -e "$BOUNDED_PERL" "$limit" "$@"
+}
+
+sandbox_stage() {
+  local name="$1" ws="$2" accept="$3" flags=() flag
+  while IFS= read -r flag; do flags+=("$flag"); done < <(sandbox_flags)
+  "$DOCKER" create --name "$name" "${flags[@]}" "$(sandbox_image)" /scripts/score.sh >/dev/null 2>&1 || return 1
+  bounded 120 "$DOCKER" cp "$ws/." "$name:/ws" >/dev/null 2>&1 || return 1
+  bounded 120 "$DOCKER" cp "$accept" "$name:/scripts/accept.sh" >/dev/null 2>&1 || return 1
+  bounded 120 "$DOCKER" cp "$OUTCOME/sandbox/score.sh" "$name:/scripts/score.sh" >/dev/null 2>&1
+}
+
 accepted_in_sandbox() {
   local case="$1" ws="$2" accept limit name rc
   [[ $case =~ ^[A-Za-z0-9._-]+$ ]] || return 1
@@ -185,17 +208,30 @@ accepted_in_sandbox() {
   [ -f "$accept" ] && [ ! -L "$accept" ] && [ -d "$ws" ] && [ ! -L "$ws" ] || return 1
   limit="${OUTCOME_ACCEPT_TIMEOUT:-300}"
   name="outcome-score-$$-$RANDOM"
-  perl -e "$BOUNDED_PERL" "${OUTCOME_DOCKER_TIMEOUT:-$((limit + 120))}" \
-    "$DOCKER" run --rm --name "$name" --network none --read-only \
-    --tmpfs /tmp:rw,exec,nosuid,size=256m --tmpfs /work:rw,exec,nosuid,size=512m \
-    --cap-drop ALL --security-opt no-new-privileges --pids-limit 256 --memory 1g --cpus 1 \
-    --user "$(id -u):$(id -g)" -e OUTCOME_ACCEPT_TIMEOUT="$limit" \
-    -v "$ws:/ws:ro" -v "$accept:/accept.sh:ro" -v "$OUTCOME/sandbox/score.sh:/score.sh:ro" \
-    "$(sandbox_image)" /score.sh </dev/null >/dev/null 2>&1
-  rc=$?
-  "$DOCKER" rm -f "$name" >/dev/null 2>&1
-  [ "$rc" -eq "$UNREADABLE" ] && echo "run.sh: docker could not read $ws; share its parent directory with the docker VM (colima: --mount, or set OUTCOME_TMPDIR)" >&2
-  [ "$rc" -eq 0 ]
+  if sandbox_stage "$name" "$ws" "$accept"; then
+    bounded "${OUTCOME_DOCKER_TIMEOUT:-$((limit + 120))}" "$DOCKER" start -a "$name" </dev/null >/dev/null 2>&1
+    rc=$?
+  else
+    rc=$SANDBOX_ERROR
+  fi
+  "$DOCKER" rm -f -v "$name" >/dev/null 2>&1
+  case "$rc" in
+    0) return 0 ;;
+    125 | 126 | 127 | "$UNREADABLE" | "$SANDBOX_ERROR") return 2 ;;
+    *) return 1 ;;
+  esac
+}
+
+probe_sandbox() {
+  [ "${OUTCOME_UNSAFE_HOST_SCORE:-}" = 1 ] && return 0
+  local probe name="outcome-probe-$$-$RANDOM" ok=1
+  probe="$(mktemp -d)"
+  echo ok > "$probe/file"
+  "$DOCKER" create --name "$name" -v /ws "$(sandbox_image)" /score.sh >/dev/null 2>&1 \
+    && bounded 60 "$DOCKER" cp "$probe/." "$name:/ws" >/dev/null 2>&1 && ok=0
+  "$DOCKER" rm -f -v "$name" >/dev/null 2>&1
+  rm -rf "$probe"
+  [ "$ok" -eq 0 ] || { echo "run.sh: docker cannot create a container or copy files into it; check that the docker daemon is running" >&2; exit 1; }
 }
 
 accepted() {
@@ -221,12 +257,20 @@ asks_of() {
 }
 
 score_run() {
-  local case="$1" arm="$2" run="$3" ws="$4" transcript="$5" passed=false
+  local case="$1" arm="$2" run="$3" ws="$4" transcript="$5" passed=false errored=false rc=1
   [ -n "$ws" ] || ws="$(workspace_of "$transcript")"
-  [ -n "$ws" ] && accepted "$case" "$ws" && passed=true
-  jq -cn --arg case "$case" --arg arm "$arm" --argjson run "$run" --argjson pass "$passed" \
+  if [ -n "$ws" ]; then
+    accepted "$case" "$ws"
+    rc=$?
+  fi
+  [ "$rc" -eq 0 ] && passed=true
+  if [ "$rc" -eq 2 ]; then
+    errored=true
+    echo "run.sh: sandbox error scoring $case $arm run $run (docker failed, not the acceptance test); counted as an error, re-score after fixing docker" >&2
+  fi
+  jq -cn --arg case "$case" --arg arm "$arm" --argjson run "$run" --argjson pass "$passed" --argjson error "$errored" \
     --argjson tokens "$(tokens_of "$transcript")" --argjson asks "$(asks_of "$transcript")" \
-    '{case: $case, arm: $arm, run: $run, pass: $pass, tokens: $tokens, asks: $asks}'
+    '{case: $case, arm: $arm, run: $run, pass: $pass, error: $error, tokens: $tokens, asks: $asks}'
 }
 
 render_table() {
@@ -238,12 +282,15 @@ render_table() {
     group_by([.case, .arm])
     | map({case: .[0].case, arm: .[0].arm, runs: length,
            passed: (map(select(.pass)) | length),
+           errors: (map(select(.error)) | length),
            tokens: (map(.tokens | select(. != null)) | median),
            asks: (map(.asks) | add)}) as $rows
     | ($rows | map(select(.runs < $min)) | length > 0) as $short
+    | ($rows | map(.errors) | add) as $errors
     | (if $short then "**Preliminary**: some case has fewer than \($min) runs, so these numbers are noise-prone.\n\n" else "" end)
+      + (if $errors > 0 then "**Sandbox errors**: \($errors) run(s) failed in docker, not in the acceptance test. They are counted as fails and marked in the pass rate; fix docker and re-score before trusting this table.\n\n" else "" end)
       + "| case | arm | runs | pass rate | median tokens | interventions |\n|---|---|---|---|---|---|\n"
-      + ($rows | map("| \(.case) | \(.arm) | \(.runs) | \(.passed)/\(.runs) | \(.tokens // "n/a") | \(.asks) |") | join("\n"))
+      + ($rows | map("| \(.case) | \(.arm) | \(.runs) | \(.passed)/\(.runs)\(if .errors > 0 then " (\(.errors) sandbox errors)" else "" end) | \(.tokens // "n/a") | \(.asks) |") | join("\n"))
       + "\n"'
 }
 
@@ -266,7 +313,7 @@ score() {
 run_suite() {
   local stamp out trust=()
   require_sandbox
-  [ -n "${OUTCOME_TMPDIR:-}" ] && { mkdir -p "$OUTCOME_TMPDIR" && export TMPDIR="$OUTCOME_TMPDIR"; }
+  probe_sandbox
   [ "${OUTCOME_TRUST_PLUGIN:-}" = 1 ] && trust=(--trust-plugin)
   stamp="$(date -u +%Y%m%dT%H%M%SZ)"
   out="${OUTCOME_RESULTS_DIR:-$OUTCOME/results}/$stamp"

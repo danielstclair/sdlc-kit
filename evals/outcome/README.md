@@ -43,19 +43,22 @@ Scoring runs code the agent wrote: the project under test, plus whatever its git
 
 **`score` and `run` refuse to run without docker.** The host only parses the result JSON and the `trace.jsonl` transcript (read-only, and only if it is a regular file, not a symlink), finds the kept workspace at `<run>/sealed/home/cwd` (running `chmod u+rx` on those three directories), and starts a container. It never runs git, cp, diff or any other tool inside the workspace.
 
-Each run is scored in a disposable container:
+Each run is scored in a disposable container. Nothing is bind-mounted from the host: the workspace, the case's `accept.sh` and `sandbox/score.sh` are copied in with `docker cp`, so it works with any docker context, including a VM (colima) that cannot see the system temp dir.
 
 ```
-docker run --rm --network none --read-only --tmpfs /tmp --tmpfs /work --cap-drop ALL \
+docker create --name N --network none --read-only --tmpfs /tmp --tmpfs /work --cap-drop ALL \
   --security-opt no-new-privileges --pids-limit 256 --memory 1g --cpus 1 --user <uid>:<gid> \
-  -v <workspace>:/ws:ro -v <case>/accept.sh:/accept.sh:ro -v sandbox/score.sh:/score.sh:ro \
-  sdlc-kit-outcome-sandbox:<hash> /score.sh
+  -v /ws -v /scripts sdlc-kit-outcome-sandbox:<hash> /scripts/score.sh
+docker cp <workspace>/. N:/ws        # also accept.sh and score.sh into N:/scripts
+docker start -a N
+docker rm -f -v N                    # always, including after a timeout
 ```
 
-The only host paths mounted are the kept workspace, the case's `accept.sh` and `sandbox/score.sh`, all read-only. The container has no network and writes only to its tmpfs. `sandbox/score.sh` copies `/ws` to `/work`, picks the work as described below, and runs `accept.sh` there with a scrubbed environment, stdin from `/dev/null` and a `OUTCOME_ACCEPT_TIMEOUT` limit (default 300 seconds). Exit 0 is a pass; any other exit, a timeout or a docker error is a failed run. The `docker run` itself has a wall-clock limit (`OUTCOME_DOCKER_TIMEOUT`, default the accept limit plus 120 seconds, uses `perl`) and the container is force-removed afterwards.
+The container has no network and writes only to its tmpfs and two anonymous volumes. `sandbox/score.sh` copies `/ws` to `/work`, picks the work as described below, and runs `accept.sh` there with a scrubbed environment, stdin from `/dev/null` and a `OUTCOME_ACCEPT_TIMEOUT` limit (default 300 seconds). Exit 0 is a pass; a failing acceptance test or a timeout is a failed run. The `docker start` has a wall-clock limit (`OUTCOME_DOCKER_TIMEOUT`, default the accept limit plus 120 seconds, uses `perl`). `docker cp` follows a symlink given as its source, so `score` refuses a symlinked workspace before any docker call.
+
+**Docker failures are not pass-rate drops.** If `create`, `cp` or `start` fails (exit 125 to 127, an unreadable workspace, a daemon that is down, a removed image), `score` prints `sandbox error scoring ...` on stderr, counts the run as an error, writes a `Sandbox errors` warning above the table and adds `(n sandbox errors)` to that row's pass rate. `run` probes that docker can create a container and receive a file before it spends anything.
 
 - **Build the image once**: `bash evals/outcome/run.sh sandbox-build` (needs network; `sandbox/Dockerfile`, a small Node image with git, python3 and perl). The tag carries a checksum of the Dockerfile. Scoring needs no network.
-- **The docker VM must see the kept workspaces.** Colima mounts only your home directory by default, while the eval harness keeps sandboxes under the system temp dir. An empty `/ws` is reported as "docker could not read" and counted as a failure. Share the path with the VM, or set `OUTCOME_TMPDIR` (a directory under your home, for example) so `run` creates the kept sandboxes there.
 - **`OUTCOME_UNSAFE_HOST_SCORE=1` scores on the host instead.** Dangerous: it runs git and `accept.sh` against agent-written content with only partial isolation. It exists for the unit tests and for CI on throwaway runners, and nothing else should set it.
 - Only the host-side `evals/outcome/<case>/accept.sh` is ever run. A `.outcome/accept.sh` inside a workspace is ignored (`OUTCOME_ALLOW_WORKSPACE_ACCEPT=1`, host mode only, exists for the unit tests).
 
@@ -68,5 +71,5 @@ Inside the container, `score.sh` uses HEAD if it is past the root commit. If HEA
 - `score` reads either `{cases: [{case, arm, run, workspace, transcript}]}` or the aggregate shape `claude plugin eval` writes (`cases[].arms.with[]` and `.without[]`, `tracePath` per run). The workspace is inferred from `tracePath` as above. A run whose workspace cannot be found counts as a fail; it still shows its tokens, so a row of 0 passes with nonzero tokens means the layout assumption broke. `run` saves the CLI output to `results/<stamp>/eval.log`.
 - The Bash sandbox of the eval harness confines the agent's writes to its workspace, so a worktree created outside it may be refused. The agent then works in place, which scoring also handles.
 - `run` passes `--trust-plugin` when `OUTCOME_TRUST_PLUGIN=1`. A fresh clone needs it (or an earlier interactive trust prompt) for `--json` and non-TTY runs, because the first run in an untrusted plugin directory asks for confirmation. `run` grants the agents `Bash Write Edit Read Glob Grep Skill Agent AskUserQuestion` with `--allow-tools`. In a headless run an `AskUserQuestion` call probably goes unanswered, so interventions counts attempts.
-- Tests: `test.sh` and `real-shape.test.sh` run scoring in host mode; `sandbox.test.sh` stubs docker and checks the exact flags and mounts; `docker.test.sh` (set `OUTCOME_DOCKER_TEST=1`, needs docker and builds the image) scores planted-config, smudge-filter, promisor and symlink-collision workspaces in the real sandbox.
+- Tests: `test.sh` and `real-shape.test.sh` run scoring in host mode; `sandbox.test.sh` stubs docker and checks the exact flags and mounts; `docker.test.sh` (set `OUTCOME_DOCKER_TEST=1`, needs docker and builds the image) scores planted-config, smudge-filter, promisor and symlink-collision workspaces kept under `/tmp` in the real sandbox.
 - Cases are small on purpose, so pass rates saturate on strong models. Token cost and interventions are the more telling columns until the suite grows to 10 cases.

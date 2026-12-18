@@ -12,9 +12,9 @@ PLUGIN="$(cd "$(dirname "$0")/../.." && pwd)"
 OUTCOME="$PLUGIN/evals/outcome"
 RUN="$OUTCOME/run.sh"
 CASE=cart-coupon-total
-BASE="${OUTCOME_DOCKER_TEST_TMP:-$HOME/.cache/sdlc-kit-outcome-test}"
+BASE="${OUTCOME_DOCKER_TEST_TMP:-/tmp}"
 mkdir -p "$BASE"
-T="$(mktemp -d "$BASE/run.XXXXXX")"
+T="$(mktemp -d "$BASE/outcome-docker-test.XXXXXX")"
 fails=0
 check() { if eval "$2"; then echo "ok    $1"; else echo "FAIL  $1"; fails=$((fails + 1)); fi; }
 trap 'chmod -R u+rwx "$T" 2>/dev/null; rm -rf "$T"' EXIT

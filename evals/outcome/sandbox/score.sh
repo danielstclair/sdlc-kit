@@ -7,7 +7,7 @@ UNREADABLE=3
 
 [ -n "$(ls -A /ws 2>/dev/null)" ] || exit "$UNREADABLE"
 mkdir -p /work/ws /work/home || exit "$FAIL"
-cp -a /ws/. /work/ws/ || exit "$FAIL"
+cp -a --no-preserve=ownership /ws/. /work/ws/ || exit "$FAIL"
 cd /work/ws || exit "$FAIL"
 export HOME=/work/home
 
@@ -28,7 +28,7 @@ if head="$(git rev-parse --verify -q HEAD 2>/dev/null)"; then
 fi
 
 if timeout -s KILL "${OUTCOME_ACCEPT_TIMEOUT:-300}" \
-  env -i PATH="$PATH" HOME=/work/home TMPDIR=/tmp /accept.sh /work/ws </dev/null >/dev/null 2>&1; then
+  env -i PATH="$PATH" HOME=/work/home TMPDIR=/tmp /scripts/accept.sh /work/ws </dev/null >/dev/null 2>&1; then
   exit "$PASS"
 fi
 exit "$FAIL"
