@@ -38,7 +38,7 @@ Every user-visible change bumps `version` in both `.claude-plugin/plugin.json` a
 
 ## Rules for scripts and skills
 
-- No comments in scripts or code. Clear names and small functions say what a comment would.
+- Write code that explains itself: clear names, small functions. Do not add explanatory comments to new code; a short usage header at the top of a script is fine.
 - Keep shell logic in scripts, not in skill prose. A skill step is one plain command per Bash call, naming its directory (`git -C`, `--prefix`) because a subagent's cwd resets.
 - Every skill that asks the user something at a gate has a `## Unattended` section with the fixed answer to each gate (`implement`'s lives in `skills/implement/modes/unattended.md`). A new gated skill without one cannot run inside `/sdlc`, `/sdlc chain` or factory mode.
 - Typed-only skills (`release`, factory and chain mode) must not fire on their own; give them a must-not-fire eval.

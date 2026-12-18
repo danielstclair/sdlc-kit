@@ -1,6 +1,22 @@
 # Reference
 
-Everything the [README](../README.md) leaves out: agents, hooks and guards, Codex details, prerequisites, trackers, the skills map, config, tests and eval coverage, updating.
+Everything the [README](../README.md) leaves out: install variants, stack discovery, agents, hooks and guards, Codex details, prerequisites, trackers, the skills map, config, tests and eval coverage, updating.
+
+## Install
+
+Claude Code, from GitHub or a local checkout:
+
+```text
+/plugin marketplace add danielstclair/sdlc-kit
+/plugin marketplace add <path-to-this-dir>
+/plugin install sdlc-kit@sdlc-kit
+```
+
+If you already have loose copies of any of these skills in `~/.claude/skills`, or the guard / on-pr-create hooks in `~/.claude/settings.json`, remove them first, or the hooks fire twice. Codex is under [Codex](#codex).
+
+## Stack discovery
+
+sdlc-kit works with any stack. Test, lint and build commands are discovered from `AGENTS.md`/`CLAUDE.md`, CI workflows, then manifests (package.json + lockfile, Makefile, pyproject, Cargo, go.mod, Gradle/Maven, …).
 
 ## Agents
 
@@ -32,9 +48,11 @@ Autonomous runs (`/sdlc` after its gate, `/sdlc chain` after its gate, and every
 ## Codex
 
 ```sh
-codex plugin marketplace add /absolute/path/to/sdlc-kit
+codex plugin marketplace add danielstclair/sdlc-kit
 codex plugin add sdlc-kit@sdlc-kit
 ```
+
+From a local clone instead, replace the first command with `codex plugin marketplace add /absolute/path/to/sdlc-kit`.
 
 Start a new Codex chat and select **sdlc** from the `$` skill picker, then supply a ticket key or description. Select **check-pr** for an existing PR. In the Codex CLI, review and trust the PR hook with `/hooks` to have Codex offer the in-session watchdog after a shell `gh pr create`.
 
@@ -146,4 +164,4 @@ Routing cases stop after 3 turns (6 for the must-not-fire ones, whose judge need
 
 ## Updating
 
-Bump `version` in both plugin manifests (`skills/sdlc/test.sh` fails when they differ). `sdlc` preflight warns when the running version is behind the published one. In Claude Code, use `claude plugin marketplace update sdlc-kit && claude plugin update sdlc-kit@sdlc-kit`. In Codex, reinstall the local copy with `codex plugin add sdlc-kit@sdlc-kit`.
+Bump `version` in both plugin manifests (`skills/sdlc/test.sh` fails when they differ). `sdlc` preflight warns when the running version is behind the published one. In Claude Code, use `claude plugin marketplace update sdlc-kit && claude plugin update sdlc-kit@sdlc-kit`. In Codex, re-add the marketplace (`codex plugin marketplace add danielstclair/sdlc-kit`, or your local path) and reinstall with `codex plugin add sdlc-kit@sdlc-kit`.

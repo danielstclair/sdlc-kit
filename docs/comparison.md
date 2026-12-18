@@ -6,7 +6,7 @@ Three well-known kits solve neighboring problems differently. This page says whe
 
 | Kit | Shape |
 |---|---|
-| [addyosmani/agent-skills](https://github.com/addyosmani/agent-skills) | 26 lifecycle skills (define, plan, build, verify, review, ship) behind 10 slash commands. Each skill is a workflow with verification gates and an anti-rationalization table of the excuses agents use to skip steps. Installs into many agents. |
+| [addyosmani/agent-skills](https://github.com/addyosmani/agent-skills) | 26 skills (25 lifecycle skills plus a meta-skill) covering define, plan, build, verify, review and ship, behind 10 slash commands. Each skill is a workflow with verification gates and an anti-rationalization table of the excuses agents use to skip steps. Installs into many agents. |
 | [mattpocock/skills](https://github.com/mattpocock/skills) | Small, editable skills for "real engineering": grilling sessions, a shared glossary, TDD, diagnosis, design, review. Its README argues against kits that own the process. |
 | pstack, by Lauren Tan (poteto): [upstream for Cursor](https://github.com/cursor/plugins/tree/main/pstack), [port for Claude Code, Codex and others](https://github.com/michael-denyer/pstack-claude) | About 70 skills: principles as leaf skills, workflow skills and playbooks, and a `poteto-mode` router that says which to invoke. Verification is a theme throughout. The `open-pstack` installer targets many harnesses. |
 | sdlc-kit | One pipeline from ticket to reviewed PR, with its rules enforced by hooks, scripts and tests. Claude Code and Codex. |

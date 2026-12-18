@@ -4,8 +4,7 @@ All notable changes to sdlc-kit. Format follows [Keep a Changelog](https://keepa
 
 ## Unreleased
 
-### Coming
-- Outcome-eval harness: scores whole runs against their outcome, not only skill routing. It is built on a separate branch and lands in its own release.
+The outcome-eval harness, which scores whole runs against their outcome rather than only skill routing, is being built on a separate branch and is not part of 0.28.0.
 
 ## 0.28.0 - 2026-12-17
 
@@ -15,7 +14,7 @@ One front door.
 - `/sdlc chain <task>`: chain mode, moved from `stc-mode` with its per-step token measurement kept. Typed only.
 - `/sdlc` hands research, spikes and no-ticket work to `agent-team`.
 - Markdown link checker (`skills/sdlc/links.py`) covering the README, docs, CONTRIBUTING, CHANGELOG, skills and agents, run by `skills/sdlc/test.sh` in CI.
-- LICENSE (MIT), CONTRIBUTING, CHANGELOG, `docs/reference.md` and `docs/comparison.md`.
+- LICENSE (MIT), CONTRIBUTING, CHANGELOG, `docs/reference.md`, `docs/comparison.md` and `docs/example-ticket.md`.
 
 ### Changed
 - README opens with the pitch, a 30-second install, a first-win recipe and a demo slot; env vars, config, prerequisites, Codex details, eval coverage, hooks and the agent roster moved to `docs/reference.md`.
@@ -42,11 +41,14 @@ One front door.
 
 ## 0.26.1 - 2026-12-17
 
-### Added
-- Asks ledger: the user's asks kept as state across resume and compaction, and a merge gate hook in every session.
-
 ### Changed
 - `create-ticket`: an explicit ask to file is the approval. Preview only for drafts, overwrites, `sdlc`'s run gate, or a draft that reverses the ask.
+
+## 0.26.0 - 2026-12-16
+
+### Added
+- Asks ledger (`sdlc/asks.sh`): the user's asks kept as state, checked before a merge, push, release, publish or delete, and re-read after a resume or compaction.
+- Merge gate hook (`sdlc/merge-gate.sh`) in every session: denies a merge with an unmet ask or no review marker for the PR's current head (`review/reviewed.sh`).
 
 ## 0.25.1 - 2026-12-16
 

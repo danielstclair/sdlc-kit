@@ -28,7 +28,7 @@ Needs `gh` (authed), `jq` and `node`. Loose copies of these skills in `~/.claude
 
 In any git repo with a GitHub remote, with no config and no ticket account:
 
-1. Write the ticket. Copy [`skills/create-ticket/template.md`](skills/create-ticket/template.md) to `ticket.md` and fill in the Goal, the acceptance criteria and the test command. Or skip the file and describe the work in a sentence; `/sdlc` drafts the ticket from it.
+1. Write the ticket. Copy [`docs/example-ticket.md`](docs/example-ticket.md) (a small filled-in feature) or the bare [`template.md`](skills/create-ticket/template.md) to `ticket.md`, and replace its content with yours. The ticket check needs every one of these: Context and Goal, the repo in Pointers, acceptance criteria each with Given/When/Then and Verified by, a `T#` per criterion naming its test file, and a real test command. Or skip the file and describe the work in a sentence; `/sdlc` drafts the ticket and asks for what is missing.
 2. Run `/sdlc-kit:sdlc @ticket.md`.
 3. `sdlc` imports the file as `LOCAL-<n>` under `.sdlc/tickets`, checks it against the template and shows one preview. Approve it. That is the only gate.
 4. It then branches a worktree, writes the failing test first, implements, reviews its own diff against your acceptance criteria, proves the change black-box with [`prove-it`](skills/prove-it/SKILL.md), opens the PR, and fixes CI and review feedback without asking.
