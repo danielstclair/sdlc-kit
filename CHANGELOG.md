@@ -6,7 +6,9 @@ All notable changes to sdlc-kit. Format follows [Keep a Changelog](https://keepa
 
 ### Changed
 - `asks.sh check` gates an action only with asks that name it (`actions` holding it or `*`), and an ask whose targets are `*` or empty covers only its own ledger's repo, so one repo's asks no longer block another's pushes.
-- A push the user asks for while attended needs no asks check; unattended pushes stay blocked by the away guard.
+- A push the user asks for while attended needs no asks check; `agent-team --away` pushes stay blocked by its guard, and other unattended runs still check before pushing to a shared branch.
+- Asks recorded before this release with empty `actions` (which used to mean every action) no longer gate anything. Re-record any that should gate, naming the action.
+- Repo names in targets are compared case-insensitively.
 
 ## 0.28.1 - 2026-12-18
 

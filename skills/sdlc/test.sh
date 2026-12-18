@@ -198,6 +198,8 @@ check "an ask naming no action gates nothing" 'add <<<"{\"words\":\"do it all lo
 check "* target gates only its own repo" 'add <<<"{\"words\":\"no pushes until proven\",\"kind\":\"constraint\",\"actions\":[\"push\"],\"targets\":[\"*\"],\"conditions\":[\"proven\"]}" >/dev/null; [ "$(bash $ASKS check push org/other@main)" = none ] && ! bash $ASKS check push example-org/demo-app@main >/dev/null'
 check "no targets gates only its own repo" 'add --ledger sdlc-WEB-2 <<<"{\"words\":\"hold releases\",\"kind\":\"prohibition\",\"actions\":[\"release\"]}" >/dev/null; [ "$(bash $ASKS check release org/other#1)" = none ] && ! bash $ASKS check release example-org/demo-app#1 >/dev/null'
 check "* from a repo-less ledger gates every repo" 'add --ledger loose --dir "$T" <<<"{\"words\":\"no publishing anywhere\",\"kind\":\"prohibition\",\"actions\":[\"publish\"],\"targets\":[\"*\"]}" >/dev/null; ! bash $ASKS check publish org/other >/dev/null'
+check "no targets from a repo-less ledger gates nothing" 'add --ledger loose2 --dir "$T" <<<"{\"words\":\"hold merges\",\"kind\":\"prohibition\",\"actions\":[\"merge\"]}" >/dev/null; [ "$(bash $ASKS check merge org/other#2)" = none ]'
+check "repo match ignores case" '! bash $ASKS check push Example-Org/Demo-App@main >/dev/null'
 check "explicit target in another repo still gates there" 'add <<<"{\"words\":\"never push other main\",\"kind\":\"prohibition\",\"actions\":[\"push\"],\"targets\":[\"org/other@main\"]}" >/dev/null; ! bash $ASKS check push org/other@main >/dev/null'
 
 echo "# merge-gate.sh"

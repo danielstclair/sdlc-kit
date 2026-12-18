@@ -8,7 +8,7 @@
 #       {"words":"<the user's words verbatim, or the picked option's label + description>","kind":"goal|constraint|approval|prohibition|preference",
 #        "actions":["merge"],"targets":["owner/repo#15"],"conditions":["review fixed","CI green"],"source":"<the question, if any>"}
 #       actions: merge|push|release|publish|destroy (* = every action; empty = gates nothing, kept for context)
-#       targets: * or empty = the ask's own repo (every repo when it was recorded outside one)
+#       targets: empty = the ask's own repo; * = the ask's own repo, or every repo when recorded outside one
 #   asks.sh list [--ledger L] [--dir D] [--all] [--json] → the ledger's open asks (--all: every status)
 #   asks.sh open [--dir D]                              → open asks of every ledger for this repo (resume, after compaction)
 #   asks.sh meet <id> <n|condition text> <target> --evidence E [--sha S] [--ledger L] → one condition met for one target
@@ -117,9 +117,10 @@ case "$cmd" in
         | if $m == null then {ok: false, line: "unmet: \(.text)"}
           elif $s != "" and $m.sha != null and $m.sha != $s then {ok: false, line: "unmet: \(.text) (met at \($m.sha[0:7]), head is now \($s[0:7]))"}
           else {ok: true, line: "met:   \(.text) — \($m.evidence)"} end;
-      ($t | sub("[#@].*$"; "")) as $tr
-      | def scoped: .repo as $r | (if (.targets | length) == 0 then ["*"] else .targets end)
-          | any(.[]; if . == "*" then $r == null or $r == $tr else covers($t) end);
+      ($t | sub("[#@].*$"; "") | ascii_downcase) as $target_repo
+      | def own_repo: .repo != null and (.repo | ascii_downcase) == $target_repo;
+        def scoped: if (.targets | length) == 0 then own_repo
+          else (.repo == null or own_repo) as $star | any(.targets[]; if . == "*" then $star else covers($t) end) end;
       [.[] | .ledger as $l | .asks[] | select(.status == "open")
         | select((.actions | index("*")) or (.actions | index($a)))
         | select(scoped)
