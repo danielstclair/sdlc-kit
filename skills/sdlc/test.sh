@@ -227,6 +227,10 @@ check "merge into the default branch without a review → deny" 'gate "gh pr mer
 PATH=$GP bash $MARK mark example-org/demo-app 15 deep head1111 mb000000 >/dev/null
 check "review marker on the current head → allowed" '[ -z "$(gate "gh pr merge 15 --squash --repo example-org/demo-app")" ]'
 check "head moved since the review with the same change → allowed" '[ -z "$(GATE_HEAD=head2222 GATE_MB=mb999999 gate "gh pr merge 15 --squash")" ]'
+PATH=$GP bash $MARK mark example-org/demo-app 15 standard head1111 mb000000 1 >/dev/null
+check "review with an open high finding → deny" 'gate "gh pr merge 15 --squash" | grep -q "high-severity finding"'
+PATH=$GP bash $MARK mark example-org/demo-app 15 deep head1111 mb000000 >/dev/null
+
 check "head moved since the review → deny" 'GATE_HEAD=head2222 GATE_CHANGE=other gate "gh pr merge 15 --squash" | grep -q "stale: reviewed head111"'
 check "review over a different range → deny" 'GATE_MB=mb999999 GATE_CHANGE=other gate "gh pr merge 15" | grep -q "review the whole range"'
 check "feature base, unprotected → no review needed" '[ -z "$(GATE_HEAD=head3333 GATE_BASE=feature gate "gh pr merge 15")" ]'

@@ -34,7 +34,7 @@ CI runs the suites on macOS and Ubuntu, plus shellcheck, the manifest version ma
 
 ## Version
 
-A PR never bumps the version. Add each user-visible change to `CHANGELOG.md` under `## Unreleased` (`### Added`, `### Changed`, `### Fixed` or `### Removed`). `release` cuts the version once per release with `skills/release/bump.sh` (configured in `.claude/release.json`): minor when Unreleased has Added or Removed, else patch. Both manifests must carry the same version; `skills/sdlc/test.sh` fails when they differ.
+A PR never bumps the version and never edits `CHANGELOG.md`. Add each user-visible change to a fragment, `changes/<branch>.md`, under `### Added`, `### Changed`, `### Fixed` or `### Removed`; fragments never conflict, so PRs can merge in any order. `release` cuts the version once per release with `skills/release/bump.sh` (configured in `.claude/release.json`): it groups the fragments into a dated section and deletes them; minor when any has Added or Removed, else patch. Both manifests must carry the same version; `skills/sdlc/test.sh` fails when they differ.
 
 ## Rules for scripts and skills
 

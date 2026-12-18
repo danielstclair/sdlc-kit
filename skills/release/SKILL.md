@@ -61,9 +61,9 @@ gh pr view $PR --repo $REPO --json state,isDraft,reviewDecision,mergeable,title,
 gh pr checks $PR --repo $REPO --required
 ```
 
-Need: `OPEN`, not draft, `reviewDecision` `APPROVED` (or empty when the repo requires no review), `mergeable` not `CONFLICTING`, required checks all pass (`no required checks reported` counts as passing), `bash ${CLAUDE_PLUGIN_ROOT}/skills/sdlc/asks.sh check merge $REPO#$PR --sha <headRefOid>` exits 0 (every condition of the user's asks met at this head), and, into the default or a protected branch, `bash ${CLAUDE_PLUGIN_ROOT}/skills/review/reviewed.sh check $REPO $PR <headRefOid> "" "$(bash ${CLAUDE_PLUGIN_ROOT}/skills/review/reviewed.sh patch $REPO $PR)"` exits 0 (the `merge-gate.sh` hook enforces both; a rebase that kept the change keeps the review) and ends in `high:0`. Only high-severity findings block: medium and low ones never hold a release. A stacked PR is checked against its own base now and rechecked after the PR below it merges.
+Need: `OPEN`, not draft, `reviewDecision` `APPROVED` (or empty when the repo requires no review), `mergeable` not `CONFLICTING`, required checks all pass (`no required checks reported` counts as passing), `bash ${CLAUDE_PLUGIN_ROOT}/skills/sdlc/asks.sh check merge $REPO#$PR --sha <headRefOid>` exits 0 (every condition of the user's asks met at this head), and, into the default or a protected branch, a review: `bash ${CLAUDE_PLUGIN_ROOT}/skills/review/reviewed.sh patch $REPO $PR` prints `<patch-id>`, then `bash ${CLAUDE_PLUGIN_ROOT}/skills/review/reviewed.sh check $REPO $PR <headRefOid> "" <patch-id>` exits 0 and ends in `high:0` (the `merge-gate.sh` hook enforces all three; a rebase that kept the change keeps the review). Only high-severity findings block: medium and low ones go to a follow-up issue and never hold a release. A stacked PR is checked against its own base now and rechecked after the PR below it merges.
 
-Missing a review → run `sdlc-kit:review standard $REPO#$PR` now (all missing reviews in parallel, one subagent each), then recheck. `high:<n>` above 0 → list the findings and leave that PR out. Anything else missing → list it and leave that PR out; red/pending checks → offer `/check-pr $PR`. No PR left → stop.
+Missing a review (a PR opened outside `deliver`) → run `sdlc-kit:review standard $REPO#$PR` now (all missing reviews in parallel, one subagent each), file its medium and low findings as `deliver` step 6.7 does, then recheck. `high:<n>` above 0 → list the findings and leave that PR out. Anything else missing → list it and leave that PR out; red/pending checks → offer `/check-pr $PR`. No PR left → stop.
 
 ### 3. Confirm and merge
 
@@ -73,19 +73,27 @@ bash ${CLAUDE_PLUGIN_ROOT}/skills/release/merge.sh $REPO $PR --dry-run
 
 Show one table for the batch: PR, title, `KEY`, `MODE` ("add to merge queue" or "squash and merge"), and the PRs left out with why. Wait for one yes, unless the user's request already named these PRs and asked to merge or release them. Then, in order, `bash ${CLAUDE_PLUGIN_ROOT}/skills/release/merge.sh $REPO $PR --head <headRefOid>`, with the `headRefOid` from step 2: GitHub refuses the merge if anyone pushed after the precheck. Fails → show gh's error (branch protection, missing permission, head moved: rerun step 2 for that PR) and go on with the PRs that don't depend on it.
 
-After each merge, a PR stacked on it: GitHub retargets it to the merged PR's base when the repo deletes branches on merge, else `gh pr edit <N> --repo $REPO --base <that base>`. Still `CONFLICTING` after that (a squash merge leaves the lower PR's commits in it) → in a checkout of `$REPO`: `git fetch origin`, `git rebase --onto origin/<base> <the lower PR's headRefOid from step 2> <its branch>`, `git push --force-with-lease origin <its branch>`; its review survives when the change is the same. Then rerun step 2 for it and merge.
+After each merge, a PR stacked on it: GitHub retargets it to the merged PR's base when the repo deletes branches on merge, else `gh pr edit <N> --repo $REPO --base <that base>`. Still `CONFLICTING` after that (a squash merge leaves the lower PR's commits in it) → in a checkout `<dir>` of `$REPO`, one Bash call each:
+
+1. `git -C <dir> fetch origin`
+2. `git -C <dir> rebase --onto origin/<base> <the lower PR's headRefOid from step 2> <its branch>`
+3. `git -C <dir> push --force-with-lease origin <its branch>`
+
+Its review survives when the change is the same. Then rerun step 2 for it and merge.
 
 Merged → the PR's sdlc-kit run state is done with: `bash ${CLAUDE_PLUGIN_ROOT}/skills/check-pr/ci.sh sig-clear $REPO $PR`, and with a `KEY`, `bash ${CLAUDE_PLUGIN_ROOT}/skills/sdlc/patch-id.sh clear $KEY`.
 
 ### 3b. Version
 
-Only when the config has `version`, and only from a local checkout of `$REPO` on its default branch. After the last merge: `git pull --ff-only`, then
+Only when the config has `version`, from a local checkout `<dir>` of `$REPO` on its default branch with a clean tree (dirty → skip with a note: the release commit must hold nothing else). After every merged PR has landed on the default branch (in queue mode, after step 4 reports each one merged), one Bash call each:
 
-```bash
-bash ${CLAUDE_PLUGIN_ROOT}/skills/release/bump.sh <repo dir>
-```
+1. `git -C <dir> pull --ff-only`
+2. `bash ${CLAUDE_PLUGIN_ROOT}/skills/release/bump.sh <dir>`
+3. `git -C <dir> add -A -- <each CHANGED= path>`
+4. `git -C <dir> commit -m "Release <v>"`
+5. `git -C <dir> push origin <default branch>`
 
-`VERSION=<v>` → `git commit -am "Release <v>"` and `git push origin <default branch>`. The push is part of the release the user asked for. Push refused (a protected branch) → push a `release/<v>` branch and open a PR for it instead, and say so. Exit 4 (nothing under `## Unreleased`) → skip with a note. PRs never bump the version themselves; they add their entry under `## Unreleased`.
+The push is part of the release the user asked for. Push refused (a protected branch) → push a `release/<v>` branch and open a PR for it instead, and say so. Exit 4 (nothing to release) → skip with a note. PRs never bump the version; each adds a changelog fragment (`changes/<branch>.md`, the config's `version.fragments`), so batched PRs never conflict over the changelog.
 
 ### 4. Watch CI/CD (zero tokens)
 

@@ -71,5 +71,8 @@ if [ "$base" = "$default" ] || [ "$protected" = true ] || [ -z "$default" ]; the
   patch="$(bash "$here/../review/reviewed.sh" patch "$repo" "$n")"
   review="$(bash "$here/../review/reviewed.sh" check "$repo" "$n" "$head" "$mb" "$patch")" ||
     deny "$target merges into $base (default or protected branch) and has no review of its current head over the whole range since the merge base (${review}). Run /sdlc-kit:review on $target first."
+  high="${review##*high:}"
+  [ "$high" = 0 ] ||
+    deny "$target's review left $high high-severity finding(s) open. Fix them, then review again (/sdlc-kit:review on $target)."
 fi
 exit 0

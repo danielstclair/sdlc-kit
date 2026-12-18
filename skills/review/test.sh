@@ -111,6 +111,7 @@ export RVP="$T/rvbin:$PATH"
 check "mark on the current head stores the patch-id and high count" 'PATH=$RVP bash $RV mark o/r 20 standard h1 mb1 2 >/dev/null && jq -e ".patch | test(\"^[0-9a-f]{40}$\")" $SDLC_KIT_HOME/reviewed/o_r_20 >/dev/null && bash $RV check o/r 20 h1 | grep -q "high:2$"'
 check "rebased head with the same change keeps the review" 'p=$(PATH=$RVP bash $RV patch o/r 20); bash $RV check o/r 20 h9 mb9 "$p" >/dev/null'
 check "rebased head with a different change is stale" 'p=$(RV_CHANGE=other PATH=$RVP bash $RV patch o/r 20); out=$(bash $RV check o/r 20 h9 mb9 "$p"); [ $? = 1 ] && grep -q "change differs" <<<"$out"'
+check "a whitespace-only change after the review is stale" 'p=$(RV_CHANGE="  new" PATH=$RVP bash $RV patch o/r 20); bash $RV check o/r 20 h9 mb9 "$p" >/dev/null; [ $? = 1 ]'
 check "mark on a head that is not the PR's current one stores no patch-id" 'RV_HEAD=h5 PATH=$RVP bash $RV mark o/r 21 quick h1 mb1 >/dev/null && jq -e ".patch == null and .high == 0" $SDLC_KIT_HOME/reviewed/o_r_21 >/dev/null && ! bash $RV check o/r 21 h9 "" "" >/dev/null'
 check "mark refuses a non-numeric high count" '! PATH=$RVP bash $RV mark o/r 22 quick h1 mb1 lots 2>/dev/null'
 

@@ -65,17 +65,34 @@ bump_repo() {
   printf '# Changelog\n\n## Unreleased\n\n%s\n## 0.28.3 - 2026-12-18\n\n- old\n' "$1" > "$T/b/CHANGELOG.md"
 }
 bump_repo $'### Changed\n- tweak\n'
-check "Changed only → patch bump in every manifest" 'out=$(bash $B $T/b) && [ "$out" = VERSION=0.28.4 ] && [ "$(jq -r .version $T/b/.claude-plugin/plugin.json)" = 0.28.4 ] && [ "$(jq -r .version $T/b/.codex-plugin/plugin.json)" = 0.28.4 ]'
-check "Unreleased becomes the dated version under a fresh Unreleased" 'grep -qx "## Unreleased" $T/b/CHANGELOG.md && grep -qE "^## 0\.28\.4 - [0-9]{4}-[0-9]{2}-[0-9]{2}$" $T/b/CHANGELOG.md && [ "$(awk "/^## Unreleased/{f=1;next} /^## /{exit} f && NF" $T/b/CHANGELOG.md)" = "" ] && grep -q "^- tweak" $T/b/CHANGELOG.md'
+check "Changed only → patch bump in every manifest" 'out=$(bash $B $T/b) && grep -qx VERSION=0.28.4 <<<"$out" && [ "$(jq -r .version $T/b/.claude-plugin/plugin.json)" = 0.28.4 ] && [ "$(jq -r .version $T/b/.codex-plugin/plugin.json)" = 0.28.4 ]'
+check "Unreleased becomes the dated version under a fresh Unreleased" 'grep -qx "## Unreleased" $T/b/CHANGELOG.md && grep -qE "^## 0\.28\.4 - [0-9]{4}-[0-9]{2}-[0-9]{2}$" $T/b/CHANGELOG.md && [ "$(awk "/^## Unreleased/{f=1;next} f && /^## /{exit} f && NF" $T/b/CHANGELOG.md)" = "" ] && grep -q "^- tweak" $T/b/CHANGELOG.md'
 check "manifest keeps its mode and two-space format" '[ "$(stat -f %Lp $T/b/.claude-plugin/plugin.json 2>/dev/null || stat -c %a $T/b/.claude-plugin/plugin.json)" = 644 ] && grep -q "^  \"name\": \"kit\",$" $T/b/.claude-plugin/plugin.json'
 bump_repo $'### Added\n- feature\n'
-check "Added → minor bump" '[ "$(bash $B $T/b)" = VERSION=0.29.0 ]'
+check "Added → minor bump" 'out=$(bash $B $T/b) && grep -qx VERSION=0.29.0 <<<"$out"'
 bump_repo $'### Changed\n- x\n'
-check "explicit level wins" '[ "$(bash $B $T/b major)" = VERSION=1.0.0 ]'
+check "explicit level wins" 'out=$(bash $B $T/b major) && grep -qx VERSION=1.0.0 <<<"$out"'
 bump_repo ''
 check "empty Unreleased → exit 4, nothing changed" 'bash $B $T/b 2>/dev/null; [ $? = 4 ] && [ "$(jq -r .version $T/b/.claude-plugin/plugin.json)" = 0.28.3 ]'
 bump_repo $'### Changed\n- x\n' 0.28.2
 check "manifests that disagree → exit 5" 'bash $B $T/b 2>/dev/null; [ $? = 5 ]'
+bump_repo ''
+mkdir -p "$T/b/changes"
+printf '### Fixed\n- fix one\n' > "$T/b/changes/a.md"
+printf '### Added\n- feature two\n\n### Fixed\n- fix two\n' > "$T/b/changes/b.md"
+check "fragments are assembled, grouped by heading, and deleted" 'out=$(bash $B $T/b) && grep -qx VERSION=0.29.0 <<<"$out" && grep -qx CHANGED=changes <<<"$out" && [ -z "$(ls $T/b/changes)" ] && [ "$(awk "/^## 0\.29\.0/{f=1;next} f && /^## /{exit} f && NF" $T/b/CHANGELOG.md | tr "\n" "|")" = "### Added|- feature two|### Fixed|- fix one|- fix two|" ]'
+check "the old section still follows, separated by a blank line" 'grep -B1 "^## 0.28.3" $T/b/CHANGELOG.md | head -1 | grep -qx ""'
+bump_repo $'### Changed\n- inline\n'
+mkdir -p "$T/b/changes"; printf '### Changed\n- from fragment\n' > "$T/b/changes/c.md"
+check "Unreleased lines and fragments merge into one section" 'bash $B $T/b >/dev/null && [ "$(awk "/^## 0\.28\.4/{f=1;next} f && /^## /{exit} f && NF" $T/b/CHANGELOG.md | tr "\n" "|")" = "### Changed|- inline|- from fragment|" ]'
+bump_repo $'### Changed\n- x\n'
+printf '# Changelog\n\n## 0.28.3 - 2026-12-18\n\n- old\n' > "$T/b/CHANGELOG.md"; mkdir -p "$T/b/changes"; printf '### Fixed\n- y\n' > "$T/b/changes/d.md"
+check "a changelog with no Unreleased heading gets one above the new section" 'bash $B $T/b >/dev/null && [ "$(grep "^## " $T/b/CHANGELOG.md | tr "\n" "|")" = "## Unreleased|## 0.28.4 - $(date +%Y-%m-%d)|## 0.28.3 - 2026-12-18|" ]'
+bump_repo $'### Changed\n- x\n' 1.2.3-beta
+printf '{"version":"1.2.3-beta"}\n' > "$T/b/.codex-plugin/plugin.json"
+check "a pre-release version → exit 5, nothing written" 'bash $B $T/b 2>/dev/null; [ $? = 5 ] && grep -q "## Unreleased" $T/b/CHANGELOG.md && ! grep -q "1.2.4" $T/b/CHANGELOG.md'
+bump_repo $'### Changed\n- x\n'; rm "$T/b/CHANGELOG.md"
+check "no changelog → exit 4" 'bash $B $T/b 2>/dev/null; [ $? = 4 ]'
 rm "$T/b/.claude/release.json"
 check "no version config → exit 3" 'bash $B $T/b 2>/dev/null; [ $? = 3 ]'
 
