@@ -59,7 +59,7 @@ gh pr view $PR --repo $REPO --json state,isDraft,reviewDecision,mergeable,title,
 gh pr checks $PR --repo $REPO --required
 ```
 
-Need: `OPEN`, not draft, `reviewDecision` `APPROVED` (or empty when the repo requires no review), `mergeable` not `CONFLICTING`, required checks all pass, `bash ${CLAUDE_PLUGIN_ROOT}/skills/sdlc/asks.sh check merge $REPO#$PR --sha <headRefOid>` exits 0 (every condition of the user's asks met at this head), and, into the default or a protected branch, `bash ${CLAUDE_PLUGIN_ROOT}/skills/review/reviewed.sh check $REPO $PR <headRefOid>` exits 0 (the `merge-gate.sh` hook enforces both). Otherwise list what's missing; red/pending checks → offer `/check-pr $PR`. Stop.
+Need: `OPEN`, not draft, `reviewDecision` `APPROVED` (or empty when the repo requires no review), `mergeable` not `CONFLICTING`, required checks all pass (`no required checks reported` counts as passing), `bash ${CLAUDE_PLUGIN_ROOT}/skills/sdlc/asks.sh check merge $REPO#$PR --sha <headRefOid>` exits 0 (every condition of the user's asks met at this head), and, into the default or a protected branch, `bash ${CLAUDE_PLUGIN_ROOT}/skills/review/reviewed.sh check $REPO $PR <headRefOid>` exits 0 (the `merge-gate.sh` hook enforces both). Otherwise list what's missing; red/pending checks → offer `/check-pr $PR`. Stop.
 
 ### 3. Confirm merge
 
@@ -84,7 +84,7 @@ It waits for the merge, then for every `push` workflow run on the merge commit. 
 | `RESULT` | Action |
 |---|---|
 | `deployed` | Continue. Note `MERGE_SHA`, `T0`, the `RUN=` lines. `OVERLAP=1` → a newer merge shipped ours (`DEPLOYED_SHA`); start a suspect list from `gh api repos/$REPO/compare/$MERGE_SHA...$DEPLOYED_SHA --jq '.commits[].commit.message'`. |
-| `no_runs` | Repo has no post-merge workflows, or `ACTIONS=disabled` (every workflow turned off). Say so; T0 = merge time (`gh pr view $PR --repo $REPO --json mergedAt`); continue. |
+| `no_runs` | Repo has no post-merge workflows, or `ACTIONS=disabled` (Actions off for the repo, or every workflow turned off). Say so; T0 = merge time (`gh pr view $PR --repo $REPO --json mergedAt`); continue. |
 | `mq_failed` | The PR left the queue unmerged (a check failed or was cancelled, a job timed out, or it was dequeued). `RUN_ID` is the PR's newest merge-queue run since the watch began: `gh run view $RUN_ID --repo $REPO --log-failed`, summarize root cause + link. No `RUN_ID` → no such run was found (it left before one started: conflict, manual dequeue; or the run fell outside the newest 100); say so and link the PR. Looks flaky (e2e only, unrelated to the diff) → offer re-enqueue (step 3); else offer `/check-pr`. Stop. |
 | `deploy_failed` | Same log summary for the failed run. Skip the prod watch. Go to step 8 with the failure as the finding. |
 | `closed` / `timeout` | Report, stop. |

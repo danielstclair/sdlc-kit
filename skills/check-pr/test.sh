@@ -24,6 +24,7 @@ case "$*" in
   "pr checks"*) name=checks ;;
   *actions/runs*) name=runs; n=$(( $(cat "$GH_FIX/n" 2>/dev/null || echo 0) + 1 )); echo "$n" > "$GH_FIX/n" ;;
   *actions/workflows*) name=workflows ;;
+  *actions/permissions*) name=permissions ;;
   *rules/branches*) name=rules ;;
   *branches/*) name=branch ;;
   *check-runs*) name=check-runs ;;
@@ -91,7 +92,14 @@ echo '[{"name":"ci","bucket":"pass"}]' > "$GH_FIX/checks.json"
 check "no pending check but an Actions run still going → keeps waiting" 'out=$(GH_LATE_AFTER=3 bash $CI wait org/a 9 bbb); [ "$out" = pass ] && [ "$(cat $GH_FIX/n)" -gt 3 ]'
 fix
 echo '{"total_count":2,"workflows":[{"state":"disabled_manually"},{"state":"disabled_manually"}]}' > "$GH_FIX/workflows.json"
-check "every workflow disabled and nothing required → none without waiting" '[ "$(CI_RUN_ID_POLL=30 bash $CI wait org/a 9 bbb)" = none ] && [ "$(cat $GH_FIX/n)" = 1 ]'
+check "every workflow disabled and nothing required → none after a short wait" '[ "$(CI_REGISTER_TRIES=24 CI_RUN_ID_POLL=0 bash $CI wait org/a 9 bbb)" = none ] && [ "$(cat $GH_FIX/n)" = 3 ]'
+rm -f "$GH_FIX/n"; runs vercel > "$GH_FIX/check-runs.late.json"; echo '[{"name":"vercel","bucket":"fail"}]' > "$GH_FIX/checks.late.json"
+check "Actions off still waits for an external check that registers late" '[ "$(GH_LATE_AFTER=1 CI_REGISTER_TRIES=24 CI_RUN_ID_POLL=0 bash $CI wait org/a 9 bbb)" = fail ]'
+fix
+echo '{"total_count":1,"workflows":[{"state":"active"}]}' > "$GH_FIX/workflows.json"; echo '{"enabled":false}' > "$GH_FIX/permissions.json"
+check "Actions disabled for the repo counts as Actions off" '[ "$(CI_REGISTER_TRIES=24 CI_RUN_ID_POLL=0 bash $CI wait org/a 9 bbb)" = none ] && [ "$(cat $GH_FIX/n)" = 3 ]'
+fix
+echo '{"total_count":2,"workflows":[{"state":"disabled_manually"},{"state":"disabled_manually"}]}' > "$GH_FIX/workflows.json"
 echo '{"protection":{"required_status_checks":{"contexts":["ci"]}}}' > "$GH_FIX/branch.json"
 check "workflows disabled but checks required → still pending" '[ "$(bash $CI wait org/a 9 bbb 2>/dev/null)" = pending ]'
 unset GH_FIX

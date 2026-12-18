@@ -5,7 +5,8 @@
 #   ci.sh wait     <owner/repo> <pr> <head-sha> → none|pass|fail|pending; waits ~2 min for the expected checks on that sha
 #                                                 to register (base branch's required checks, else every GitHub Actions run,
 #                                                 else any check), then until all complete (skipping/neutral count as pass).
-#                                                 Every workflow disabled and nothing required → judged on one look, no wait.
+#                                                 Actions off (every workflow disabled, or Actions disabled for the repo) and
+#                                                 nothing required → a short wait (CI_OFF_TRIES polls) for external checks only.
 #                                                 pending = required checks never registered (named on stderr)
 #   ci.sh failed   <owner/repo> <pr>            → one compact JSON line per failing check: name, link, workflow, runId
 #   ci.sh feedback <owner/repo> <pr>            → count of open review feedback (threads + CHANGES_REQUESTED + Claude bot verdicts
@@ -28,10 +29,13 @@ case "$cmd" in
     base=$(gh pr view "$arg" --repo "$repo" --json baseRefName --jq .baseRefName 2>/dev/null)
     required=$( { gh api "repos/$repo/branches/$base" --jq '.protection.required_status_checks // {} | (.contexts // []) + ((.checks // []) | map(.context)) | .[]'
       gh api "repos/$repo/rules/branches/$base" --jq '.[] | select(.type == "required_status_checks") | .parameters.required_status_checks[].context'; } 2>/dev/null | sort -u)
-    read -r workflows active < <(gh api "repos/$repo/actions/workflows" --jq '"\(.total_count) \([.workflows[] | select(.state == "active")] | length)"' 2>/dev/null)
-    actions_off=""
-    [ -z "$required" ] && [ "${workflows:-0}" -gt 0 ] && [ "${active:-0}" -eq 0 ] && actions_off=1
-    missing="" runs=0
+    read -r workflows active < <(gh api "repos/$repo/actions/workflows?per_page=100" --jq '"\(.total_count) \([.workflows[] | select(.state == "active")] | length)"' 2>/dev/null)
+    actions_enabled=$(gh api "repos/$repo/actions/permissions" --jq .enabled 2>/dev/null)
+    actions_off=false
+    if [ -z "$required" ] && { [ "$actions_enabled" = false ] || { [ "${workflows:-0}" -gt 0 ] && [ "${active:-0}" -eq 0 ]; }; }; then
+      actions_off=true
+    fi
+    missing="" runs=0 off_polls=0
     for _ in $(seq "${CI_REGISTER_TRIES:-24}"); do
       names=$( { gh api "repos/$repo/commits/$sha/check-runs" --paginate --jq '.check_runs[].name'
         gh api "repos/$repo/commits/$sha/statuses" --paginate --jq '.[].context'; } 2>/dev/null | sort -u)
@@ -39,8 +43,9 @@ case "$cmd" in
       if [ -n "$required" ]; then
         missing=$(comm -23 <(echo "$required") <(echo "$names"))
         [ -z "$missing" ] && break
-      elif [ -n "$actions_off" ]; then
-        break
+      elif [ "$actions_off" = true ]; then
+        off_polls=$((off_polls + 1))
+        [ -n "$names" ] || [ "$off_polls" -ge "${CI_OFF_TRIES:-3}" ] && break
       elif [ "${active:-0}" -gt 0 ]; then
         [ "${runs:-0}" -gt 0 ] && break
       else
