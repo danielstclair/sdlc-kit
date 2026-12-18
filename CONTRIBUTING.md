@@ -34,14 +34,14 @@ CI runs the suites on macOS and Ubuntu, plus shellcheck, the manifest version ma
 
 ## Version
 
-Every user-visible change bumps `version` in both `.claude-plugin/plugin.json` and `.codex-plugin/plugin.json`; `skills/sdlc/test.sh` fails when they differ. Add the change to `CHANGELOG.md` under the same version.
+A PR never bumps the version. Add each user-visible change to `CHANGELOG.md` under `## Unreleased` (`### Added`, `### Changed`, `### Fixed` or `### Removed`). `release` cuts the version once per release with `skills/release/bump.sh` (configured in `.claude/release.json`): minor when Unreleased has Added or Removed, else patch. Both manifests must carry the same version; `skills/sdlc/test.sh` fails when they differ.
 
 ## Rules for scripts and skills
 
 - Write code that explains itself: clear names, small functions. Do not add explanatory comments to new code; a short usage header at the top of a script is fine.
 - Keep shell logic in scripts, not in skill prose. A skill step is one plain command per Bash call, naming its directory (`git -C`, `--prefix`) because a subagent's cwd resets.
 - Every skill that asks the user something at a gate has a `## Unattended` section with the fixed answer to each gate (`implement`'s lives in `skills/implement/modes/unattended.md`). A new gated skill without one cannot run inside `/sdlc`, `/sdlc chain` or factory mode.
-- Typed-only skills (`release`, factory and chain mode) must not fire on their own; give them a must-not-fire eval.
+- Typed-only skills (factory and chain mode) must not fire on their own; give them a must-not-fire eval. `release` fires only on an explicit ask to merge or release; it has both a must-fire and a must-not-fire eval.
 - A new skill gets at least one routing eval in `evals/<case>/`, and a `test.sh` when it has scripts.
 - New behavior gets a test that fails without it. Write the test first.
 

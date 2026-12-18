@@ -1,24 +1,24 @@
 ---
 name: release
-description: "Merge a PR and verify it: precheck gates, merge (queue or squash), watch post-merge CI/CD and Grafana, then move the ticket to done. On regression, report and offer an investigation or Slack draft."
-argument-hint: "[PR number | PR URL]"
-disable-model-invocation: true
+description: "Merge one or more PRs and verify them: precheck gates, merge (queue or squash) in dependency order, cut the version from the changelog, watch post-merge CI/CD and Grafana, then move tickets to done. On regression, report and offer an investigation or Slack draft."
+argument-hint: "[PR…] [--ready]"
+when_to_use: "Only when the user explicitly asks to release, merge or land named PRs (\"merge PR 482\", \"release them all\", \"release --ready\"). Never on your own initiative, never for opening a PR (that is deliver), and never because CI went green."
 ---
 
-# Release a PR
+# Release PRs
 
 On Codex, follow the [Codex runtime notes](../codex.md) for tool calls and skill paths.
 
-Gates → merge → CI/CD → prod watch → ticket done (or regression options).
+Gates → merge → version → CI/CD → prod watch → ticket done (or regression options). One run takes any number of PRs.
 
 Works in any repo. Nothing here assumes one developer's machine: repo specifics live in the target repo's `.claude/release.json` (discovered on first run, see step 5), tracker specifics come from the ticket's own workflow. No config and no Grafana MCP → merge, watch CI/CD via `gh`, and skip the prod watch with a note.
 
-Human gates: merge confirmation (step 3), Grafana config confirmation on first run per repo (step 5), Jira path choice when ambiguous (step 7), option pick on regression (step 8). Everything else runs unprompted. Stop and surface the problem whenever a step fails.
+Human gates: merge confirmation (step 3, skipped when the user's own request named the PRs and asked to merge or release them: that ask is the confirmation), Grafana config confirmation on first run per repo (step 5), Jira path choice when ambiguous (step 7), option pick on regression (step 8). Everything else runs unprompted. Stop and surface the problem whenever a step fails; in a batch, a PR that fails its precheck is reported and left out, and the rest go ahead.
 
 | Name | Value |
 |---|---|
 | `ATLASSIAN_CLOUD_ID` | `id` from Atlassian MCP `getAccessibleAtlassianResources` whose `url` matches the `Site:` of `acli jira auth status` (only one site → that one) |
-| Config | `<repo root>/.claude/release.json` — shape in `${CLAUDE_PLUGIN_ROOT}/skills/release/release.example.json`; every key optional |
+| Config | `<repo root>/.claude/release.json` — shape in `${CLAUDE_PLUGIN_ROOT}/skills/release/release.example.json`; every key optional. `version` turns on step 3b |
 
 ## Thresholds
 
@@ -44,36 +44,52 @@ Low-traffic apps: the absolute floors carry the verdict; ratios on a near-zero b
 1. `gh auth status`. Fails → stop.
 2. Grafana MCP (may be deferred: load with ToolSearch). Not installed → note "no prod watch: no Grafana MCP" and continue CI-only, no question. Installed → one `query_prometheus` instant `up` on the config's `prom_ds` (or the first Prometheus datasource from `list_datasources`); fails → warn that the prod watch is unavailable; ask whether to continue with CI-only.
 
-### 1. Resolve PR
+### 1. Resolve PRs
 
-Arg = PR number or PR URL. No arg → `gh pr view --json number,url` from the current branch. `REPO` = `owner/name` from the URL, else `gh repo view --json nameWithOwner --jq .nameWithOwner`. Read `.claude/release.json` from the local checkout of `REPO` if one is the cwd, else `gh api repos/$REPO/contents/.claude/release.json --jq .content | base64 --decode` (missing → no config yet).
+Args = PR numbers or URLs, any number. `--ready` → every open PR of yours in the repo: `gh pr list --repo $REPO --author @me --state open --json number --jq '.[].number'`; step 2 drops the ones not ready. No arg → `gh pr view --json number,url` from the current branch. `REPO` = `owner/name` from the URL, else `gh repo view --json nameWithOwner --jq .nameWithOwner`.
 
-Ticket `KEY`: first `[A-Z][A-Z0-9]+-\d+` in the PR title, then head branch, then body. None → note "no ticket" and skip step 7.
+Order: a PR whose base branch is another listed PR's head branch goes after it (stacked); the rest in the order given. Steps 2–3 run over the whole list first; steps 4–7 then run per merged PR. Read `.claude/release.json` from the local checkout of `REPO` if one is the cwd, else `gh api repos/$REPO/contents/.claude/release.json --jq .content | base64 --decode` (missing → no config yet).
+
+Ticket `KEY`, per PR: first `[A-Z][A-Z0-9]+-\d+` in the PR title, then head branch, then body. None → note "no ticket" and skip step 7.
 
 Tracker, with a `KEY`: `bash ${CLAUDE_PLUGIN_ROOT}/skills/sdlc/tracker.sh . <KEY>` (`file`, `jira`, `linear`, `github` or `sous`). File: `.sdlc/tickets/<KEY>.md` exists, else warn. Jira: Atlassian MCP `atlassianUserInfo`, else `acli jira auth status`. Linear: `mcp__linear-server__whoami`. GitHub: covered by `gh auth status`. Sous: `mcp__sous__list_projects`. Fails → warn ticket bookkeeping will be skipped; continue.
 
-### 2. Gate precheck
+### 2. Gate precheck (every PR)
 
 ```bash
 gh pr view $PR --repo $REPO --json state,isDraft,reviewDecision,mergeable,title,headRefOid,baseRefName
 gh pr checks $PR --repo $REPO --required
 ```
 
-Need: `OPEN`, not draft, `reviewDecision` `APPROVED` (or empty when the repo requires no review), `mergeable` not `CONFLICTING`, required checks all pass (`no required checks reported` counts as passing), `bash ${CLAUDE_PLUGIN_ROOT}/skills/sdlc/asks.sh check merge $REPO#$PR --sha <headRefOid>` exits 0 (every condition of the user's asks met at this head), and, into the default or a protected branch, `bash ${CLAUDE_PLUGIN_ROOT}/skills/review/reviewed.sh check $REPO $PR <headRefOid>` exits 0 (the `merge-gate.sh` hook enforces both). Otherwise list what's missing; red/pending checks → offer `/check-pr $PR`. Stop.
+Need: `OPEN`, not draft, `reviewDecision` `APPROVED` (or empty when the repo requires no review), `mergeable` not `CONFLICTING`, required checks all pass (`no required checks reported` counts as passing), `bash ${CLAUDE_PLUGIN_ROOT}/skills/sdlc/asks.sh check merge $REPO#$PR --sha <headRefOid>` exits 0 (every condition of the user's asks met at this head), and, into the default or a protected branch, `bash ${CLAUDE_PLUGIN_ROOT}/skills/review/reviewed.sh check $REPO $PR <headRefOid> "" "$(bash ${CLAUDE_PLUGIN_ROOT}/skills/review/reviewed.sh patch $REPO $PR)"` exits 0 (the `merge-gate.sh` hook enforces both; a rebase that kept the change keeps the review) and ends in `high:0`. Only high-severity findings block: medium and low ones never hold a release. A stacked PR is checked against its own base now and rechecked after the PR below it merges.
 
-### 3. Confirm merge
+Missing a review → run `sdlc-kit:review standard $REPO#$PR` now (all missing reviews in parallel, one subagent each), then recheck. `high:<n>` above 0 → list the findings and leave that PR out. Anything else missing → list it and leave that PR out; red/pending checks → offer `/check-pr $PR`. No PR left → stop.
+
+### 3. Confirm and merge
 
 ```bash
 bash ${CLAUDE_PLUGIN_ROOT}/skills/release/merge.sh $REPO $PR --dry-run
 ```
 
-Show PR title, `KEY`, and the `MODE` ("add to merge queue" or "squash and merge"). Wait for yes. Then `bash ${CLAUDE_PLUGIN_ROOT}/skills/release/merge.sh $REPO $PR --head <headRefOid>`, with the `headRefOid` from step 2: GitHub refuses the merge if anyone pushed after the precheck. Fails → show gh's error (branch protection, missing permission, head moved: rerun step 2) and stop.
+Show one table for the batch: PR, title, `KEY`, `MODE` ("add to merge queue" or "squash and merge"), and the PRs left out with why. Wait for one yes, unless the user's request already named these PRs and asked to merge or release them. Then, in order, `bash ${CLAUDE_PLUGIN_ROOT}/skills/release/merge.sh $REPO $PR --head <headRefOid>`, with the `headRefOid` from step 2: GitHub refuses the merge if anyone pushed after the precheck. Fails → show gh's error (branch protection, missing permission, head moved: rerun step 2 for that PR) and go on with the PRs that don't depend on it.
+
+After each merge, a PR stacked on it: GitHub retargets it to the merged PR's base when the repo deletes branches on merge, else `gh pr edit <N> --repo $REPO --base <that base>`. Still `CONFLICTING` after that (a squash merge leaves the lower PR's commits in it) → in a checkout of `$REPO`: `git fetch origin`, `git rebase --onto origin/<base> <the lower PR's headRefOid from step 2> <its branch>`, `git push --force-with-lease origin <its branch>`; its review survives when the change is the same. Then rerun step 2 for it and merge.
 
 Merged → the PR's sdlc-kit run state is done with: `bash ${CLAUDE_PLUGIN_ROOT}/skills/check-pr/ci.sh sig-clear $REPO $PR`, and with a `KEY`, `bash ${CLAUDE_PLUGIN_ROOT}/skills/sdlc/patch-id.sh clear $KEY`.
 
+### 3b. Version
+
+Only when the config has `version`, and only from a local checkout of `$REPO` on its default branch. After the last merge: `git pull --ff-only`, then
+
+```bash
+bash ${CLAUDE_PLUGIN_ROOT}/skills/release/bump.sh <repo dir>
+```
+
+`VERSION=<v>` → `git commit -am "Release <v>"` and `git push origin <default branch>`. The push is part of the release the user asked for. Push refused (a protected branch) → push a `release/<v>` branch and open a PR for it instead, and say so. Exit 4 (nothing under `## Unreleased`) → skip with a note. PRs never bump the version themselves; they add their entry under `## Unreleased`.
+
 ### 4. Watch CI/CD (zero tokens)
 
-Run in background, wait for the exit notification — don't poll:
+One per merged PR, all in background at once; wait for each exit notification — don't poll:
 
 ```bash
 bash ${CLAUDE_PLUGIN_ROOT}/skills/release/watch-ci.sh $REPO $PR

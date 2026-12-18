@@ -53,7 +53,7 @@ Any command or the trace red → diagnose each failure to a root cause (file:lin
 
 ### 4b. Self-review
 
-Skip when `implement` step 9.5 already reviewed this diff: there is a ticket key and `bash ${CLAUDE_PLUGIN_ROOT}/skills/sdlc/patch-id.sh <DIR> <base> check <KEY>` prints `same`. Otherwise (no key, or `none`) → load `sdlc-kit:review` (Skill tool) with `quick` against `<DIR>`'s branch (no target, so it diffs from the merge-base, uncommitted changes included). Run its commands with `git -C <DIR>`. Done when its `REVIEW:` line prints, or the skip is recorded.
+Skip when `implement` step 9.5 already reviewed this diff: there is a ticket key and `bash ${CLAUDE_PLUGIN_ROOT}/skills/sdlc/patch-id.sh <DIR> <base> check <KEY>` prints `same`. Otherwise (no key, or `none`) → load `sdlc-kit:review` (Skill tool) with `standard` against `<DIR>`'s branch (no target, so it diffs from the merge-base, uncommitted changes included). Run its commands with `git -C <DIR>`. Done when its `REVIEW:` line prints, or the skip is recorded.
 
 A `high`-severity finding → treat it like a red check: offer (AskUserQuestion: "Run /implement fix mode on the review findings?" yes / ship anyway / stop) and, after a fix, restart at step 3. Other findings carry into the step 5 preview.
 
@@ -84,6 +84,7 @@ Wait for one confirmation (AskUserQuestion: "Open this PR?" yes / edit / cancel)
 3. `gh pr list --repo <org/name> --head <branch> --state open --json url --jq '.[0].url'`. A URL → that PR already exists (an earlier run of this ticket): capture it and skip to step 7.
 4. `gh pr create --repo <org/name> --head <branch> --base <base> --title "<title>" --body-file - <<'EOF'` with the body on stdin (no temp file: `.git/` and `.claude/` writes are refused as sensitive), as its own Bash call. Capture the PR URL.
 5. With a `KEY` whose tracker (`tracker.sh <DIR> <KEY>`) is `sous`: `mcp__sous__link_pull_request` (`task: <KEY>`, `pr: <url>`). Bookkeeping: a failure is a note, not a stop.
+6. Record the step 4b review on the PR, so `release` needs no review of its own: `bash ${CLAUDE_PLUGIN_ROOT}/skills/review/reviewed.sh mark <org/name> <N> standard <headRefOid> <merge base sha> <open high findings>` (`headRefOid` from `gh pr view <N> --repo <org/name> --json headRefOid`; merge base from `gh api repos/<org/name>/compare/<base>...<headRefOid> --jq .merge_base_commit.sha`).
 
 ### 7. Watch CI
 

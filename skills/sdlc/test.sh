@@ -213,6 +213,7 @@ case "$*" in
   "pr view"*) [ -n "${GATE_PR_FAIL:-}" ] && exit 1
     echo "{\"number\":15,\"url\":\"https://github.com/example-org/demo-app/pull/15\",\"headRefOid\":\"${GATE_HEAD:-head1111}\",\"baseRefName\":\"${GATE_BASE:-build}\"}" | jq -r "$jqx" ;;
   *compare/*) echo "{\"merge_base_commit\":{\"sha\":\"${GATE_MB:-mb000000}\"}}" | jq -r "$jqx" ;;
+  "pr diff"*) printf 'diff --git a/x b/x\n--- a/x\n+++ b/x\n@@ -1 +1 @@\n-old\n+%s\n' "${GATE_CHANGE:-new}" ;;
   *branches/*) echo "{\"protected\":${GATE_PROTECTED:-false}}" | jq -r "$jqx" ;;
   "api repos/"*) echo '{"default_branch":"build"}' | jq -r "$jqx" ;;
 esac
@@ -223,12 +224,13 @@ gate() { jq -cn --arg c "$1" --arg d "$T/repo" '{tool_name:"Bash",tool_input:{co
 rm -rf "$SDLC_KIT_HOME/asks"
 check "silent for other commands" '[ -z "$(gate "gh pr view 15")" ] && [ -z "$(gate "git merge --no-edit origin/main")" ]'
 check "merge into the default branch without a review → deny" 'gate "gh pr merge 15 --squash" | jq -e ".hookSpecificOutput.permissionDecision == \"deny\" and (.hookSpecificOutput.permissionDecisionReason | contains(\"no review\"))" >/dev/null'
-bash $MARK mark example-org/demo-app 15 deep head1111 mb000000 >/dev/null
+PATH=$GP bash $MARK mark example-org/demo-app 15 deep head1111 mb000000 >/dev/null
 check "review marker on the current head → allowed" '[ -z "$(gate "gh pr merge 15 --squash --repo example-org/demo-app")" ]'
-check "head moved since the review → deny" 'GATE_HEAD=head2222 gate "gh pr merge 15 --squash" | grep -q "stale: reviewed head111"'
-check "review over a different range → deny" 'GATE_MB=mb999999 gate "gh pr merge 15" | grep -q "review the whole range"'
+check "head moved since the review with the same change → allowed" '[ -z "$(GATE_HEAD=head2222 GATE_MB=mb999999 gate "gh pr merge 15 --squash")" ]'
+check "head moved since the review → deny" 'GATE_HEAD=head2222 GATE_CHANGE=other gate "gh pr merge 15 --squash" | grep -q "stale: reviewed head111"'
+check "review over a different range → deny" 'GATE_MB=mb999999 GATE_CHANGE=other gate "gh pr merge 15" | grep -q "review the whole range"'
 check "feature base, unprotected → no review needed" '[ -z "$(GATE_HEAD=head3333 GATE_BASE=feature gate "gh pr merge 15")" ]'
-check "protected base needs a review" 'GATE_HEAD=head3333 GATE_BASE=release GATE_PROTECTED=true gate "gh pr merge 15" | grep -q deny'
+check "protected base needs a review" 'GATE_CHANGE=other GATE_HEAD=head3333 GATE_BASE=release GATE_PROTECTED=true gate "gh pr merge 15" | grep -q deny'
 add <<<"$approval" >/dev/null
 check "unmet ask condition → deny naming it" 'gate "gh pr merge 15 --squash" | jq -r .hookSpecificOutput.permissionDecisionReason | grep -q "unmet: review fixed"'
 check "API merge is gated" 'gate "gh api -X PUT repos/example-org/demo-app/pulls/15/merge" | grep -q "unmet: CI green"'

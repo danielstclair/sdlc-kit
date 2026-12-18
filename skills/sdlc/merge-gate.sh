@@ -3,7 +3,8 @@
 # release/merge.sh --head, a GraphQL merge or enqueue mutation) it denies when
 #   1. `asks.sh check merge <owner/repo#N> --sha <head>` reports an unmet condition or a prohibition, or
 #   2. the PR merges into the repo's default branch or a protected branch and no review marker
-#      (review/reviewed.sh) covers the PR's current head over the whole range since the merge base.
+#      (review/reviewed.sh) covers the PR's current head over the whole range since the merge base, or the same
+#      change (patch-id) at an earlier head, as after a rebase.
 # Fails closed: a merge whose PR can't be resolved is denied. Silent for every other command.
 # Override, for the user only: start Claude Code with SDLC_MERGE_GATE=off in its environment (a tool call can't set it),
 # or merge on GitHub or from your own terminal.
@@ -67,7 +68,8 @@ default="$(gh api "repos/$repo" --jq .default_branch 2>/dev/null)"
 protected="$(gh api "repos/$repo/branches/$base" --jq .protected 2>/dev/null)"
 if [ "$base" = "$default" ] || [ "$protected" = true ] || [ -z "$default" ]; then
   mb="$(gh api "repos/$repo/compare/$base...$head" --jq .merge_base_commit.sha 2>/dev/null)"
-  review="$(bash "$here/../review/reviewed.sh" check "$repo" "$n" "$head" ${mb:+"$mb"})" ||
+  patch="$(bash "$here/../review/reviewed.sh" patch "$repo" "$n")"
+  review="$(bash "$here/../review/reviewed.sh" check "$repo" "$n" "$head" "$mb" "$patch")" ||
     deny "$target merges into $base (default or protected branch) and has no review of its current head over the whole range since the merge base (${review}). Run /sdlc-kit:review on $target first."
 fi
 exit 0
