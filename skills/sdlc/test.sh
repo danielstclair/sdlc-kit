@@ -647,16 +647,23 @@ check "chain-never-auto no longer greps the old stc-mode.md path" '! grep -rqE "
 
 echo "# markdown links and dispatch order"
 LK="$PLUGIN/skills/sdlc/links.py"
-check "every relative markdown link and anchor in skills, agents and README resolves" 'out=$(python3 -I $LK $PLUGIN); [ -z "$out" ] || { echo "$out"; false; }'
+check "every relative markdown link and anchor in skills, agents and README resolves" 'out=$(python3 -I $LK $PLUGIN); rc=$?; [ "$rc" = 0 ] && [ -z "$out" ] || { echo "rc=$rc $out"; false; }'
 mkdir -p "$T/lk/skills/a" "$T/lk/agents"
-printf '# Title\n\n## Real heading\n' > "$T/lk/skills/a/target.md"
-printf '[ok](target.md#real-heading) [bad file](gone.md) [bad anchor](target.md#nope) [self](#nowhere) `[code](nothing.md)` [web](https://x.test/y)\n\n```\n[fenced](nothing.md)\n```\n' > "$T/lk/skills/a/SKILL.md"
+printf '# Title\n\n## Real heading\n\n## snake_case_heading\n' > "$T/lk/skills/a/target.md"
+printf '[ok](target.md#real-heading) [bad file](gone.md) [bad anchor](target.md#nope) [self](#nowhere) [under](target.md#snake_case_heading) `[code](nothing.md)` [web](https://x.test/y)\n\n```\n[fenced](nothing.md)\n```\n' > "$T/lk/skills/a/SKILL.md"
 lkout=$(python3 -I "$LK" "$T/lk")
 check "link checker reports a missing file" 'grep -q "gone.md (no such file)" <<<"$lkout"'
 check "link checker reports a missing anchor" 'grep -q "target.md#nope (no such heading)" <<<"$lkout"'
 check "link checker reports a missing in-page anchor" 'grep -q "#nowhere (no such heading)" <<<"$lkout"'
 check "link checker ignores valid links, code spans, fences and URLs" '[ "$(wc -l <<<"$lkout" | tr -d " ")" = 3 ]'
 check "link checker exits 1 on a broken link" '! python3 -I $LK $T/lk >/dev/null'
+check "link checker keeps intraword underscores in heading slugs" '! grep -q "snake_case_heading" <<<"$lkout"'
+mkdir -p "$T/lk2/skills/b"
+printf '[ok](x.md)\n\xff\xfe bad bytes\n' > "$T/lk2/skills/b/SKILL.md"
+printf '# x\n' > "$T/lk2/skills/b/x.md"
+check "link checker survives a file that is not valid UTF-8" 'out=$(python3 -I $LK $T/lk2 2>&1); [ $? = 0 ] && ! grep -q Traceback <<<"$out"'
+mkdir -p "$T/lk3/README.md"
+check "link checker reports an unreadable file as an error, not a traceback" 'out=$(python3 -I $LK $T/lk3 2>&1); rc=$?; [ "$rc" = 1 ] && grep -q "README.md: unreadable" <<<"$out" && ! grep -q Traceback <<<"$out"'
 epic_row=$(dispatch | grep -n "Epic\` |" | head -1 | cut -d: -f1)
 chain_row=$(dispatch | grep -n "/sdlc chain <task>" | head -1 | cut -d: -f1)
 check "the chain row sits below the Epic row so no same-row binds to it" '[ -n "$epic_row" ] && [ -n "$chain_row" ] && [ "$chain_row" -gt "$epic_row" ]'

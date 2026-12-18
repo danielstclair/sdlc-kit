@@ -8,14 +8,14 @@ FENCE = re.compile(r"^\s*(```|~~~)")
 
 
 def slug(heading):
-    text = re.sub(r"[`*_]|\[([^\]]*)\]\([^)]*\)", r"\1", heading.strip().lower())
+    text = re.sub(r"[`*]|\[([^\]]*)\]\([^)]*\)", r"\1", heading.strip().lower())
     text = re.sub(r"[^\w\- ]", "", text)
     return text.replace(" ", "-")
 
 
 def prose_lines(path):
     fenced = False
-    for line in path.read_text().splitlines():
+    for line in path.read_text(errors="replace").splitlines():
         if FENCE.match(line):
             fenced = not fenced
             continue
@@ -46,7 +46,12 @@ def links(path):
 
 
 def broken(root, path):
-    for target in links(path):
+    try:
+        targets = list(links(path))
+    except OSError as error:
+        yield f"{path.relative_to(root)}: unreadable ({error.strerror})"
+        return
+    for target in targets:
         file_part, _, anchor = target.partition("#")
         destination = path if not file_part else (path.parent / file_part).resolve()
         if not destination.exists():
