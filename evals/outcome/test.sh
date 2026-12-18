@@ -81,7 +81,7 @@ mk_ws "$W/d-with-1" pass; ask_line m1 t1 > "$W/d-with-1.jsonl"
 mkdir -p "$W/d-with-1/subagents"; ask_line m9 t9 > "$W/d-with-1/subagents/locked.jsonl"; chmod 000 "$W/d-with-1/subagents/locked.jsonl"
 jq -cn --arg w "$W/d-with-1" '{cases: [{case: "delta", arm: "with", run: 1, workspace: $w, transcript: ($w + ".jsonl")}]}' > "$T/locked.json"
 bash "$RUN" score "$T/locked.json" "$T/locked.md" >/dev/null 2>&1
-check "an unreadable subagent transcript keeps the run's record" '[ "$(cell delta with 4 $T/locked.md)" = 1 ]'
+check "an unreadable subagent transcript keeps the run's record and its readable asks" '[ "$(cell delta with 4 $T/locked.md)" = 1 ] && [ "$(cell delta with 7 $T/locked.md)" = 1 ]'
 
 mk_ws "$W/c-with-1" pass; usage_line m1 1 1 1 1 > "$W/c-with-1.jsonl"
 mk_ws "$W/c-without-1" fail; usage_line m1 1 1 1 1 > "$W/c-without-1.jsonl"

@@ -314,7 +314,7 @@ asks_of() {
   [ -f "$transcript" ] && [ ! -L "$transcript" ] || { echo 0; return; }
   local n
   n="$(jq -Rn '[inputs | fromjson? | .message.content[]? | select(.type? == "tool_use" and .name? == "AskUserQuestion") | .id] | unique | length' \
-    "$transcript" "${transcript%.jsonl}"/subagents/*.jsonl 2>/dev/null)" || n=0
+    "$transcript" "${transcript%.jsonl}"/subagents/*.jsonl 2>/dev/null)"
   [[ $n =~ ^[0-9]+$ ]] || n=0
   echo "$n"
 }
