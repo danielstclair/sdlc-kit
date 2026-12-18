@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # watch-ci.sh <owner/repo> <pr> — waits for merge (queue or direct), then for every workflow run on the merge commit.
 # Prints KEY=VALUE lines; the last RESULT= line is the outcome.
-# Exit: 0 deployed · 10 merge queue failed / PR closed · 20 post-merge run failed · 30 timeout · 40 no post-merge runs
+# Exit: 0 deployed · 10 merge queue failed / PR closed · 20 post-merge run failed · 30 timeout
+#       40 no post-merge runs (ACTIONS=disabled: Actions is off for the repo or every workflow is disabled, so no grace wait)
 #       50 gh kept failing (RESULT=error)
 set -euo pipefail
 trap 'echo "RESULT=error"; exit 50' ERR
@@ -59,6 +60,14 @@ done
 read -r SHA BASE < <(gh pr view "$PR" --repo "$REPO" --json mergeCommit,baseRefName --jq '"\(.mergeCommit.oid) \(.baseRefName)"')
 echo "MERGE_SHA=$SHA"
 echo "BASE=$BASE"
+
+read -r wf_total wf_active < <(command gh api "repos/$REPO/actions/workflows?per_page=100" --jq '"\(.total_count) \([.workflows[] | select(.state == "active")] | length)"') || { wf_total=0; wf_active=0; }
+actions_enabled=$(command gh api "repos/$REPO/actions/permissions" --jq .enabled 2>/dev/null) || actions_enabled=true
+if [ "$actions_enabled" = false ] || { [ "$wf_total" -gt 0 ] && [ "$wf_active" -eq 0 ]; }; then
+  echo "ACTIONS=disabled"
+  echo "RESULT=no_runs"
+  exit 40
+fi
 
 merged_at=$(date +%s)
 while :; do

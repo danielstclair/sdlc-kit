@@ -24,6 +24,7 @@ case "$*" in
   "pr checks"*) name=checks ;;
   *actions/runs*) name=runs; n=$(( $(cat "$GH_FIX/n" 2>/dev/null || echo 0) + 1 )); echo "$n" > "$GH_FIX/n" ;;
   *actions/workflows*) name=workflows ;;
+  *actions/permissions*) name=permissions ;;
   *rules/branches*) name=rules ;;
   *branches/*) name=branch ;;
   *check-runs*) name=check-runs ;;
@@ -40,7 +41,7 @@ chmod +x "$T/bin/gh"
 fix() {
   rm -rf "$GH_FIX"; mkdir -p "$GH_FIX"
   echo '{}' > "$GH_FIX/branch.json"; echo '[]' > "$GH_FIX/rules.json"; echo '[]' > "$GH_FIX/statuses.json"
-  echo '{"total_count":0}' > "$GH_FIX/workflows.json"; echo '{"total_count":0,"workflow_runs":[]}' > "$GH_FIX/runs.json"
+  echo '{"total_count":0,"workflows":[]}' > "$GH_FIX/workflows.json"; echo '{"total_count":0,"workflow_runs":[]}' > "$GH_FIX/runs.json"
   echo '{"total_count":0,"check_runs":[]}' > "$GH_FIX/check-runs.json"; echo '[]' > "$GH_FIX/checks.json"
 }
 runs() { local a=; for c in "$@"; do a="$a${a:+,}{\"name\":\"$c\"}"; done; echo "{\"total_count\":$#,\"check_runs\":[$a]}"; }
@@ -61,7 +62,7 @@ check "wait gives up after CI_GH_MAX_ERRORS gh errors" 'out=$(GH_PR_CHECKS_ERROR
 
 echo "# ci.sh wait: expected checks"
 fix
-echo '{"total_count":2}' > "$GH_FIX/workflows.json"
+echo '{"total_count":2,"workflows":[{"state":"active"},{"state":"active"}]}' > "$GH_FIX/workflows.json"
 runs socket > "$GH_FIX/check-runs.json"
 echo '[{"name":"socket","bucket":"pass"}]' > "$GH_FIX/checks.json"
 runs socket ci addon > "$GH_FIX/check-runs.late.json"
@@ -83,12 +84,24 @@ echo '[{"type":"required_status_checks","parameters":{"required_status_checks":[
 runs other > "$GH_FIX/check-runs.json"
 check "ruleset required checks count too" '[ "$(bash $CI wait org/a 9 bbb 2>/dev/null)" = pending ]'
 fix
-echo '{"total_count":1}' > "$GH_FIX/workflows.json"
+echo '{"total_count":1,"workflows":[{"state":"active"}]}' > "$GH_FIX/workflows.json"
 runs ci > "$GH_FIX/check-runs.json"
 echo '{"total_count":1,"workflow_runs":[{"status":"in_progress"}]}' > "$GH_FIX/runs.json"
 echo '{"total_count":1,"workflow_runs":[{"status":"completed"}]}' > "$GH_FIX/runs.late.json"
 echo '[{"name":"ci","bucket":"pass"}]' > "$GH_FIX/checks.json"
 check "no pending check but an Actions run still going → keeps waiting" 'out=$(GH_LATE_AFTER=3 bash $CI wait org/a 9 bbb); [ "$out" = pass ] && [ "$(cat $GH_FIX/n)" -gt 3 ]'
+fix
+echo '{"total_count":2,"workflows":[{"state":"disabled_manually"},{"state":"disabled_manually"}]}' > "$GH_FIX/workflows.json"
+check "every workflow disabled and nothing required → none after a short wait" '[ "$(CI_REGISTER_TRIES=24 CI_RUN_ID_POLL=0 bash $CI wait org/a 9 bbb)" = none ] && [ "$(cat $GH_FIX/n)" = 3 ]'
+rm -f "$GH_FIX/n"; runs vercel > "$GH_FIX/check-runs.late.json"; echo '[{"name":"vercel","bucket":"fail"}]' > "$GH_FIX/checks.late.json"
+check "Actions off still waits for an external check that registers late" '[ "$(GH_LATE_AFTER=1 CI_REGISTER_TRIES=24 CI_RUN_ID_POLL=0 bash $CI wait org/a 9 bbb)" = fail ]'
+fix
+echo '{"total_count":1,"workflows":[{"state":"active"}]}' > "$GH_FIX/workflows.json"; echo '{"enabled":false}' > "$GH_FIX/permissions.json"
+check "Actions disabled for the repo counts as Actions off" '[ "$(CI_REGISTER_TRIES=24 CI_RUN_ID_POLL=0 bash $CI wait org/a 9 bbb)" = none ] && [ "$(cat $GH_FIX/n)" = 3 ]'
+fix
+echo '{"total_count":2,"workflows":[{"state":"disabled_manually"},{"state":"disabled_manually"}]}' > "$GH_FIX/workflows.json"
+echo '{"protection":{"required_status_checks":{"contexts":["ci"]}}}' > "$GH_FIX/branch.json"
+check "workflows disabled but checks required → still pending" '[ "$(bash $CI wait org/a 9 bbb 2>/dev/null)" = pending ]'
 unset GH_FIX
 
 echo "# ci.sh sig"
