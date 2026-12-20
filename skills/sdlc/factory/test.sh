@@ -166,7 +166,7 @@ rm -f "$SDLC_GUARD_DIR"/A-1.*
 
 echo "# on-pr-create"
 p() { jq -cn --arg c "$1" --arg d "$A" '{tool_input: {command: $c}, tool_response: "https://github.com/org/a/pull/9", cwd: $d}' | bash "$PLUGIN/skills/check-pr/on-pr-create.sh"; }
-check "hints outside a factory run" 'p "gh pr create --repo org/a --head A-1 --title \"[A-1] x\"" | grep -q additionalContext'
+check "hints outside a factory run" 'p "gh pr create --repo org/a --head A-1 --title \"[A-1] x\"" | jq -e '\''.hookSpecificOutput.additionalContext | contains("Do not ask")'\'' >/dev/null'
 touch "$SDLC_GUARD_DIR/A-1.unattended"
 check "silent in a factory run (key from --head)" '[ -z "$(p "gh pr create --repo org/a --head A-1 --title x")" ]'
 rm -f "$SDLC_GUARD_DIR/A-1.unattended"

@@ -9,7 +9,7 @@ On Codex, follow the [Codex runtime notes](../codex.md) for tool calls and skill
 
 Local checks green → commit → push → PR → `check-pr`.
 
-Runs in one checkout, `DIR` (the worktree `sdlc` hands over, else the cwd's repo). Never rely on `cd`: use each tool's own dir flag (`git -C <DIR>`, `npm --prefix <DIR>`, `make -C <DIR>`, … as in `implement`), `gh … --repo <org/name>`, or a `(cd <DIR> && …)` subshell when a tool has none. One human gate: the **PR preview** (step 5). Everything after it runs unprompted, except that `check-pr` pauses at `pr-feedback`'s verdict gate when the PR has open review feedback. See **Unattended** for `sdlc` runs.
+Runs in one checkout, `DIR` (the worktree `sdlc` hands over, else the cwd's repo). Never rely on `cd`: use each tool's own dir flag (`git -C <DIR>`, `npm --prefix <DIR>`, `make -C <DIR>`, … as in `implement`), `gh … --repo <org/name>`, or a `(cd <DIR> && …)` subshell when a tool has none. One human gate: the **PR preview** (step 5), skipped when chained from `implement` (the PR opens as a draft instead); step 3 asks only when no test command resolves. Everything after it runs unprompted, except that `check-pr` pauses at `pr-feedback`'s verdict gate when the PR has open review feedback. See **Unattended** for `sdlc` runs.
 
 ## Steps
 
@@ -104,5 +104,5 @@ Unattended = inside an [unattended run](../sdlc/autonomous.md#unattended-runs) p
 - Step 4: run `implement` fix mode with the diagnosis, no question; after `sdlc`'s `MAX_FIX_ATTEMPTS` red restarts → hard stop.
 - Step 4b: a `high`-severity finding runs `implement` fix mode with it, no question; it counts toward the same `MAX_FIX_ATTEMPTS`.
 - Step 5: resolve the `pr` skill per [`builtin.md`](../implement/builtin.md) with no question (a missing named skill falls back to the builtin), print the preview, continue without waiting.
-- Step 6: push plainly, never force. Right after `gh pr create` (or finding the existing PR): `bash ${CLAUDE_PLUGIN_ROOT}/skills/sdlc/stage.sh pr-open <KEY>`.
+- Step 6: push plainly, never force. Never `--draft`: an unattended PR opens ready. Right after `gh pr create` (or finding the existing PR): `bash ${CLAUDE_PLUGIN_ROOT}/skills/sdlc/stage.sh pr-open <KEY>`.
 - Step 7: the hook stays silent; invoke `/check-pr <url>`.
