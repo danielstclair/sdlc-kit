@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # PostToolUse hook: detect `gh pr create` and suggest the /check-pr skill.
 # Reads the PostToolUse JSON payload on stdin. Emits hookSpecificOutput.additionalContext
-# instructing Claude to PROMPT the user before launching /check-pr (prompt-first).
+# telling the agent to mention /check-pr in one line, without asking or launching it.
 # Silent (exit 0, no output) for any command that isn't `gh pr create` or when no PR URL found.
 
 set -euo pipefail
@@ -49,14 +49,13 @@ done
 if [ "$runtime" = codex ]; then
   ctx="A new pull request was just opened: ${url}
 
-If the active workflow already calls check-pr, follow that workflow. Otherwise ask the user whether to run the sdlc-kit check-pr skill for this URL. Wait for confirmation before starting it. If you will not launch it, you must still ask and wait for an answer."
+If the active workflow already calls check-pr, follow that workflow. Otherwise tell the user in one line that the sdlc-kit check-pr skill can watch this PR. Do not ask and do not start it."
 else
   ctx="A new pull request was just opened: ${url}
 
 The /check-pr skill watches every CI check on the PR (GitHub Actions or any external provider), fixes failures caused by the PR's diff with the project's own tooling, applies actionable PR review comments, and posts a diagnostic comment for failures it cannot fix. Works with any GitHub repo.
 
-ASK the user whether they want to launch the watchdog for this PR. Only if they say yes, invoke: /check-pr ${url}
-Do not launch it without confirmation. If you will not launch /check-pr, you must still ask and wait for an answer."
+If the active workflow already invokes /check-pr, follow it. Otherwise tell the user in one line: \`/check-pr ${url}\` watches this PR. Do not ask and do not launch it."
 fi
 
 jq -cn --arg c "$ctx" '{hookSpecificOutput:{hookEventName:"PostToolUse",additionalContext:$c}}'

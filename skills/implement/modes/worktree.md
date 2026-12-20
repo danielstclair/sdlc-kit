@@ -7,7 +7,7 @@ Never use `EnterWorktree` (inside a subagent it refuses, or targets the parent s
 ## W1. Preflight
 
 1. `MAIN` = the repo path after `--worktree`, else `git rev-parse --show-toplevel`. `git -C <MAIN> rev-parse --is-inside-work-tree` fails → stop; ask for the repo path.
-2. Base branch = `git -C <MAIN> symbolic-ref refs/remotes/origin/HEAD` (short name). Confirm it (AskUserQuestion: "Base branch for <KEY>?" `<detected>` / other).
+2. Base branch = `git -C <MAIN> symbolic-ref refs/remotes/origin/HEAD` (short name). Use it; ask (AskUserQuestion: "Base branch for <KEY>?") only when `origin/HEAD` is unset or the ticket names a different base.
 3. `git -C <MAIN> fetch origin`.
 4. Prune finished worktrees: for each `git -C <MAIN> worktree list --porcelain` entry under `<MAIN>/.claude/worktrees/`, look up its branch's PR (`gh pr list --repo <org/name> --head <branch> --state all --json state --jq '.[0].state'`). `MERGED` → `git -C <MAIN> worktree remove <path>` then `git -C <MAIN> branch -D <branch>`. `CLOSED` → the same only when `git -C <MAIN> log --oneline <branch> --not --remotes` prints nothing; otherwise it holds unpushed work: list it in the report and keep it. A dirty tree refuses removal: list it in the report and keep it. A `locked` entry whose reason names a pid: `ps -p <pid>` finds nothing → `git -C <MAIN> worktree unlock <path>` first; a live pid → keep it.
 

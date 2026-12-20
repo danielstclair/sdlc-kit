@@ -71,7 +71,7 @@ Copy, fill the angle brackets, run from inside the target repo.
 /sdlc-kit:sdlc @ticket.md                      # a filled-in copy of skills/create-ticket/template.md, imported as LOCAL-<n>
 /sdlc-kit:sdlc PROJ-123                        # existing ticket: checked against the template, then built
 /sdlc-kit:sdlc MAX=2 PROJ-1 PROJ-2 OTHER-7@/abs/path/to/other-repo
-/sdlc-kit:implement PROJ-123 --worktree        # your plan gate and commit gate, in an isolated worktree
+/sdlc-kit:implement PROJ-123 --worktree        # your plan gate, in an isolated worktree
 /sdlc-kit:review deep --focus performance      # current branch against its base
 /sdlc-kit:sdlc chain "Address the review on PR 42, then get CI green."
 /sdlc-kit:agent-team --away "Find why <symptom> happens in <area> and propose a fix with a failing test."

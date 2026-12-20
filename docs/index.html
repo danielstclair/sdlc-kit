@@ -468,7 +468,7 @@ footer .wrap { display: flex; justify-content: space-between; gap: 16px; flex-wr
       </div>
       <div class="card">
         <button class="card-toggle" aria-expanded="false"><span class="q">A change you want to see working</span><span class="cmd">/prove-it</span><span class="blurb">Black-box proof, with evidence.</span><span class="plus" aria-hidden="true">+</span></button>
-        <div class="more"><div><p>A fresh prover agent exercises the change the way it will be used, without seeing how it was built. It first looks for how the repo already verifies changes: a verification skill, the docs, scripts, CI and recent PRs' test plans. Then it drives the change: a Playwright spec with video for UI, a dry run for workflows, a local server or an approved QA deploy for APIs. Videos, logs and the script it ran land in an evidence folder. A change with nothing to observe gets an honest "no proof" instead of a weak one. <code>implement</code> and <code>agent-team</code> run it for you.</p></div></div>
+        <div class="more"><div><p>A fresh prover agent exercises the change the way it will be used, without seeing how it was built. It first looks for how the repo already verifies changes: a verification skill, the docs, scripts, CI and recent PRs' test plans. Then it drives the change: a Playwright spec with video for UI, a dry run for workflows, a local server or an approved QA deploy for APIs. Videos, logs and the script it ran land in an evidence folder. A change with nothing to observe gets an honest "no proof" instead of a weak one. A passing spec that guards an uncovered, costly-to-break flow is added to the repo's e2e suite. <code>implement</code> and <code>agent-team</code> run it for you.</p></div></div>
       </div>
       <div class="card">
         <button class="card-toggle" aria-expanded="false"><span class="q">A PR with red CI</span><span class="cmd">/check-pr</span><span class="blurb">Watches CI and fixes failures.</span><span class="plus" aria-hidden="true">+</span></button>
@@ -476,7 +476,7 @@ footer .wrap { display: flex; justify-content: space-between; gap: 16px; flex-wr
       </div>
       <div class="card">
         <button class="card-toggle" aria-expanded="false"><span class="q">A PR with review comments</span><span class="cmd">/pr-feedback</span><span class="blurb">Verifies each comment, then fixes and replies.</span><span class="plus" aria-hidden="true">+</span></button>
-        <div class="more"><div><p>Collects unresolved review comments from bots and humans and checks each one against the code before acting on it. You approve once, on a table of verdicts. Approved fixes go through <code>implement</code>, then it pushes and replies on the PR.</p></div></div>
+        <div class="more"><div><p>Collects unresolved review comments from bots and humans and checks each one against the code before acting on it. You approve once, on a table of verdicts, when a human commented; bot-only feedback applies the defaults. Approved fixes go through <code>implement</code>, then it pushes and replies on the PR.</p></div></div>
       </div>
       <div class="card">
         <button class="card-toggle" aria-expanded="false"><span class="q">A diff to review</span><span class="cmd">/review [quick|standard|deep]</span><span class="blurb">Correctness, standards, spec, security.</span><span class="plus" aria-hidden="true">+</span></button>

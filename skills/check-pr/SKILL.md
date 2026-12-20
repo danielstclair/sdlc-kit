@@ -32,7 +32,7 @@ Autonomous CI watchdog and review feedback agent for PRs in any GitHub repo, wha
 
 ## Auto-trigger
 
-The plugin hook `on-pr-create.sh` (a `PostToolUse` Bash hook in the plugin's `hooks/hooks.json`) fires after any `gh pr create`. It extracts the new PR URL and injects an instruction to **ask the user** whether to launch the watchdog. On a yes, invoke `/check-pr <url>`. It never launches without confirmation, stays silent for non-PR commands, and stays silent in unattended `sdlc` runs (`deliver` invokes `check-pr` itself).
+The plugin hook `on-pr-create.sh` (a `PostToolUse` Bash hook in the plugin's `hooks/hooks.json`) fires after any `gh pr create`. It extracts the new PR URL and injects a one-line hint that `/check-pr <url>` can watch it. It never asks and never launches, stays silent for non-PR commands, and stays silent in unattended `sdlc` runs (`deliver` invokes `check-pr` itself).
 
 ## Unattended
 
