@@ -166,7 +166,7 @@ rm -f "$SDLC_GUARD_DIR"/A-1.*
 
 echo "# on-pr-create"
 p() { jq -cn --arg c "$1" --arg d "$A" '{tool_input: {command: $c}, tool_response: "https://github.com/org/a/pull/9", cwd: $d}' | bash "$PLUGIN/skills/check-pr/on-pr-create.sh"; }
-check "prompts outside a factory run" 'p "gh pr create --repo org/a --head A-1 --title \"[A-1] x\"" | grep -q additionalContext'
+check "hints outside a factory run" 'p "gh pr create --repo org/a --head A-1 --title \"[A-1] x\"" | jq -e '\''.hookSpecificOutput.additionalContext | contains("Do not ask")'\'' >/dev/null'
 touch "$SDLC_GUARD_DIR/A-1.unattended"
 check "silent in a factory run (key from --head)" '[ -z "$(p "gh pr create --repo org/a --head A-1 --title x")" ]'
 rm -f "$SDLC_GUARD_DIR/A-1.unattended"
@@ -176,7 +176,7 @@ codex_pr_hook() {
     | bash "$PLUGIN/skills/check-pr/on-pr-create.sh" codex
 }
 pr_response='{"output":"https://github.com/org/a/pull/9\n","exit_code":0}'
-check "Codex asks before starting the skill" 'codex_pr_hook "gh pr create" "$pr_response" | jq -e '\''.hookSpecificOutput.additionalContext | contains("Wait for confirmation") and contains("https://github.com/org/a/pull/9")'\'' >/dev/null'
+check "Codex hints without starting the skill" 'codex_pr_hook "gh pr create" "$pr_response" | jq -e '\''.hookSpecificOutput.additionalContext | contains("Do not ask and do not start it") and contains("https://github.com/org/a/pull/9")'\'' >/dev/null'
 check "Codex ignores an unrelated shell command" '[ -z "$(codex_pr_hook "gh pr view" "$pr_response")" ]'
 check "Codex ignores URLs in the command" '[ -z "$(codex_pr_hook "gh pr create --body https://github.com/org/a/pull/8" "\"failed\"")" ]'
 check "Codex ignores failed shell calls" '[ -z "$(codex_pr_hook "gh pr create" "${pr_response/\"exit_code\":0/\"exit_code\":1}")" ]'

@@ -27,7 +27,7 @@ External feedback is a suggestion to verify, not an order. Bots and humans are t
 
 `--dir <checkout>` (check-pr passes its `REPO_DIR`) names the checkout to work in. Without it, `DIR` = `git rev-parse --show-toplevel`. Every git command below runs as `git -C <DIR> …`: a caller's cwd is often not the checkout.
 
-One human gate: the **verdict table** (step 4). Everything after it runs unprompted.
+One human gate: the **verdict table** (step 4), only when a human authored an item. Everything after it runs unprompted.
 
 ## Constants
 
@@ -144,7 +144,7 @@ Present and stop:
 # │ file:line │ author │ state │ verdict │ evidence │ action
 ```
 
-`valid`/`partial` default to apply; `invalid`/`needs-human` default to skip. The user approves, flips items, or edits actions — once (AskUserQuestion: "Apply the defaults?" apply / edit / skip all).
+`valid`/`partial` default to apply; `invalid`/`needs-human` default to skip. Every item from a bot author → print the table and apply the defaults without waiting. Any human-authored item → the user approves, flips items, or edits actions — once (AskUserQuestion: "Apply the defaults?" apply / edit / skip all).
 
 Delete repro tests for unapproved items. Nothing approved → skip to step 6 (replies only, no push).
 

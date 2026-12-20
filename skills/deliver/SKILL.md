@@ -9,7 +9,7 @@ On Codex, follow the [Codex runtime notes](../codex.md) for tool calls and skill
 
 Local checks green → commit → push → PR → `check-pr`.
 
-Runs in one checkout, `DIR` (the worktree `sdlc` hands over, else the cwd's repo). Never rely on `cd`: use each tool's own dir flag (`git -C <DIR>`, `npm --prefix <DIR>`, `make -C <DIR>`, … as in `implement`), `gh … --repo <org/name>`, or a `(cd <DIR> && …)` subshell when a tool has none. One human gate: the **PR preview** (step 5). Everything after it runs unprompted, except that `check-pr` pauses at `pr-feedback`'s verdict gate when the PR has open review feedback. See **Unattended** for `sdlc` runs.
+Runs in one checkout, `DIR` (the worktree `sdlc` hands over, else the cwd's repo). Never rely on `cd`: use each tool's own dir flag (`git -C <DIR>`, `npm --prefix <DIR>`, `make -C <DIR>`, … as in `implement`), `gh … --repo <org/name>`, or a `(cd <DIR> && …)` subshell when a tool has none. One human gate: the **PR preview** (step 5), skipped when chained from `implement` (the PR opens as a draft instead); step 3 asks only when no test command resolves. Everything after it runs unprompted, except that `check-pr` pauses at `pr-feedback`'s verdict gate when the PR has open review feedback. See **Unattended** for `sdlc` runs.
 
 ## Steps
 
@@ -35,7 +35,7 @@ Resolve three commands — **test**, **lint**, **typecheck**:
 1. Use the discovery order in `implement` step 6 (agent docs → CI workflow steps → manifests), reusing the test command already resolved there.
 2. Lint/typecheck: whatever the repo defines there (e.g. `package.json` `lint`/`typecheck` scripts run with the lockfile's manager, `ruff`/`mypy`, `cargo clippy`, `go vet`, `./gradlew check`). None defined → skip that check and say so.
 
-Confirm the resolved commands once (AskUserQuestion: "Local checks?" `<test> · <lint> · <typecheck>` / other), then run all three. Exception: when `implement` step 9 ran the full test suite green in this session and no file changed since, reuse that result instead of rerunning **test**.
+Print the resolved commands (`<test> · <lint> · <typecheck>`) and run all three. Ask (AskUserQuestion: "Local checks?") only when no test command resolves. Exception: when `implement` step 9 ran the full test suite green in this session and no file changed since, reuse that result instead of rerunning **test**.
 
 **AC trace** (only when there is a ticket key): get the ticket's `T#` lines (`fetch-ticket` step 1, or the ones already in this session). For each `T#` not tagged `manual`, look for its ID in an added line of any test file in the branch diff — a file whose path contains `test`, `spec` or `__tests__` (any case), so `__tests__/foo.ts`, `foo.spec.tsx`, `test_foo.py` and `FooTest.java` all count:
 
@@ -60,11 +60,11 @@ A `high`-severity finding → treat it like a red check: offer (AskUserQuestion:
 ### 4c. Proof
 
 Ticket key only; runs after every fix, so the PR's Proof section covers what ships. `bash ${CLAUDE_PLUGIN_ROOT}/skills/sdlc/patch-id.sh <DIR> <base> check <KEY> proof`:
-- `none` → no proof ran (`--no-prove`); say so in the preview.
+- `none` → no proof ran (`--no-prove`); say so in the PR body.
 - `same` and `git -C <DIR> status --porcelain -- ':(top,exclude).sdlc'` is empty → the proof stands.
 - Otherwise (`changed` after a merge or fix commit, or uncommitted fix-mode changes) → re-run `implement` step 9.6 on `<DIR>` (its fix round included; a fix restarts at step 3). Record the new id after step 6.1 commits: `patch-id.sh <DIR> <base> record <KEY> proof`.
 
-### 5. Gate — PR preview
+### 5. PR preview
 
 All green and reviewed → show in one message:
 - Self-review findings from step 4b (or "self-review clean").
@@ -74,7 +74,7 @@ All green and reviewed → show in one message:
 - PR body **Proof** section, from the latest `PROVE-IT:` verdict in this session or the newest run folder in the evidence dir (its `strategy.md` and `commands.log`): the commit it covers (`git -C <DIR> rev-parse --short HEAD` when it ran), strategy and its source, the commands run, pass / fail / skipped per AC, and the evidence itself, laid out as prove-it step 8.1 says with `{{EVIDENCE}}` placeholders (visual states side by side as base, branch and diff), plus the list of files step 6.2 will upload. Nothing is pushed before the gate. Later fix commits (check-pr, pr-feedback) don't re-prove; the named commit tells reviewers what was proved. No proof ran → one line saying so and why.
 - Base branch.
 
-Wait for one confirmation (AskUserQuestion: "Open this PR?" yes / edit / cancel). Edits requested → revise and re-show.
+Chained = `implement` step 10 committed this branch in this session (its plan approval covers the PR). Chained → print the preview, open the PR as a **draft** in step 6.4, and say in the summary that `gh pr ready <N>` publishes it. Otherwise wait for one confirmation (AskUserQuestion: "Open this PR?" yes / edit / cancel). Edits requested → revise and re-show.
 
 ### 6. Ship
 
@@ -83,14 +83,14 @@ Wait for one confirmation (AskUserQuestion: "Open this PR?" yes / edit / cancel)
 2. `git -C <DIR> push -u origin HEAD` — its own Bash call. Pushing to a shared branch (one others commit to, or the base) that the user did not ask for in this turn is a gate action: `asks.sh check push <org/name>@<branch>` first ([Asks](../sdlc/SKILL.md#asks)).
    Then, when the Proof section has `{{EVIDENCE}}` placeholders: `bash ${CLAUDE_PLUGIN_ROOT}/skills/prove-it/pr-evidence.sh <DIR> <KEY, else the branch name with / as -> <run folder>`, its own Bash call. Replace every `{{EVIDENCE}}` with the URL prefix it prints; no output (no images or videos) → drop the evidence lines.
 3. `gh pr list --repo <org/name> --head <branch> --state open --json url --jq '.[0].url'`. A URL → that PR already exists (an earlier run of this ticket): capture it and skip to step 7.
-4. `gh pr create --repo <org/name> --head <branch> --base <base> --title "<title>" --body-file - <<'EOF'` with the body on stdin (no temp file: `.git/` and `.claude/` writes are refused as sensitive), as its own Bash call. Capture the PR URL.
+4. `gh pr create --repo <org/name> --head <branch> --base <base> [--draft when chained] --title "<title>" --body-file - <<'EOF'` with the body on stdin (no temp file: `.git/` and `.claude/` writes are refused as sensitive), as its own Bash call. Capture the PR URL.
 5. With a `KEY` whose tracker (`tracker.sh <DIR> <KEY>`) is `sous`: `mcp__sous__link_pull_request` (`task: <KEY>`, `pr: <url>`). Bookkeeping: a failure is a note, not a stop.
 6. Record the step 4b review on the PR, so `release` needs no review of its own, with the high findings still open after 4b's fixes: `bash ${CLAUDE_PLUGIN_ROOT}/skills/review/reviewed.sh mark <org/name> <N> standard <headRefOid> <merge base sha> <open high findings>` (`headRefOid` from `gh pr view <N> --repo <org/name> --json headRefOid`; merge base from `gh api repos/<org/name>/compare/<base>...<headRefOid> --jq .merge_base_commit.sha`).
 7. Medium and low findings left from step 4b → one follow-up issue, so they never hold the release: `gh issue create --repo <org/name> --title "Follow-ups from the review of #<N>" --body-file -` with one checklist line each (`` `file:line` `` · axis · issue → fix) and `Raised in #<N>.` (the tracker's own issue instead when `tracker.sh` names one). None → skip. Bookkeeping: a failure is a note, not a stop.
 
 ### 7. Watch CI
 
-The `on-pr-create.sh` hook may ask whether to launch the watchdog — the step 5 gate already answered it. Invoke `/check-pr <url>` directly. Done when check-pr returns its report.
+Invoke `/check-pr <url>` directly. Done when check-pr returns its report.
 
 ### 8. Summary
 
@@ -104,5 +104,5 @@ Unattended = inside an [unattended run](../sdlc/autonomous.md#unattended-runs) p
 - Step 4: run `implement` fix mode with the diagnosis, no question; after `sdlc`'s `MAX_FIX_ATTEMPTS` red restarts → hard stop.
 - Step 4b: a `high`-severity finding runs `implement` fix mode with it, no question; it counts toward the same `MAX_FIX_ATTEMPTS`.
 - Step 5: resolve the `pr` skill per [`builtin.md`](../implement/builtin.md) with no question (a missing named skill falls back to the builtin), print the preview, continue without waiting.
-- Step 6: push plainly, never force. Right after `gh pr create` (or finding the existing PR): `bash ${CLAUDE_PLUGIN_ROOT}/skills/sdlc/stage.sh pr-open <KEY>`.
+- Step 6: push plainly, never force. Never `--draft`: an unattended PR opens ready. Right after `gh pr create` (or finding the existing PR): `bash ${CLAUDE_PLUGIN_ROOT}/skills/sdlc/stage.sh pr-open <KEY>`.
 - Step 7: the hook stays silent; invoke `/check-pr <url>`.

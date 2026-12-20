@@ -22,7 +22,7 @@ End-to-end workflow: a local `LOCAL-<n>` file ticket or a Jira, Linear, GitHub o
 
 Runs in one checkout, `DIR`: the worktree from worktree mode, else the cwd's repo. It does not map a ticket to a repo or clone anything. Never rely on `cd` (a subagent's cwd resets between calls): use each tool's own dir flag (`git -C <DIR>`, `npm --prefix`, `pnpm -C`, `yarn --cwd`, `make -C`, `go -C`, `cargo --manifest-path`, `uv --directory`, `./gradlew -p`, `mvn -f`), absolute paths, or a `(cd <DIR> && …)` subshell when a tool has none.
 
-Two hard human gates: **plan approval** (before any code) and **commit confirmation** (before any commit). Honor both even if the user seems in a hurry. Pushing belongs to `deliver`. [`modes/unattended.md`](modes/unattended.md) says what replaces them in an `sdlc` run.
+One hard human gate: **plan approval** (before any code). Honor it even if the user seems in a hurry. Local, reversible steps (base branch, test command, commit) run without asking and show in the step 10 report. Pushing belongs to `deliver`. [`modes/unattended.md`](modes/unattended.md) says what replaces them in an `sdlc` run.
 
 ## Modes
 | Mode | Trigger | Read |
@@ -49,7 +49,7 @@ Apply the **`fetch-ticket`** skill with the key and `--start`. It distills the t
 ### 4. Branch
 
 1. Detect the repo's default base branch: `git symbolic-ref refs/remotes/origin/HEAD` (strip to short name). Some repos use `dev` or `develop`, others `main`/`master`.
-2. Confirm the base branch (AskUserQuestion: "Base branch?" `<detected>` / other) before branching.
+2. Use the detected base. Ask (AskUserQuestion: "Base branch?" candidates / other) only when `origin/HEAD` is unset or the ticket names a different base.
 3. Branch name = the bare ticket key (e.g. `EXAMPLE-1234`).
    - If the branch already exists locally: `git checkout EXAMPLE-1234`.
    - Otherwise: update base (`git fetch`), then `git checkout -b EXAMPLE-1234 origin/<base>`.
@@ -63,7 +63,7 @@ Build an implementation plan from the ticket. Apply the `plan` step per [`builti
 
 ### 6. Test command discovery
 
-Determine how to run tests (and lint/typecheck/build, which `deliver` reuses) for this repo by the first match in [`test-command.md`](test-command.md). Confirm the resolved command once (AskUserQuestion: "Test command?" `<resolved>` / other) before running it.
+Determine how to run tests (and lint/typecheck/build, which `deliver` reuses) for this repo by the first match in [`test-command.md`](test-command.md). Print the resolved command and run it. Ask (AskUserQuestion: "Test command?") only when discovery finds none.
 
 ### 7. Baseline tests
 
@@ -104,24 +104,23 @@ Ticket mode only (fix and review modes skip it). Catches what PR bots would flag
    Both skip anything lint or the type checker enforces. Every finding carries **evidence**: a failing test (path + command), a repro command, or a cited `standard-file:rule`. No evidence, no finding. Each returns its axis heading (`## Spec` / `## Standards`) and one line per finding, `file:line — problem — fix — evidence`, or `none`.
 2. **Verify.** Re-run each test or repro command; drop findings that don't reproduce. Check each cited rule says what the finding claims. Apply the rest: a Spec finding gets a failing test first (the reviewer's test when it fails; step 8 rules); a Standards finding is a deletion, a swap to the existing helper, or the rule's fix. Keep the two reports separate; never merge or rerank across axes.
 3. Anything applied → rerun step 9. One review pass only; do not re-review the fixes.
-4. In the step 10 commit body, list applied findings one line each under `Spec:` and `Standards:`; mention dropped ones in the preview.
+4. In the step 10 commit body, list applied findings one line each under `Spec:` and `Standards:`; mention dropped ones in the report.
 5. Right after step 10 commits, pin the verdict to the diff it covers: `bash ${CLAUDE_PLUGIN_ROOT}/skills/sdlc/patch-id.sh <DIR> <base> record <KEY>`. The id survives merging the base in, so `deliver` and `check-pr` re-run this step after a merge only when the branch's own diff changed.
 
 ### 9.6. Prove
 
-Ticket mode only; `--no-prove` skips it (say so in the step 10 preview). Load `sdlc-kit:prove-it` (Skill tool) with `<KEY> --base <base>` against `DIR`. It spawns a fresh black-box prover and ends with a `PROVE-IT:` line.
-1. `pass: true` → go on. `pass: null` → go on; carry the reason into the step 10 preview.
+Ticket mode only; `--no-prove` skips it (say so in the step 10 report). Load `sdlc-kit:prove-it` (Skill tool) with `<KEY> --base <base>` against `DIR`. It spawns a fresh black-box prover and ends with a `PROVE-IT:` line.
+1. `pass: true` → go on. `pass: null` → go on; carry the reason into the step 10 report.
 2. `pass: false` → one fix round: each finding gets a failing test first (step 8 rules; the finding's repro is the spec), then the fix, then rerun step 9 and this step once. Still `false` → stop and report the findings and evidence dir; nothing is committed.
 3. Right after step 10 commits, pin the proof to its diff: `bash ${CLAUDE_PLUGIN_ROOT}/skills/sdlc/patch-id.sh <DIR> <base> record <KEY> proof` (`pass: null` included, so `deliver` knows it ran).
 4. In the step 10 commit body, add `Proof: <strategy> — <pass|null: reason>`.
 
-### 10. Commit — confirmation gate
+### 10. Commit
 
 Only after the full suite is green:
-1. Show the diff (`git diff` / `git status`) and the proposed commit message.
-2. Format the message per the **`commit-messages`** skill: subject `[EXAMPLE-1234] <summary>`, all lines ≤ 80 chars, blank line before any body.
-3. Commit on confirmation (AskUserQuestion: "Commit?" commit / edit message / abort).
-4. Ask (AskUserQuestion: "Run /deliver (push, PR, CI watch)?" yes / no). On a yes, invoke it; otherwise stop here.
+1. Format the message per the **`commit-messages`** skill: subject `[EXAMPLE-1234] <summary>`, all lines ≤ 80 chars, blank line before any body.
+2. Commit without asking (local and reversible: `git reset --soft HEAD~1` undoes it).
+3. Report: `git show --stat HEAD`, the base branch and test command used, proof verdict, and one line: `Next: /deliver (push, PR, CI watch).` Do not ask.
 
 ## Notes
 
