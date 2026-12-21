@@ -18,7 +18,7 @@ cmd_of() { local v="cmd_$1"; echo "${!v:-}"; }
 source_of() { local v="source_$1"; echo "${!v:-}"; }
 set_cmd() { [ -z "$(cmd_of "$1")" ] && [ -n "$2" ] && { printf -v "cmd_$1" %s "$2"; printf -v "source_$1" %s "$3"; }; return 0; }
 has() { [ -e "$dir/$1" ]; }
-make_target() { grep -qE "^([A-Za-z0-9_.-]+ +)*$2( +[^:]*)?:([^=]|$)" "$dir/$1" 2>/dev/null; }
+make_target() { grep -qE "^([A-Za-z0-9_.-]+ +)*$2( +[^ :=?+!][^:]*)?::?([^=:]|$)" "$dir/$1" 2>/dev/null; }
 
 node_manifest() {
   local pm=npm run s

@@ -28,6 +28,10 @@ repo
 printf 'test:\n\tgo test\nlint:\n\techo\n' > "$T/r/Makefile"
 echo 'module x' > "$T/r/go.mod"
 check "multi-target make rule" 'printf "lint test:\n\techo\n" > $T/r/Makefile; q ".test.cmd == \"make test\" and .lint.cmd == \"make lint\""'
+printf 'test = a:b\nlint ?= $(X):y\nbuild += -o a:b\ncheck ::= x\ntypecheck::=x\n' > "$T/r/Makefile"
+check "make variable assignments are not targets" 'q "[.test,.lint,.build,.typecheck | .source // empty] | all(. != \"manifest:Makefile\")"'
+printf 'test::\n\techo\nbuild: VAR=1\n' > "$T/r/Makefile"
+check "double-colon rules and target-specific variables are targets" 'q ".test.cmd == \"make test\" and .build.cmd == \"make build\""'
 printf 'test:\n\tgo test\nlint:\n\techo\n' > "$T/r/Makefile"
 check "Makefile targets beat go.mod" 'q ".test.cmd == \"make test\" and .lint.cmd == \"make lint\" and .build.cmd == \"go build ./...\""'
 repo
