@@ -435,6 +435,11 @@ check "valid commands → OK" 'out=$(cmds_cfg "{\"commands\":{\"test\":\"pnpm te
 check "unknown commands key → FAIL naming commands" 'out=$(cmds_cfg "{\"commands\":{\"deploy\":\"x\"}}"); [ $? = 1 ] && grep -q "^FAIL  .*config.json is invalid.*commands" <<<"$out"'
 check "empty command → FAIL" 'out=$(cmds_cfg "{\"commands\":{\"test\":\"\"}}"); [ $? = 1 ]'
 check "commands as a string → FAIL" 'out=$(cmds_cfg "{\"commands\":\"pnpm test\"}"); [ $? = 1 ]'
+check "null config → FAIL" 'out=$(cmds_cfg "null"); [ $? = 1 ] && grep -q "^FAIL  .*config.json is invalid" <<<"$out"'
+check "tracker false → FAIL" 'out=$(cmds_cfg "{\"tracker\":false}"); [ $? = 1 ] && grep -q "^FAIL  .*config.json is invalid" <<<"$out"'
+check "skills false → FAIL" 'out=$(cmds_cfg "{\"skills\":false}"); [ $? = 1 ] && grep -q "^FAIL  .*config.json is invalid" <<<"$out"'
+check "commands false → FAIL" 'out=$(cmds_cfg "{\"commands\":false}"); [ $? = 1 ] && grep -q "^FAIL  .*config.json is invalid" <<<"$out"'
+check "all three false → FAIL" 'out=$(cmds_cfg "{\"commands\":false,\"skills\":false,\"tracker\":false}"); [ $? = 1 ] && grep -q "^FAIL  .*config.json is invalid" <<<"$out"'
 check "invalid user config → FAIL naming it" 'rm -f $T/filecfg/.sdlc/config.json; echo "{\"tracker\":\"trello\"}" > $SDLC_CONFIG_HOME/config.json; out=$(pf "$GB" github "$T/filecfg"); rc=$?; rm $SDLC_CONFIG_HOME/config.json; [ $rc = 1 ] && grep -q "^FAIL  .*userconfig/config.json is invalid" <<<"$out"'
 rm -rf "$T/filecfg/.sdlc"
 

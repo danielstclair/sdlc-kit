@@ -59,6 +59,13 @@ mkdir -p "$SDLC_CONFIG_HOME" && echo '{"commands":{"build":"user-build"}}' > "$S
 rm "$T/r/.sdlc/config.json"
 check "user config commands apply" 'q ".build == {cmd: \"user-build\", source: \"config\"}"'
 rm "$SDLC_CONFIG_HOME/config.json"
+echo '{"commands":"pnpm test"}' > "$T/r/.sdlc/config.json"
+check "non-object commands string falls back without stderr errors" 'out=$(dc 2>$T/dc.err); [ ! -s "$T/dc.err" ] && jq -e ".test == {cmd: \"npm run test\", source: \"manifest:package.json\"}" <<<"$out" >/dev/null'
+echo '{"commands":false}' > "$T/r/.sdlc/config.json"
+check "non-object commands false falls back without stderr errors" 'out=$(dc 2>$T/dc.err); [ ! -s "$T/dc.err" ] && jq -e ".test == {cmd: \"npm run test\", source: \"manifest:package.json\"}" <<<"$out" >/dev/null'
+echo '{"commands":{"test":123,"lint":true,"build":""}}' > "$T/r/.sdlc/config.json"
+check "non-string and empty command values are ignored" 'out=$(dc 2>$T/dc.err); [ ! -s "$T/dc.err" ] && jq -e ".test.source == \"manifest:package.json\" and .lint.source == \"manifest:package.json\" and .build == null" <<<"$out" >/dev/null'
+rm "$T/r/.sdlc/config.json"
 
 echo "# detect-commands.sh hints"
 repo
@@ -74,6 +81,13 @@ printf 'Run `make test` first.\n' > "$T/r/CONTRIBUTING.md"
 check "CONTRIBUTING hints found when run from another directory" '(cd / && q "[.hints.docs[] | select(startswith(\"CONTRIBUTING.md\"))] == [\"CONTRIBUTING.md:1: make test\"]")'
 printf 'jobs:\n  t:\n    steps:\n      - run: |\n          pnpm lint\n        env:\n          CHECK_MODE: lint\n' > "$T/r/.github/workflows/env.yml"
 check "sibling step keys end a run block" 'q "[.hints.ci[] | select(test(\"CHECK_MODE\"))] == []" && q "[.hints.ci[] | select(test(\"env.yml:5: pnpm lint\"))] | length == 1"'
+printf 'jobs:\n  t:\n    steps:\n      - run: |+ # run tests\n          pnpm run test:unit\n      - run: |2\n          pnpm run typecheck\n' > "$T/r/.github/workflows/blocks.yml"
+check "block-scalar headers with +, indent digit or comment are parsed" 'q "[.hints.ci[] | select(test(\"blocks.yml:5: pnpm run test:unit\"))] | length == 1" && q "[.hints.ci[] | select(test(\"blocks.yml:7: pnpm run typecheck\"))] | length == 1"'
+mkdir -p "$T/r/.circleci"
+printf 'jobs:\n  b:\n    steps:\n      - run:\n          name: Test\n          command: yarn test\n      - run:\n          name: Multi\n          command: |-\n            yarn lint\n' > "$T/r/.circleci/config.yml"
+check "CircleCI map-form command lines and blocks are parsed" 'q "[.hints.ci[] | select(. == \".circleci/config.yml:6: yarn test\")] | length == 1" && q "[.hints.ci[] | select(. == \".circleci/config.yml:10: yarn lint\")] | length == 1"'
+printf 'pipeline {\n  stages {\n    stage("Test") {\n      steps {\n        sh "make test"\n        sh(script: \x27make lint\x27, returnStdout: true)\n        sh \x27\x27\x27\n          make typecheck\n        \x27\x27\x27\n      }\n    }\n  }\n}\n' > "$T/r/Jenkinsfile"
+check "Jenkinsfile sh single-line, map-form and multiline steps are parsed" 'q "[.hints.ci[] | select(. == \"Jenkinsfile:5: make test\")] | length == 1" && q "[.hints.ci[] | select(. == \"Jenkinsfile:6: make lint\")] | length == 1" && q "[.hints.ci[] | select(. == \"Jenkinsfile:8: make typecheck\")] | length == 1"'
 for i in $(seq 1 30); do echo "- run: pnpm test:$i" >> "$T/r/.github/workflows/test.yml"; done
 check "hints are capped at 15 per kind" 'q ".hints.ci | length == 15"'
 

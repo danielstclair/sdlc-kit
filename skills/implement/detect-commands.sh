@@ -116,16 +116,56 @@ doc_hints() {
   done | only_commands
 }
 
+jenkins_hints() {
+  awk -v f="$1" '
+    jblock {
+      end = index($0, jquote)
+      if (end) {
+        line = substr($0, 1, end - 1)
+        sub(/^ +/, "", line)
+        if (line != "") print f ":" NR ": " line
+        jblock = 0
+        next
+      }
+      if (NF) { sub(/^ +/, ""); print f ":" NR ": " $0 }
+      next
+    }
+    match($0, /(^|[^A-Za-z0-9_])sh([ \t(]+(script:[ \t]*)?)?(\047\047\047|""")/) {
+      jquote = substr($0, RSTART + RLENGTH - 3, 3)
+      rest = substr($0, RSTART + RLENGTH)
+      if (index(rest, jquote)) {
+        rest = substr(rest, 1, index(rest, jquote) - 1)
+      } else {
+        jblock = 1
+      }
+      sub(/^ +/, "", rest)
+      if (rest != "") print f ":" NR ": " rest
+      next
+    }
+    match($0, /(^|[^A-Za-z0-9_])sh([ \t(]+(script:[ \t]*)?)?(\047[^\047]+\047|"[^"]+")/) {
+      s = substr($0, RSTART, RLENGTH)
+      sub(/^[^\047"]*[\047"]/, "", s)
+      sub(/[\047"]$/, "", s)
+      print f ":" NR ": " s
+    }
+  ' "$2"
+}
+
 ci_hints() {
-  local f
+  local f rel
   for f in "$dir"/.github/workflows/*.yml "$dir"/.github/workflows/*.yaml "$dir/.gitlab-ci.yml" "$dir/.circleci/config.yml" "$dir/Jenkinsfile"; do
     [ -f "$f" ] || continue
-    awk -v f="${f#"$dir"/}" '
+    rel=${f#"$dir"/}
+    if [ "$rel" = Jenkinsfile ]; then
+      jenkins_hints "$rel" "$f"
+      continue
+    fi
+    awk -v f="$rel" '
       function indent(s) { match(s, /^ */); return RLENGTH }
       block && NF && indent($0) <= block_indent { block = 0 }
       block && NF { sub(/^ +/, ""); print f ":" NR ": " $0; next }
-      /^ *-? *run: *[|>]-? *$/ { block = 1; block_indent = index($0, "run:") - 1; next }
-      /^ *-? *run: / { sub(/^ *-? *run: */, ""); print f ":" NR ": " $0; next }
+      /^ *-? *(run|command): *[|>][+-]?[0-9]*[+-]? *( #.*)?$/ { match($0, /(run|command):/); block = 1; block_indent = RSTART - 1; next }
+      /^ *-? *(run|command): / { sub(/^ *-? *(run|command): */, ""); print f ":" NR ": " $0; next }
       /^ *- / && f !~ /workflows/ { sub(/^ *- */, ""); print f ":" NR ": " $0 }
     ' "$f"
   done | grep -vE ': (uses:|echo )' | only_commands
@@ -133,9 +173,9 @@ ci_hints() {
 
 json_lines() { jq -R . | jq -s -c .; }
 
-configured=$(bash "$config_sh" "$dir" '.commands // {}')
+configured=$(bash "$config_sh" "$dir" '.commands | if type == "object" then . else {} end')
 for k in "${keys[@]}"; do
-  set_cmd "$k" "$(jq -r --arg k "$k" '.[$k] // empty' <<<"${configured:-"{}"}")" config
+  set_cmd "$k" "$(jq -r --arg k "$k" '.[$k] | select(type == "string" and length > 0)' <<<"${configured:-"{}"}")" config
 done
 manifests
 
