@@ -134,12 +134,25 @@ case "$cmd" in
     [ "$(tail -1 <<<"$out")" != UNMET ]
     ;;
   hook)
+    runtime="${pos[0]:-claude}"
     input=$(cat)
-    cwd=$(jq -r '.cwd // "."' <<<"$input" 2>/dev/null)
+    if [ "$runtime" = agy ]; then
+      cwd=$(jq -r '.cwd // .workspacePaths[0] // "."' <<<"$input" 2>/dev/null)
+    else
+      cwd=$(jq -r '.cwd // "."' <<<"$input" 2>/dev/null)
+    fi
     open=$(bash "$0" open --dir "${cwd:-.}")
-    [ "$open" = none ] && exit 0
-    jq -cn --arg c "Open asks from the sdlc-kit asks ledger (the user's instructions, constraints and approvals, kept as state). Re-read them now and honor every condition; run \`bash ${0} check <action> <target>\` before a merge, release, publish, delete, or a push to a shared branch the user did not ask for:
-$open" '{hookSpecificOutput:{hookEventName:"SessionStart",additionalContext:$c}}'
+    if [ "$open" = none ]; then
+      [ "$runtime" = agy ] && echo '{}'
+      exit 0
+    fi
+    msg="Open asks from the sdlc-kit asks ledger (the user's instructions, constraints and approvals, kept as state). Re-read them now and honor every condition; run \`bash ${0} check <action> <target>\` before a merge, release, publish, delete, or a push to a shared branch the user did not ask for:
+$open"
+    if [ "$runtime" = agy ]; then
+      jq -cn --arg c "$msg" '{injectSteps:[{systemMessage:{systemMessage:$c}}]}'
+    else
+      jq -cn --arg c "$msg" '{hookSpecificOutput:{hookEventName:"SessionStart",additionalContext:$c}}'
+    fi
     ;;
   *) usage ;;
 esac

@@ -7,7 +7,7 @@ when_to_use: "Only when the user explicitly asks to release, merge or land named
 
 # Release PRs
 
-On Codex, follow the [Codex runtime notes](../codex.md) for tool calls and skill paths.
+On Codex, follow the [Codex runtime notes](../codex.md); on Antigravity, follow the [Antigravity runtime notes](../antigravity.md) for tool calls and skill paths.
 
 Gates → merge → version → CI/CD → prod watch → ticket done (or regression options). One run takes any number of PRs.
 

@@ -27,7 +27,7 @@ when_to_use:
 
 # Ticket (file, Jira, Linear, GitHub or Sous)
 
-On Codex, follow the [Codex runtime notes](../codex.md) for tool calls and skill paths.
+On Codex, follow the [Codex runtime notes](../codex.md); on Antigravity, follow the [Antigravity runtime notes](../antigravity.md) for tool calls and skill paths.
 
 Create or update a markdown ticket file under `.sdlc/tickets` (no account needed), a Jira issue via the `acli` CLI, a Linear issue via the Linear MCP, a GitHub issue via `gh`, or a Sous task via the Sous MCP.
 

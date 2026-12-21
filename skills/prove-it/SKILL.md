@@ -12,7 +12,7 @@ when_to_use:
 
 # prove-it
 
-On Codex, follow the [Codex runtime notes](../codex.md) for tool calls and skill paths. Codex without subagents: run `agents/prover.md`'s procedure inline in this chat, with the same inputs and output.
+On Codex, follow the [Codex runtime notes](../codex.md); on Antigravity, follow the [Antigravity runtime notes](../antigravity.md) for tool calls and skill paths. Codex without subagents: run `agents/prover.md`'s procedure inline in this chat, with the same inputs and output.
 
 A thin launcher. The procedure lives in the `prover` agent; this skill gathers its inputs, spawns it, and relays the verdict. Runs in one checkout, `DIR` (the caller's worktree, else the cwd's repo).
 

@@ -192,7 +192,9 @@ check "satisfy needs an open ask" 'bash $ASKS satisfy A2 --evidence done >/dev/n
 check "list shows open asks only; --all shows closed" '[ "$(bash $ASKS list --json | jq length)" = 1 ] && [ "$(bash $ASKS list --all --json | jq length)" = 2 ]'
 check "open lists every ledger for this repo" 'bash $ASKS open | grep -q "^A1 approval \[repo-example-org_demo-app\]"'
 check "hook: SessionStart context names the open asks" 'jq -cn --arg d "$T/repo" "{cwd:\$d}" | bash $ASKS hook | jq -e ".hookSpecificOutput.hookEventName == \"SessionStart\" and (.hookSpecificOutput.additionalContext | contains(\"review fixed\"))" >/dev/null'
+check "hook (agy): SessionStart injects systemMessage naming open asks" 'jq -cn --arg d "$T/repo" "{workspacePaths:[\$d]}" | bash $ASKS hook agy | jq -e ".injectSteps[0].systemMessage.systemMessage | contains(\"review fixed\")" >/dev/null'
 check "hook: silent with nothing open" 'bash $ASKS satisfy A1 --evidence merged >/dev/null; [ -z "$(jq -cn --arg d "$T/repo" "{cwd:\$d}" | bash $ASKS hook)" ]'
+check "hook (agy): empty JSON object with nothing open" '[ "$(jq -cn --arg d "$T/repo" "{cwd:\$d}" | bash $ASKS hook agy)" = "{}" ]'
 check "SDLC_ASKS_LEDGER names the ledger" 'SDLC_ASKS_LEDGER=sdlc-WEB-1 add <<<"{\"words\":\"x\",\"kind\":\"goal\"}" >/dev/null && [ -f $SDLC_KIT_HOME/asks/sdlc-WEB-1.json ]'
 check "an ask naming no action gates nothing" 'add <<<"{\"words\":\"do it all locally\",\"kind\":\"constraint\",\"targets\":[\"*\"],\"conditions\":[\"done locally\"]}" >/dev/null; [ "$(bash $ASKS check push example-org/demo-app@main)" = none ]'
 check "* target gates only its own repo" 'add <<<"{\"words\":\"no pushes until proven\",\"kind\":\"constraint\",\"actions\":[\"push\"],\"targets\":[\"*\"],\"conditions\":[\"proven\"]}" >/dev/null; [ "$(bash $ASKS check push org/other@main)" = none ] && ! bash $ASKS check push example-org/demo-app@main >/dev/null'
@@ -249,6 +251,12 @@ check "GraphQL merge mutation → deny" 'gate "gh api graphql -f query=\"mutatio
 check "SDLC_MERGE_GATE=off in the hook env → allowed" '[ -z "$(GATE_HEAD=head9999 SDLC_MERGE_GATE=off gate "gh pr merge 15")" ]'
 check "SDLC_MERGE_GATE=off in the command does not count" 'GATE_HEAD=head9999 gate "SDLC_MERGE_GATE=off gh pr merge 15" | grep -q deny'
 check "hooks.json wires the gate and the SessionStart asks hook" 'jq -e "[.hooks.PreToolUse[].hooks[].command] | any(test(\"merge-gate.sh\"))" $PLUGIN/hooks/hooks.json >/dev/null && jq -e ".hooks.SessionStart[0].matcher == \"resume|compact\"" $PLUGIN/hooks/hooks.json >/dev/null'
+agy_gate() { jq -cn --arg c "$1" --arg d "$T/repo" --arg t "${2:-run_command}" '{toolCall:{name:$t,args:{CommandLine:$c}},cwd:$d}' | PATH=$GP bash $GATE agy; }
+check "agy merge-gate: non-merge returns {}" '[ "$(agy_gate "gh pr view 15")" = "{}" ]'
+check "agy merge-gate: non-run_command returns {}" '[ "$(agy_gate "gh pr merge 15" read_file)" = "{}" ]'
+check "agy merge-gate: reviewed and met returns {}" '[ "$(agy_gate "gh pr merge 15 --squash")" = "{}" ]'
+check "agy merge-gate: stale head denies with Antigravity protojson" 'GATE_HEAD=head2222 GATE_CHANGE=other agy_gate "gh pr merge 15 --squash" | jq -e ".decision == \"deny\" and (.reason | contains(\"Antigravity\")) and (has(\"hookSpecificOutput\") | not)" >/dev/null'
+check "root hooks.json wires all four Antigravity hooks" 'jq -e "(.[\"sdlc-guard\"].PreToolUse[0].hooks[0].command | contains(\"guard.sh agy\")) and (.[\"sdlc-merge-gate\"].PreToolUse[0].hooks[0].command | contains(\"merge-gate.sh agy\")) and (.[\"sdlc-asks\"].SessionStart[0].command | contains(\"asks.sh hook agy\")) and (.[\"sdlc-on-pr-create\"].PostToolUse[0].hooks[0].command | contains(\"on-pr-create.sh agy\"))" $PLUGIN/hooks.json >/dev/null'
 
 echo "# stations"
 SJ="$PLUGIN/skills/sdlc/stations.json" AJ="$PLUGIN/skills/agent-team/stations.json"
@@ -514,7 +522,7 @@ check "tracker.sh --source prints the source" '[ "$(PATH=$AOK SDLC_TRACKER= bash
 export SDLC_KIT_HOME=$saved_kit
 
 echo "# docs"
-check "plugin manifests share one version" '[ "$(jq -r .version $PLUGIN/.claude-plugin/plugin.json)" = "$(jq -r .version $PLUGIN/.codex-plugin/plugin.json)" ]'
+check "plugin manifests share one version" '[ "$(jq -r .version $PLUGIN/.claude-plugin/plugin.json)" = "$(jq -r .version $PLUGIN/.codex-plugin/plugin.json)" ] && [ "$(jq -r .version $PLUGIN/.claude-plugin/plugin.json)" = "$(jq -r .version $PLUGIN/.antigravity-plugin/plugin.json)" ]'
 check "agent-team SKILL.md calls stage.sh --recipe agent-team" 'grep -q "stage.sh" $PLUGIN/skills/agent-team/SKILL.md && grep -qF -- "--recipe agent-team" $PLUGIN/skills/agent-team/SKILL.md'
 
 echo "# s-tier layout: sdlc-factory removed"
@@ -692,7 +700,7 @@ check "the chain row sits below the Epic row so no same-row binds to it" '[ -n "
 check "every same-row precedes the chain row" '! dispatch | sed -n "$((chain_row - 0)),\$p" | grep -E "^\| same \|" | grep -q .'
 check "dispatch has no unreachable /stc-mode row" '! dispatch | grep -E "^\|" | grep -q "stc-mode"'
 check "implement Modes heading is exactly ## Modes" 'grep -qx "## Modes" $IM'
-check "chain.md has the Codex runtime notes line" 'grep -qF "[Codex runtime notes](../codex.md)" $CH'
+check "chain.md has the Codex and Antigravity runtime notes links" 'grep -qF "[Codex runtime notes](../codex.md)" $CH && grep -qF "[Antigravity runtime notes](../antigravity.md)" $CH'
 
 echo
 [ "$fails" -eq 0 ] && echo "all passed" || echo "$fails failed"

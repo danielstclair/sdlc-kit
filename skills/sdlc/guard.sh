@@ -23,14 +23,30 @@ if [ "$runtime" = codex-probe ]; then
 fi
 
 input="$(cat)"
+allow() {
+  [ "$runtime" = agy ] && echo '{}'
+  exit 0
+}
 if [ "$runtime" = codex ] && ! jq -e 'type == "object"' <<<"$input" >/dev/null; then
   echo "Codex factory guard could not read the tool call." >&2
   exit 2
 fi
-tool="$(jq -r '.tool_name' <<<"$input")"
-cwd="$(jq -r '.cwd // "."' <<<"$input")"
-cmd="$(jq -r '.tool_input.command // .tool_input.patch // ""' <<<"$input")"
-path="$(jq -r '.tool_input.file_path // .tool_input.notebook_path // ""' <<<"$input")"
+if [ "$runtime" = agy ]; then
+  raw_tool="$(jq -r '.toolCall.name // ""' <<<"$input" 2>/dev/null || true)"
+  case "$raw_tool" in
+    run_command) tool=Bash ;;
+    edit_file|write_file|replace_file_content|multi_replace_file_content|write_to_file) tool=Edit ;;
+    *) tool="$raw_tool" ;;
+  esac
+  cwd="$(jq -r '.cwd // .workspacePaths[0] // "."' <<<"$input" 2>/dev/null || echo .)"
+  cmd="$(jq -r '.toolCall.args.CommandLine // ""' <<<"$input" 2>/dev/null || true)"
+  path="$(jq -r '.toolCall.args.Path // .toolCall.args.TargetFile // ""' <<<"$input" 2>/dev/null || true)"
+else
+  tool="$(jq -r '.tool_name' <<<"$input")"
+  cwd="$(jq -r '.cwd // "."' <<<"$input")"
+  cmd="$(jq -r '.tool_input.command // .tool_input.patch // ""' <<<"$input")"
+  path="$(jq -r '.tool_input.file_path // .tool_input.notebook_path // ""' <<<"$input")"
+fi
 
 if [ "$runtime" = codex ]; then
   if [ "$tool" = Bash ] && [[ "$cmd" =~ ^bash[[:space:]].*/guard\.sh[\"\']?[[:space:]]+codex-probe$ ]]; then
@@ -61,8 +77,12 @@ GIT_OPTS='git( +-[^ ;&|]+( +[^- ;&|][^ ;&|]*)?)*'
 
 decide() {
   [ "$1" = deny ] && echo "guard: $2" >> "$mark.denied"
-  jq -cn --arg d "$1" --arg r "sdlc guard: $2. $3" \
-    '{hookSpecificOutput:{hookEventName:"PreToolUse",permissionDecision:$d,permissionDecisionReason:$r}}'
+  if [ "$runtime" = agy ]; then
+    jq -cn --arg d "$1" --arg r "sdlc guard: $2. $3" '{decision:$d,reason:$r}'
+  else
+    jq -cn --arg d "$1" --arg r "sdlc guard: $2. $3" \
+      '{hookSpecificOutput:{hookEventName:"PreToolUse",permissionDecision:$d,permissionDecisionReason:$r}}'
+  fi
   exit 0
 }
 deny() { decide deny "$1" "Unattended runs never do this: hard-stop and name it under 'Needs you' in the report."; }
@@ -75,7 +95,7 @@ if [ ! -f "$mark.unattended" ]; then
   else
     away="$(repo_marker "$dir" 'team-*.away')"
     stc_run="$(repo_marker "$dir" 'stc-mode-*.run')"
-    [ -n "$away$stc_run" ] || exit 0
+    [ -n "$away$stc_run" ] || allow
     if [ -n "$away" ] && [ "$tool" = Bash ]; then
       mark="${away%.away}"
       slug="${mark##*/team-}"
@@ -109,7 +129,7 @@ case "$tool" in
       case "$branch" in main|master|dev) deny "pushing while on $branch" ;; esac
     done < <(grep -oE "$GIT_OPTS +push[^;&|<]*" <<<"$cmd")
     repo_settings="$(git -C "$dir" rev-parse --show-toplevel 2>/dev/null)/.claude/settings.json"
-    [ -f "$repo_settings" ] || exit 0
+    [ -f "$repo_settings" ] || allow
     while IFS=$'\t' read -r kind rule; do
       body=${rule#Bash(}; body=${body%)}
       while IFS= read -r seg; do
@@ -133,4 +153,4 @@ case "$tool" in
     ;;
 esac
 
-exit 0
+allow

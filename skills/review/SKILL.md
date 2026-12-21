@@ -14,7 +14,7 @@ when_to_use:
 
 # review — three levels, separate axes, verified findings
 
-On Codex, follow the [Codex runtime notes](../codex.md) for tool calls and skill paths.
+On Codex, follow the [Codex runtime notes](../codex.md); on Antigravity, follow the [Antigravity runtime notes](../antigravity.md) for tool calls and skill paths.
 
 **Arguments:** `$ARGUMENTS` = `[quick|standard|deep] [target] [--focus <lens or text>]... [--comment] [--fix]`. Level defaults to `standard`. Nothing here asks a question except the `--fix` gate.
 

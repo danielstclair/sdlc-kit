@@ -42,8 +42,9 @@ jobs:
         run: |
           claude=$(jq -r .version .claude-plugin/plugin.json)
           codex=$(jq -r .version .codex-plugin/plugin.json)
-          echo "claude=$claude codex=$codex"
-          [ "$claude" = "$codex" ]
+          antigravity=$(jq -r .version .antigravity-plugin/plugin.json)
+          echo "claude=$claude codex=$codex antigravity=$antigravity"
+          [ "$claude" = "$codex" ] && [ "$claude" = "$antigravity" ]
       - name: Every skill has a name matching its folder
         run: |
           status=0

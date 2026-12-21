@@ -6,7 +6,7 @@ argument-hint: "[KEY | #42 | owner/repo#42 | ticket URL] [--start]"
 
 # Fetch a Ticket (file, Jira, Linear, GitHub or Sous)
 
-On Codex, follow the [Codex runtime notes](../codex.md) for tool calls and skill paths.
+On Codex, follow the [Codex runtime notes](../codex.md); on Antigravity, follow the [Antigravity runtime notes](../antigravity.md) for tool calls and skill paths.
 
 **Arguments:** `$ARGUMENTS` — a ticket key (`[A-Z]+-\d+`; file tickets are `LOCAL-<n>`; GitHub issues are `GH-<n>`), a GitHub ref (`#42`, `owner/repo#42`), or a Jira/Linear/GitHub issue URL. Missing → the first such key in `git branch --show-current`. Still none, or malformed → ask for a valid key. `--start` → also run step 2; without it the ticket is only read (a user asking to read or summarize a ticket never changes its status).
 

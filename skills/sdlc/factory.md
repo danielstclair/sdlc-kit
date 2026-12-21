@@ -2,7 +2,7 @@
 
 Read only from `sdlc`'s **Dispatch**, when the user typed `/sdlc` with several tickets or a factory subcommand. Cooks read only its **Codex dispatch** section, and only on Codex.
 
-On Codex, follow the [Codex runtime notes](../codex.md) for tool calls and skill paths.
+On Codex, follow the [Codex runtime notes](../codex.md); on Antigravity, follow the [Antigravity runtime notes](../antigravity.md) for tool calls and skill paths.
 
 `RUN=${CLAUDE_PLUGIN_ROOT}/skills/sdlc/factory/run.sh`
 

@@ -32,7 +32,7 @@ claude_pid() {
     p=$(ps -o ppid= -p "$p" 2>/dev/null | tr -d ' ')
     [ -n "$p" ] && [ "$p" -gt 1 ] || return
     comm=$(ps -o comm= -p "$p" 2>/dev/null)
-    [ "${comm##*/}" = claude ] && { echo "$p"; return; }
+    case "${comm##*/}" in claude|agy) echo "$p"; return ;; esac
   done
 }
 

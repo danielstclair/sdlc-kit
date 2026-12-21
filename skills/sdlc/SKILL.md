@@ -11,7 +11,7 @@ when_to_use:
 
 # SDLC — Ticket to Reviewed PR
 
-On Codex, follow the [Codex runtime notes](../codex.md) for tool calls and skill paths.
+On Codex, follow the [Codex runtime notes](../codex.md); on Antigravity, follow the [Antigravity runtime notes](../antigravity.md) for tool calls and skill paths.
 
 ## Dispatch
 

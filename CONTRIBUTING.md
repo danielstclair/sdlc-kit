@@ -10,7 +10,7 @@ Every suite, from the repo root:
 for t in $(find skills evals/outcome -name '*test.sh' | sort); do bash "$t" || echo "FAILED $t"; done
 ```
 
-`skills/sdlc/test.sh` also checks that every relative markdown link and anchor in the README, docs, CONTRIBUTING, CHANGELOG, skills and agents resolves, and that both plugin manifests carry the same version.
+`skills/sdlc/test.sh` also checks that every relative markdown link and anchor in the README, docs, CONTRIBUTING, CHANGELOG, skills and agents resolves, and that all three plugin manifests carry the same version.
 
 Lint every shell script:
 
@@ -22,6 +22,7 @@ Validate the plugin:
 
 ```sh
 claude plugin validate .
+agy plugin validate .
 ```
 
 Skill routing and behavior, whenever you change a skill's name, description, triggers or dispatch (cases live in `evals/`):
@@ -34,7 +35,7 @@ CI runs the suites on macOS and Ubuntu, plus shellcheck, the manifest version ma
 
 ## Version
 
-A PR never bumps the version and never edits `CHANGELOG.md`. Add each user-visible change to a fragment, `changes/<branch>.md`, under `### Added`, `### Changed`, `### Fixed` or `### Removed`; fragments never conflict, so PRs can merge in any order. `release` cuts the version once per release with `skills/release/bump.sh` (configured in `.claude/release.json`): it groups the fragments into a dated section and deletes them; minor when any has Added or Removed, else patch. Both manifests must carry the same version; `skills/sdlc/test.sh` fails when they differ.
+A PR never bumps the version and never edits `CHANGELOG.md`. Add each user-visible change to a fragment, `changes/<branch>.md`, under `### Added`, `### Changed`, `### Fixed` or `### Removed`; fragments never conflict, so PRs can merge in any order. `release` cuts the version once per release with `skills/release/bump.sh` (configured in `.claude/release.json`): it groups the fragments into a dated section and deletes them; minor when any has Added or Removed, else patch. All three manifests must carry the same version; `skills/sdlc/test.sh` fails when they differ.
 
 ## Rules for scripts and skills
 

@@ -14,7 +14,7 @@ when_to_use:
 
 # PR Feedback Workflow
 
-On Codex, follow the [Codex runtime notes](../codex.md) for tool calls and skill paths.
+On Codex, follow the [Codex runtime notes](../codex.md); on Antigravity, follow the [Antigravity runtime notes](../antigravity.md) for tool calls and skill paths.
 
 Receive and interpret PR review feedback: fetch it, verify it is accurate, get one approval, then hand the accepted items to `implement` and push.
 

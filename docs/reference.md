@@ -1,6 +1,6 @@
 # Reference
 
-Everything the [README](../README.md) leaves out: install variants, stack discovery, agents, hooks and guards, Codex details, prerequisites, trackers, the skills map, config, tests and eval coverage, updating.
+Everything the [README](../README.md) leaves out: install variants, stack discovery, agents, hooks and guards, Codex and Antigravity details, prerequisites, trackers, the skills map, config, tests and eval coverage, updating.
 
 ## Install
 
@@ -12,7 +12,7 @@ Claude Code, from GitHub or a local checkout:
 /plugin install sdlc-kit@sdlc-kit
 ```
 
-If you already have loose copies of any of these skills in `~/.claude/skills`, or the guard / on-pr-create hooks in `~/.claude/settings.json`, remove them first, or the hooks fire twice. Codex is under [Codex](#codex).
+If you already have loose copies of any of these skills in `~/.claude/skills`, or the guard / on-pr-create hooks in `~/.claude/settings.json`, remove them first, or the hooks fire twice. Codex is under [Codex](#codex); Antigravity is under [Antigravity](#antigravity).
 
 ## Stack discovery
 
@@ -61,6 +61,24 @@ Codex supports the single-ticket pipeline, its individual skills, and attended `
 For **sdlc** factory mode, use a local interactive Codex chat on macOS and trust the sdlc-kit guard in Settings > Hooks or CLI `/hooks`. Select **sdlc** from the `$` skill picker and provide the same ticket arguments as in Claude Code. Ticket previews are approved in chat. A repository Bash `ask` rule opens a macOS **SDLC Factory command approval** dialog with **Run Once** and **Deny** (in away mode it denies instead). Closing the prompt, timing out, or failing to display it blocks the command. Codex's own sandbox and tool approvals still follow its configured approval flow.
 
 The queue and dashboard are shared between the two clients. Codex runs without a tracked owner process use the stage timeout to recover orphaned tickets (two hours by default).
+
+## Antigravity
+
+Install from a local clone:
+
+```sh
+agy plugin install /absolute/path/to/sdlc-kit
+```
+
+Validate a local checkout before installing:
+
+```sh
+agy plugin validate /absolute/path/to/sdlc-kit
+```
+
+The native manifest lives in `.antigravity-plugin/plugin.json`, hooks in root `hooks.json` (`guard.sh agy`, `merge-gate.sh agy`, `asks.sh hook agy`, `on-pr-create.sh agy`), and Antigravity subagent definitions in `agents/*.md` (Claude Code's definitions live in `.claude-plugin/agents/*.md`, with identical prompt bodies).
+
+Invoke skills directly with `/sdlc`, `/review`, `/check-pr`, and so on. Repo Bash `ask` rules prompt through Antigravity's native `PreToolUse` `"decision": "ask"` dialog (and deny in away mode). `on-pr-create.sh agy` appends the `/check-pr` hint to `gh pr create` output via `overwriteResult` on Antigravity CLI v1.5.22+ / App v2.38.0+. Factory runs track the calling `agy` process PID and share `~/.claude/sdlc-kit` and `~/.claude/sdlc-factory` with Claude Code and Codex.
 
 ## Prerequisites
 
@@ -164,4 +182,4 @@ Routing cases stop after 3 turns (6 for the must-not-fire ones, whose judge need
 
 ## Updating
 
-Bump `version` in both plugin manifests (`skills/sdlc/test.sh` fails when they differ). `sdlc` preflight warns when the running version is behind the published one. In Claude Code, use `claude plugin marketplace update sdlc-kit && claude plugin update sdlc-kit@sdlc-kit`. In Codex, re-add the marketplace (`codex plugin marketplace add danielstclair/sdlc-kit`, or your local path) and reinstall with `codex plugin add sdlc-kit@sdlc-kit`.
+Bump `version` in all three plugin manifests (`skills/sdlc/test.sh` fails when they differ). `sdlc` preflight warns when the running version is behind the published one. In Claude Code, use `claude plugin marketplace update sdlc-kit && claude plugin update sdlc-kit@sdlc-kit`. In Codex, re-add the marketplace (`codex plugin marketplace add danielstclair/sdlc-kit`, or your local path) and reinstall with `codex plugin add sdlc-kit@sdlc-kit`. In Antigravity, pull the clone and re-run `agy plugin install /absolute/path/to/sdlc-kit`.

@@ -13,15 +13,32 @@ set -uo pipefail
 . "$(dirname "$0")/lib.sh"
 here="$(cd "$(dirname "$0")" && pwd)"
 
+runtime="${1:-claude}"
+allow() {
+  [ "$runtime" = agy ] && echo '{}'
+  exit 0
+}
 input="$(cat)"
-[ "$(jq -r '.tool_name' <<<"$input")" = Bash ] || exit 0
-cmd="$(jq -r '.tool_input.command // ""' <<<"$input")"
-cwd="$(jq -r '.cwd // "."' <<<"$input")"
+if [ "$runtime" = agy ]; then
+  [ "$(jq -r '.toolCall.name // ""' <<<"$input" 2>/dev/null || true)" = run_command ] || allow
+  cmd="$(jq -r '.toolCall.args.CommandLine // ""' <<<"$input" 2>/dev/null || true)"
+  cwd="$(jq -r '.cwd // .workspacePaths[0] // "."' <<<"$input" 2>/dev/null || echo .)"
+else
+  [ "$(jq -r '.tool_name' <<<"$input")" = Bash ] || allow
+  cmd="$(jq -r '.tool_input.command // ""' <<<"$input")"
+  cwd="$(jq -r '.cwd // "."' <<<"$input")"
+fi
 
 deny() {
-  jq -cn --arg r "sdlc-kit merge gate: $1
+  if [ "$runtime" = agy ]; then
+    jq -cn --arg r "sdlc-kit merge gate: $1
+Stop and tell the user what is unmet. Only the user can override: they merge it themselves, or restart Antigravity with SDLC_MERGE_GATE=off." \
+      '{decision:"deny",reason:$r}'
+  else
+    jq -cn --arg r "sdlc-kit merge gate: $1
 Stop and tell the user what is unmet. Only the user can override: they merge it themselves, or restart Claude Code with SDLC_MERGE_GATE=off." \
-    '{hookSpecificOutput:{hookEventName:"PreToolUse",permissionDecision:"deny",permissionDecisionReason:$r}}'
+      '{hookSpecificOutput:{hookEventName:"PreToolUse",permissionDecision:"deny",permissionDecisionReason:$r}}'
+  fi
   exit 0
 }
 
@@ -45,12 +62,12 @@ elif grep -qE 'gh +pr +merge' <<<"$stripped"; then
     prev=$tok
   done
 elif grep -qE 'gh +api +graphql' <<<"$stripped" && grep -qE 'mergePullRequest|enqueuePullRequest' <<<"$cmd"; then
-  [ "${SDLC_MERGE_GATE:-}" = off ] && exit 0
+  [ "${SDLC_MERGE_GATE:-}" = off ] && allow
   deny "a GraphQL merge can't be checked against the asks ledger or a review. Merge with gh pr merge <N> --repo <owner/repo> instead."
 else
-  exit 0
+  allow
 fi
-[ "${SDLC_MERGE_GATE:-}" = off ] && exit 0
+[ "${SDLC_MERGE_GATE:-}" = off ] && allow
 
 [ -n "$sel" ] || repo=""
 pr="$(cd "$(target_dir "$cwd" "$cmd" "")" 2>/dev/null && gh pr view ${sel:+"$sel"} ${repo:+--repo "$repo"} --json number,url,headRefOid,baseRefName 2>/dev/null)"
@@ -75,4 +92,4 @@ if [ "$base" = "$default" ] || [ "$protected" = true ] || [ -z "$default" ]; the
   [ "$high" = 0 ] ||
     deny "$target's review left $high high-severity finding(s) open. Fix them, then review again (/sdlc-kit:review on $target)."
 fi
-exit 0
+allow

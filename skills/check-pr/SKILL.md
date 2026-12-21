@@ -6,7 +6,7 @@ argument-hint: "[PR number | PR URL]"
 
 # PR Remediation Skill
 
-On Codex, follow the [Codex runtime notes](../codex.md) for tool calls and skill paths.
+On Codex, follow the [Codex runtime notes](../codex.md); on Antigravity, follow the [Antigravity runtime notes](../antigravity.md) for tool calls and skill paths.
 
 Autonomous CI watchdog and review feedback agent for PRs in any GitHub repo, whatever the language or CI provider.
 

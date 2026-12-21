@@ -1,9 +1,19 @@
 {
   "name": "sdlc-kit",
   "version": "0.29.0",
-  "description": "Ticket-to-reviewed-PR pipeline for Claude Code and Codex: sdlc, the one front door (single ticket, factory or chain mode), and the skills it drives (create-ticket, fetch-ticket, implement, deliver, check-pr, pr-feedback, release, prove-it), agent-team for ticketless work, daily-triage, review and pre-review.",
+  "description": "Ticket-to-reviewed-PR pipeline for Claude Code, Codex and Antigravity: sdlc, the one front door (single ticket, factory or chain mode), and the skills it drives (create-ticket, fetch-ticket, implement, deliver, check-pr, pr-feedback, release, prove-it), agent-team for ticketless work, daily-triage, review and pre-review.",
   "author": {
     "name": "danielstclair"
   },
+  "agents": [
+    "./.claude-plugin/agents/consultant.md",
+    "./.claude-plugin/agents/cook.md",
+    "./.claude-plugin/agents/expo.md",
+    "./.claude-plugin/agents/implementer.md",
+    "./.claude-plugin/agents/prover.md",
+    "./.claude-plugin/agents/scout.md",
+    "./.claude-plugin/agents/tester.md",
+    "./.claude-plugin/agents/verifier.md"
+  ],
   "repository": "https://github.com/danielstclair/sdlc-kit"
 }

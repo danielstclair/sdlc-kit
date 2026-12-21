@@ -80,23 +80,30 @@ check "re-arming without the flag drops the exemption" 'bash $AWAY on fix-login 
 bash "$AWAY" off fix-login >/dev/null
 
 echo "# agents"
-fm() { awk '/^---$/{n++; next} n==1' "$PLUGIN/agents/$1.md" | grep -E "^$2:" | sed -E "s/^$2: *//"; }
-body() { awk '/^---$/{n++; next} n>=2' "$PLUGIN/agents/$1.md"; }
+fm_in() { awk '/^---$/{n++; next} n==1' "$1" | grep -E "^$2:" | sed -E "s/^$2: *//"; }
+body_in() { awk '/^---$/{n++; next} n>=2' "$1"; }
+body() { body_in "$PLUGIN/agents/$1.md"; }
 agent() {
-  local a=$1 model=$2 effort=$3 tools=$4 tag=$5
-  check "$a: file exists" '[ -f $PLUGIN/agents/'"$a"'.md ]'
-  check "$a: name matches file" '[ "$(fm '"$a"' name)" = '"$a"' ]'
-  check "$a: model $model" '[ "$(fm '"$a"' model)" = '"$model"' ]'
-  check "$a: effort $effort" '[ "$(fm '"$a"' effort)" = '"$effort"' ]'
-  check "$a: tools ${tools:-all}" '[ "$(fm '"$a"' tools)" = "'"$tools"'" ]'
-  check "$a: body has $tag" 'body '"$a"' | grep -qF "'"$tag"'"'
+  local a=$1 model=$2 effort=$3 tools=$4 tag=$5 agy_model=$6
+  local cf="$PLUGIN/.claude-plugin/agents/$a.md" af="$PLUGIN/agents/$a.md"
+  check "$a: Claude and Antigravity files exist" '[ -f "'"$cf"'" ] && [ -f "'"$af"'" ]'
+  check "$a: name matches file" '[ "$(fm_in "'"$cf"'" name)" = "'"$a"'" ] && [ "$(fm_in "'"$af"'" name)" = "'"$a"'" ]'
+  check "$a: Claude model $model" '[ "$(fm_in "'"$cf"'" model)" = "'"$model"'" ]'
+  check "$a: Claude effort $effort" '[ "$(fm_in "'"$cf"'" effort)" = "'"$effort"'" ]'
+  check "$a: Claude tools ${tools:-all}" '[ "$(fm_in "'"$cf"'" tools)" = "'"$tools"'" ]'
+  check "$a: Antigravity model $agy_model, subagent-only" '[ "$(fm_in "'"$af"'" model)" = "'"$agy_model"'" ] && [ "$(fm_in "'"$af"'" subagent)" = true ] && [ "$(fm_in "'"$af"'" mainAgent)" = false ]'
+  check "$a: Claude and Antigravity bodies match" 'diff -u <(body_in "'"$cf"'") <(body_in "'"$af"'") >/dev/null'
+  check "$a: body has $tag" 'body "'"$a"'" | grep -qF "'"$tag"'"'
 }
-agent implementer sonnet high "" "IMPLEMENTED:"
-agent tester sonnet high "Read, Grep, Glob, Edit, Write, Bash" "TESTS:"
-agent verifier sonnet xhigh "Read, Grep, Glob, Bash, WebSearch, WebFetch" "VERDICT:"
-agent consultant opus high "Read, Grep, Glob, WebSearch, WebFetch" "DECISION:"
-agent scout haiku low "Read, Grep, Glob, Bash" "file:line"
-agent prover sonnet high "Read, Grep, Glob, Bash, Write, Edit, mcp__playwright__browser_navigate, mcp__playwright__browser_snapshot, mcp__playwright__browser_click, mcp__playwright__browser_type, mcp__playwright__browser_take_screenshot, mcp__playwright__browser_close" "PROVE-IT:"
+agent implementer sonnet high "" "IMPLEMENTED:" inherit
+agent tester sonnet high "Read, Grep, Glob, Edit, Write, Bash" "TESTS:" inherit
+agent verifier sonnet xhigh "Read, Grep, Glob, Bash, WebSearch, WebFetch" "VERDICT:" inherit
+agent consultant opus high "Read, Grep, Glob, WebSearch, WebFetch" "DECISION:" pro
+agent scout haiku low "Read, Grep, Glob, Bash" "file:line" flash
+agent prover sonnet high "Read, Grep, Glob, Bash, Write, Edit, mcp__playwright__browser_navigate, mcp__playwright__browser_snapshot, mcp__playwright__browser_click, mcp__playwright__browser_type, mcp__playwright__browser_take_screenshot, mcp__playwright__browser_close" "PROVE-IT:" inherit
+for a in cook expo; do
+  check "$a: Claude and Antigravity bodies match" 'diff -u <(body_in "$PLUGIN/.claude-plugin/agents/'"$a"'.md") <(body_in "$PLUGIN/agents/'"$a"'.md") >/dev/null'
+done
 check "prover: never production" 'body prover | grep -qF "Production, never"'
 check "prover: sets DIR up with setup-deps.sh" 'body prover | grep -qF "implement/setup-deps.sh"'
 check "prover: never prints env files" 'body prover | grep -qF "use them, never show them"'

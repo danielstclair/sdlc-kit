@@ -162,6 +162,22 @@ check "Codex allows approved workflow changes" '[ -z "$(codex_guard apply_patch 
 rm -f "$SDLC_GUARD_DIR/A-1.allow-workflows"
 check "Codex checks every file in a patch" 'codex_guard apply_patch "$patch" | grep -q "\"deny\".*\.github/workflows/build.yml"'
 rm "$T/bin/python3"
+agy_guard() {
+  jq -cn --arg c "$1" --arg d "${2:-$A}" '{toolCall:{name:"run_command",args:{CommandLine:$c}},cwd:$d}' \
+    | bash "$PLUGIN/skills/sdlc/guard.sh" agy
+}
+agy_edit() {
+  jq -cn --arg p "$1" --arg t "${2:-edit_file}" --arg d "$A" '{toolCall:{name:$t,args:{Path:$p}},cwd:$d}' \
+    | bash "$PLUGIN/skills/sdlc/guard.sh" agy
+}
+check "Antigravity guard allows safe command with {}" '[ "$(agy_guard "git -C $WT merge --no-edit origin/main")" = "{}" ]'
+check "Antigravity guard denies rebase with protojson" 'agy_guard "git -C $WT rebase main" | jq -e ".decision == \"deny\" and (.reason | contains(\"rebasing\")) and (has(\"hookSpecificOutput\") | not)" >/dev/null'
+check "Antigravity guard prompts natively on repo ask rule" 'agy_guard "git -C $WT commit -F -" | jq -e ".decision == \"ask\" and (.reason | contains(\"git commit\"))" >/dev/null'
+touch "$SDLC_GUARD_DIR/A-1.away"
+check "Antigravity away mode denies repo ask rule" 'agy_guard "git -C $WT commit -F -" | jq -e ".decision == \"deny\" and (.reason | contains(\"away mode\"))" >/dev/null'
+rm -f "$SDLC_GUARD_DIR/A-1.away"
+check "Antigravity edit_file denies .env*" 'agy_edit "$WT/app/.env.local" edit_file | jq -e ".decision == \"deny\"" >/dev/null'
+check "Antigravity write_file denies workflow edit without marker" 'agy_edit "$WT/.github/workflows/ci.yml" write_file | jq -e ".decision == \"deny\"" >/dev/null'
 rm -f "$SDLC_GUARD_DIR"/A-1.*
 
 echo "# on-pr-create"
@@ -182,6 +198,18 @@ check "Codex ignores URLs in the command" '[ -z "$(codex_pr_hook "gh pr create -
 check "Codex ignores failed shell calls" '[ -z "$(codex_pr_hook "gh pr create" "${pr_response/\"exit_code\":0/\"exit_code\":1}")" ]'
 touch "$SDLC_GUARD_DIR/A-1.unattended"
 check "Codex stays silent in a factory worktree" '[ -z "$(codex_pr_hook "gh pr create" "$pr_response")" ]'
+rm -f "$SDLC_GUARD_DIR/A-1.unattended"
+agy_pr_hook() {
+  jq -cn --arg c "$1" --arg r "$2" --arg e "${3:-}" --arg d "$WT" \
+    '{toolCall:{name:"run_command",args:{CommandLine:$c}},result:$r,error:$e,cwd:$d}' \
+    | bash "$PLUGIN/skills/check-pr/on-pr-create.sh" agy
+}
+check "Antigravity appends check-pr hint via overwriteResult" 'agy_pr_hook "gh pr create" "https://github.com/org/a/pull/9" | jq -e '\''(.overwriteResult | startswith("https://github.com/org/a/pull/9\n\n")) and (.overwriteResult | contains("/check-pr https://github.com/org/a/pull/9"))'\'' >/dev/null'
+check "Antigravity ignores unrelated commands with {}" '[ "$(agy_pr_hook "gh pr view" "https://github.com/org/a/pull/9")" = "{}" ]'
+check "Antigravity ignores errored commands with {}" '[ "$(agy_pr_hook "gh pr create" "https://github.com/org/a/pull/9" "exit status 1")" = "{}" ]'
+check "Antigravity ignores empty result with {}" '[ "$(agy_pr_hook "gh pr create" "")" = "{}" ]'
+touch "$SDLC_GUARD_DIR/A-1.unattended"
+check "Antigravity stays silent in a factory worktree" '[ "$(agy_pr_hook "gh pr create" "https://github.com/org/a/pull/9")" = "{}" ]'
 rm -f "$SDLC_GUARD_DIR/A-1.unattended"
 
 echo "# adf.jq"

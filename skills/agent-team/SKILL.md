@@ -10,7 +10,7 @@ when_to_use:
 
 # agent-team — the chef runs the pass
 
-On Codex, follow the [Codex runtime notes](../codex.md) for tool calls and skill paths.
+On Codex, follow the [Codex runtime notes](../codex.md); on Antigravity, follow the [Antigravity runtime notes](../antigravity.md) for tool calls and skill paths.
 
 Codex supports the attended flow. If the user requests away mode, stop before setup and explain that it requires Claude Code. If they request a native team, offer the attended brigade. For code slices in Codex, run implementers serially unless each can work in a separate worktree.
 

@@ -13,7 +13,7 @@ allowed-tools: Bash(bash ${CLAUDE_PLUGIN_ROOT}/skills/daily-triage/gather.sh), B
 
 # daily-triage — what to cook next
 
-On Codex, follow the [Codex runtime notes](../codex.md) for tool calls and skill paths.
+On Codex, follow the [Codex runtime notes](../codex.md); on Antigravity, follow the [Antigravity runtime notes](../antigravity.md) for tool calls and skill paths.
 
 Answers "what should I work on now?" with at most 3 **picks**. The Sous app runs it headless (`claude -p "/daily-triage"` in the planning dir) and parses the last line of the reply, so every run is:
 

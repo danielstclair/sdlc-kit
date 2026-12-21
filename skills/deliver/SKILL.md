@@ -5,7 +5,7 @@ description: "Ship the current branch: local checks (test, lint, typecheck), com
 
 # Deliver a Branch
 
-On Codex, follow the [Codex runtime notes](../codex.md) for tool calls and skill paths.
+On Codex, follow the [Codex runtime notes](../codex.md); on Antigravity, follow the [Antigravity runtime notes](../antigravity.md) for tool calls and skill paths.
 
 Local checks green → commit → push → PR → `check-pr`.
 
