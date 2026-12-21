@@ -18,7 +18,7 @@ cmd_of() { local v="cmd_$1"; echo "${!v:-}"; }
 source_of() { local v="source_$1"; echo "${!v:-}"; }
 set_cmd() { [ -z "$(cmd_of "$1")" ] && [ -n "$2" ] && { printf -v "cmd_$1" %s "$2"; printf -v "source_$1" %s "$3"; }; return 0; }
 has() { [ -e "$dir/$1" ]; }
-make_target() { grep -qE "^$2:" "$dir/$1" 2>/dev/null; }
+make_target() { grep -qE "^([A-Za-z0-9_.-]+ +)*$2( +[^:]*)?:([^=]|$)" "$dir/$1" 2>/dev/null; }
 
 node_manifest() {
   local pm=npm run s
@@ -106,13 +106,13 @@ only_commands() {
 
 doc_hints() {
   local f
-  for f in AGENTS.md CLAUDE.md CONTRIBUTING*; do
-    [ -f "$dir/$f" ] || continue
-    awk -v f="$f" '
+  for f in "$dir"/AGENTS.md "$dir"/CLAUDE.md "$dir"/CONTRIBUTING*; do
+    [ -f "$f" ] || continue
+    awk -v f="${f#"$dir"/}" '
       /^ *```/ { fence = !fence; next }
       fence && NF { print f ":" NR ": " $0; next }
       { n = split($0, part, "`"); for (i = 2; i < n; i += 2) if (part[i] ~ / /) print f ":" NR ": " part[i] }
-    ' "$dir/$f"
+    ' "$f"
   done | only_commands
 }
 
@@ -124,7 +124,7 @@ ci_hints() {
       function indent(s) { match(s, /^ */); return RLENGTH }
       block && NF && indent($0) <= block_indent { block = 0 }
       block && NF { sub(/^ +/, ""); print f ":" NR ": " $0; next }
-      /^ *-? *run: *[|>]-? *$/ { block = 1; block_indent = indent($0); next }
+      /^ *-? *run: *[|>]-? *$/ { block = 1; block_indent = index($0, "run:") - 1; next }
       /^ *-? *run: / { sub(/^ *-? *run: */, ""); print f ":" NR ": " $0; next }
       /^ *- / && f !~ /workflows/ { sub(/^ *- */, ""); print f ":" NR ": " $0 }
     ' "$f"

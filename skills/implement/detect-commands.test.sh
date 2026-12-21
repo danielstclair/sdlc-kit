@@ -27,7 +27,12 @@ check "package.json without scripts → null" 'q ".test == null"'
 repo
 printf 'test:\n\tgo test\nlint:\n\techo\n' > "$T/r/Makefile"
 echo 'module x' > "$T/r/go.mod"
+check "multi-target make rule" 'printf "lint test:\n\techo\n" > $T/r/Makefile; q ".test.cmd == \"make test\" and .lint.cmd == \"make lint\""'
+printf 'test:\n\tgo test\nlint:\n\techo\n' > "$T/r/Makefile"
 check "Makefile targets beat go.mod" 'q ".test.cmd == \"make test\" and .lint.cmd == \"make lint\" and .build.cmd == \"go build ./...\""'
+repo
+printf 'build *args:\n  cargo build\ntest arg="x":\n  cargo test\nlint := "no"\n' > "$T/r/justfile"
+check "just recipes with parameters; := is not a recipe" 'q ".build.cmd == \"just build\" and .test.cmd == \"just test\" and .lint == null"'
 repo
 printf '[tool.ruff]\n[tool.mypy]\n' > "$T/r/pyproject.toml"; touch "$T/r/uv.lock"
 check "pyproject with uv, ruff, mypy" 'q ".test.cmd == \"uv run pytest\" and .lint.cmd == \"uv run ruff check .\" and .typecheck.cmd == \"uv run mypy .\""'
@@ -61,6 +66,10 @@ check "inline and fenced doc commands, with file:line" 'q ".hints.docs == [\"AGE
 check "CLAUDE.md duplicates of AGENTS.md lines are dropped" 'q "[.hints.docs[] | select(startswith(\"CLAUDE.md\"))] == []"'
 check "CI run lines and run blocks, not install, uses or echo" 'q ".hints.ci == [\".github/workflows/test.yml:7: pnpm lint\", \".github/workflows/test.yml:8: pnpm test --coverage\"]"'
 check "a CI file named test.yml does not make every line a hint" 'q "[.hints.ci[] | select(test(\"install\"))] == []"'
+printf 'Run `make test` first.\n' > "$T/r/CONTRIBUTING.md"
+check "CONTRIBUTING hints found when run from another directory" '(cd / && q "[.hints.docs[] | select(startswith(\"CONTRIBUTING.md\"))] == [\"CONTRIBUTING.md:1: make test\"]")'
+printf 'jobs:\n  t:\n    steps:\n      - run: |\n          pnpm lint\n        env:\n          CHECK_MODE: lint\n' > "$T/r/.github/workflows/env.yml"
+check "sibling step keys end a run block" 'q "[.hints.ci[] | select(test(\"CHECK_MODE\"))] == []" && q "[.hints.ci[] | select(test(\"env.yml:5: pnpm lint\"))] | length == 1"'
 for i in $(seq 1 30); do echo "- run: pnpm test:$i" >> "$T/r/.github/workflows/test.yml"; done
 check "hints are capped at 15 per kind" 'q ".hints.ci | length == 15"'
 
