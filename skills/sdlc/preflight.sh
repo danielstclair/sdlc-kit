@@ -21,16 +21,17 @@ die()  { printf 'FAIL  %s — fix: %s\n' "$1" "$2"; fail=1; }
 top="$(git -C "$dir" rev-parse --show-toplevel 2>/dev/null)" && ok "git repo $top" || die "$dir is not a git repo" "pass the target repo dir"
 gh auth status >/dev/null 2>&1 && ok "gh auth" || die "gh not authed" "! gh auth login"
 command -v jq >/dev/null && ok "jq" || die "jq not on PATH" "brew install jq"
-config="${top:-$dir}/.claude/sdlc.json"
-if [ -f "$config" ]; then
+while IFS= read -r config; do
+  [ -n "$config" ] || continue
   jq -e '(.tracker // "file" | ascii_downcase | IN("jira","linear","github","sous","file"))
-    and ((.skills // {}) | type == "object" and all(to_entries[]; (.key | IN("plan","tdd","pr","review")) and (.value | type == "string" and length > 0)))' "$config" >/dev/null 2>&1 \
-    && ok "config $config" || die "$config is invalid" "valid JSON with tracker one of jira, linear, github, sous, file and skills only plan, tdd, pr, review, each a non-empty skill name or builtin"
-fi
+    and ((.skills // {}) | type == "object" and all(to_entries[]; (.key | IN("plan","tdd","pr","review")) and (.value | type == "string" and length > 0)))
+    and ((.commands // {}) | type == "object" and all(to_entries[]; (.key | IN("test","lint","typecheck","build")) and (.value | type == "string" and length > 0)))' "$config" >/dev/null 2>&1 \
+    && ok "config $config" || die "$config is invalid" "valid JSON with tracker one of jira, linear, github, sous, file; skills only plan, tdd, pr, review, each a non-empty skill name or builtin; commands only test, lint, typecheck, build, each a non-empty command"
+done < <(bash "$(dirname "$0")/config.sh" files "${top:-$dir}")
 read -r tracker tracker_source < <(bash "$(dirname "$0")/tracker.sh" --source "$dir" "${2:-}")
 info "tracker: $tracker ($tracker_source)"
 if [ "$tracker" = file ] && [ "$tracker_source" = default ] && [ -n "${2:-}" ] && [[ ! ${2:-} =~ ^LOCAL-[0-9]+$ ]]; then
-  die "$2 is not a file ticket, and no tracker is configured or signed in" "! acli jira auth login, or set SDLC_TRACKER, tracker in .claude/sdlc.json, or an Issue tracker: line in AGENTS.md or CLAUDE.md"
+  die "$2 is not a file ticket, and no tracker is configured or signed in" "! acli jira auth login, or set SDLC_TRACKER, tracker in .sdlc/config.json, or an Issue tracker: line in AGENTS.md or CLAUDE.md"
 elif [ "$tracker" = file ] && [[ ${2:-} =~ ^LOCAL-[0-9]+$ ]] && [ ! -f "$(main_checkout "${top:-$dir}")/.sdlc/tickets/$2.md" ]; then
   die "$2 has no ticket file in .sdlc/tickets" "bash skills/sdlc/ticket-file.sh <repo> new <file.md> creates one, or pass an existing LOCAL-<n>"
 elif [ "$tracker" = file ]; then

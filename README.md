@@ -2,7 +2,7 @@
 
 **Enforced, not advised.** A ticket-to-reviewed-PR pipeline for Claude Code and Codex whose rules are code, not prose: hooks block unsafe git, a merge gate stops unreviewed merges, an asks ledger remembers what you said, every gated skill an unattended run drives has a fixed Unattended answer, and a fresh agent proves each change black-box before the PR opens.
 
-It needs no tracker account (tickets are markdown files in your repo, or Jira, Linear, GitHub or Sous) and works on any stack: test, lint and build commands are discovered from `AGENTS.md`/`CLAUDE.md`, CI workflows, then manifests.
+It needs no tracker account (tickets are markdown files in your repo, or Jira, Linear, GitHub or Sous) and works on any stack: test, lint and build commands are pinned in `.sdlc/config.json` or discovered from `AGENTS.md`/`CLAUDE.md`, CI workflows, then manifests.
 
 ## Install in 30 seconds
 

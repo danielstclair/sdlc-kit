@@ -5,7 +5,7 @@ The kit's own version of the steps `implement` and `deliver` would otherwise han
 ## Which skill runs a step
 
 Steps: `plan` (implement 5), `tdd` (implement 8), `pr` (deliver 5), `review` (implement 9.5). For the step at hand:
-1. Read the repo's `.claude/sdlc.json` key `skills.<step>` with `jq -r '.skills.<step> // empty' <REPO>/.claude/sdlc.json`. A missing file or key is the same as absent.
+1. Read `skills.<step>` from the sdlc config: `bash ${CLAUDE_PLUGIN_ROOT}/skills/sdlc/config.sh <REPO> .skills.<step>`. Empty output is the same as absent.
 2. A skill name → load that skill. It is not in this session's skill list → say so in one line and use the builtin below.
 3. `builtin` → the builtin below.
 4. Absent → the default named in the table when it is in this session's skill list, else the builtin.

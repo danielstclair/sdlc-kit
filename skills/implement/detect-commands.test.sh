@@ -1,0 +1,68 @@
+#!/usr/bin/env bash
+# shellcheck disable=SC2016,SC2034
+set -uo pipefail
+
+DC="$(cd "$(dirname "$0")" && pwd)/detect-commands.sh"
+T="$(mktemp -d)"
+export DC T SDLC_CONFIG_HOME="$T/userconfig"
+trap 'rm -rf "$T"' EXIT
+fails=0
+check() { if eval "$2"; then echo "ok    $1"; else echo "FAIL  $1"; fails=$((fails + 1)); fi; }
+repo() { rm -rf "$T/r" && mkdir -p "$T/r" && git -C "$T/r" init -q; }
+dc() { bash "$DC" "$T/r"; }
+q() { dc | jq -e "$1" >/dev/null; }
+export -f dc q
+
+echo "# detect-commands.sh manifests"
+repo
+check "empty repo: every key null, empty hints" 'q "[.test,.lint,.typecheck,.build] == [null,null,null,null] and .hints == {docs: [], ci: []}"'
+echo '{"scripts":{"test":"vitest","lint":"eslint .","type-check":"tsc","build":"vite build"}}' > "$T/r/package.json"
+check "package.json without lockfile → npm" 'q ".test == {cmd: \"npm run test\", source: \"manifest:package.json\"}"'
+touch "$T/r/pnpm-lock.yaml"
+check "pnpm lockfile → pnpm for every script" 'q ".test.cmd == \"pnpm run test\" and .lint.cmd == \"pnpm run lint\" and .typecheck.cmd == \"pnpm run type-check\" and .build.cmd == \"pnpm run build\""'
+rm "$T/r/pnpm-lock.yaml"; touch "$T/r/yarn.lock"
+check "yarn lockfile → yarn" 'q ".test.cmd == \"yarn run test\""'
+echo '{"scripts":{}}' > "$T/r/package.json"
+check "package.json without scripts → null" 'q ".test == null"'
+repo
+printf 'test:\n\tgo test\nlint:\n\techo\n' > "$T/r/Makefile"
+echo 'module x' > "$T/r/go.mod"
+check "Makefile targets beat go.mod" 'q ".test.cmd == \"make test\" and .lint.cmd == \"make lint\" and .build.cmd == \"go build ./...\""'
+repo
+printf '[tool.ruff]\n[tool.mypy]\n' > "$T/r/pyproject.toml"; touch "$T/r/uv.lock"
+check "pyproject with uv, ruff, mypy" 'q ".test.cmd == \"uv run pytest\" and .lint.cmd == \"uv run ruff check .\" and .typecheck.cmd == \"uv run mypy .\""'
+repo
+touch "$T/r/Cargo.toml"
+check "Cargo.toml" 'q ".test.cmd == \"cargo test\" and .lint.cmd == \"cargo clippy\""'
+repo
+touch "$T/r/pom.xml" "$T/r/mvnw"
+check "pom.xml with wrapper" 'q ".test.cmd == \"./mvnw test\""'
+
+echo "# detect-commands.sh config"
+repo
+echo '{"scripts":{"test":"vitest","lint":"eslint ."}}' > "$T/r/package.json"
+mkdir -p "$T/r/.sdlc" && echo '{"commands":{"test":"pnpm vitest run"}}' > "$T/r/.sdlc/config.json"
+check "config beats manifest, per key" 'q ".test == {cmd: \"pnpm vitest run\", source: \"config\"} and .lint.source == \"manifest:package.json\""'
+check "some key not from config → hints present" 'q ".hints != null"'
+echo '{"commands":{"test":"a","lint":"b","typecheck":"c","build":"d"}}' > "$T/r/.sdlc/config.json"
+check "every key from config → no hints" 'q "has(\"hints\") | not"'
+mkdir -p "$SDLC_CONFIG_HOME" && echo '{"commands":{"build":"user-build"}}' > "$SDLC_CONFIG_HOME/config.json"
+rm "$T/r/.sdlc/config.json"
+check "user config commands apply" 'q ".build == {cmd: \"user-build\", source: \"config\"}"'
+rm "$SDLC_CONFIG_HOME/config.json"
+
+echo "# detect-commands.sh hints"
+repo
+printf '# Agents\n\nRun `pnpm test` before you commit; see `README.md`.\n\n```sh\npnpm typecheck\n# a comment about tests\n```\n' > "$T/r/AGENTS.md"
+cp "$T/r/AGENTS.md" "$T/r/CLAUDE.md"
+mkdir -p "$T/r/.github/workflows"
+printf 'jobs:\n  t:\n    steps:\n      - uses: actions/checkout@v4\n      - run: pnpm install\n      - run: |\n          pnpm lint\n          pnpm test --coverage\n      - name: n\n        run: echo test\n' > "$T/r/.github/workflows/test.yml"
+check "inline and fenced doc commands, with file:line" 'q ".hints.docs == [\"AGENTS.md:3: pnpm test\", \"AGENTS.md:6: pnpm typecheck\"]"'
+check "CLAUDE.md duplicates of AGENTS.md lines are dropped" 'q "[.hints.docs[] | select(startswith(\"CLAUDE.md\"))] == []"'
+check "CI run lines and run blocks, not install, uses or echo" 'q ".hints.ci == [\".github/workflows/test.yml:7: pnpm lint\", \".github/workflows/test.yml:8: pnpm test --coverage\"]"'
+check "a CI file named test.yml does not make every line a hint" 'q "[.hints.ci[] | select(test(\"install\"))] == []"'
+for i in $(seq 1 30); do echo "- run: pnpm test:$i" >> "$T/r/.github/workflows/test.yml"; done
+check "hints are capped at 15 per kind" 'q ".hints.ci | length == 15"'
+
+echo
+if [ "$fails" = 0 ]; then echo "all passed"; else echo "$fails failed"; exit 1; fi

@@ -16,7 +16,7 @@ On Codex, follow the [Codex runtime notes](../codex.md) for tool calls and skill
 
 ## Tracker
 
-A `linear.app/…/issue/<KEY>/…` URL → **Linear**; an `atlassian.net/browse/<KEY>` URL → **Jira**; a `github.com/…/issues/<n>` URL, `GH-<n>`, `#<n>` or `owner/repo#<n>` → **GitHub**. Otherwise run `bash ${CLAUDE_PLUGIN_ROOT}/skills/sdlc/tracker.sh . <KEY>` — it prints `file`, `linear`, `github`, `sous` or `jira` (a `LOCAL-<n>` key with a file in `.sdlc/tickets`, then env `SDLC_TRACKER`, then a task in a local Sous project, then `tracker` in the repo’s `.claude/sdlc.json`, then an `Issue tracker:` line in its `AGENTS.md` or `CLAUDE.md`, then `jira` when `acli jira auth status` succeeds, else `file`). MCP tools may be deferred: load them with ToolSearch before calling them missing.
+A `linear.app/…/issue/<KEY>/…` URL → **Linear**; an `atlassian.net/browse/<KEY>` URL → **Jira**; a `github.com/…/issues/<n>` URL, `GH-<n>`, `#<n>` or `owner/repo#<n>` → **GitHub**. Otherwise run `bash ${CLAUDE_PLUGIN_ROOT}/skills/sdlc/tracker.sh . <KEY>` — it prints `file`, `linear`, `github`, `sous` or `jira` (a `LOCAL-<n>` key with a file in `.sdlc/tickets`, then env `SDLC_TRACKER`, then a task in a local Sous project, then `tracker` in the repo’s `.sdlc/config.json` or `.claude/sdlc.json`, then an `Issue tracker:` line in its `AGENTS.md` or `CLAUDE.md`, then `tracker` in the user config, then `jira` when `acli jira auth status` succeeds, else `file`). MCP tools may be deferred: load them with ToolSearch before calling them missing.
 
 ## Steps
 
