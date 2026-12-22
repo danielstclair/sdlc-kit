@@ -115,6 +115,52 @@ check "a whitespace-only change after the review is stale" 'p=$(RV_CHANGE="  new
 check "mark on a head that is not the PR's current one stores no patch-id" 'RV_HEAD=h5 PATH=$RVP bash $RV mark o/r 21 quick h1 mb1 >/dev/null && jq -e ".patch == null and .high == 0" $SDLC_KIT_HOME/reviewed/o_r_21 >/dev/null && ! bash $RV check o/r 21 h9 "" "" >/dev/null'
 check "mark refuses a non-numeric high count" '! PATH=$RVP bash $RV mark o/r 22 quick h1 mb1 lots 2>/dev/null'
 
+echo "# reviewed.sh since"
+R="$T/pr"
+g() { git -C "$R" -c user.name=t -c user.email=t@example.com -c commit.gpgsign=false -c core.hooksPath=/dev/null "$@"; }
+put() { printf '%s\n' "$2" > "$R/$1"; g add -A; g commit -qm "$1"; g rev-parse HEAD; }
+since() { bash $RV since o/r "$1" "$2" "$3" "${4:-standard}" "$R"; }
+marked() { PATH=$RVP bash $RV mark o/r "$@" >/dev/null; }
+changed() { g diff --name-only "$(jq -r .tree <<<"$1")" "$2" | tr '\n' ' '; }
+git init -q -b main "$R"
+base=$(put shared base)
+g checkout -q -b pr
+reviewed=$(put feature reviewed)
+marked 30 deep "$reviewed" "$base" - <<<'[{"file":"feature","line":1,"severity":"high","issue":"it'"'"'s wrong"}]'
+fixed=$(put fix fixed)
+check "mark - counts and stores the open highs" 'bash $RV check o/r 30 $reviewed | grep -q "high:1$" && jq -e ".highs == [{file: \"feature\", line: 1, issue: \"it'"'"'s wrong\"}]" $SDLC_KIT_HOME/reviewed/o_r_30 >/dev/null'
+check "since covers only the fix commits" 'out=$(since 30 $fixed $base) && [ "$(changed "$out" $fixed)" = "fix " ]'
+check "since carries the earlier highs over" '[ "$(since 30 $fixed $base | jq -r ".highs[].issue")" = "it'"'"'s wrong" ]'
+check "since alone does not satisfy check" '! bash $RV check o/r 30 $fixed $base >/dev/null'
+check "since at a higher level than the earlier review → full" 'marked 31 quick $reviewed $base; out=$(since 31 $fixed $base); [ $? = 1 ] && [ "$out" = "full: the earlier review was only quick" ]'
+check "since without a marker → full" 'out=$(since 32 $fixed $base); [ $? = 1 ] && [ "$out" = "full: no earlier review recorded" ]'
+check "since on the reviewed head → full" 'out=$(since 30 $reviewed $base); [ $? = 1 ] && grep -q "^full: no commits since" <<<"$out"'
+check "since with a high count but no list → full" 'marked 33 deep $reviewed $base 2; out=$(since 33 $fixed $base); [ $? = 1 ] && grep -q "left 2 high" <<<"$out"'
+g checkout -q main
+newbase=$(put upstream other)
+g checkout -q pr
+g merge -q --no-edit main
+merged=$(g rev-parse HEAD)
+check "a base merge stays out of the diff" 'out=$(since 30 $merged $newbase) && [ "$(changed "$out" $merged)" = "fix " ]'
+printf 'slipped in\n' >> "$R/upstream"
+g commit -qa --amend --no-edit
+sneaky=$(g rev-parse HEAD)
+check "an edit hidden in the merge commit is in the diff" 'out=$(since 30 $sneaky $newbase) && [ "$(changed "$out" $sneaky)" = "fix upstream " ]'
+g checkout -q main
+conflicting=$(put feature theirs)
+g checkout -q pr
+g merge -q --no-edit main >/dev/null 2>&1
+resolved=$(put feature resolved)
+check "a conflict resolution is in the diff" 'out=$(since 30 $resolved $conflicting) && changed "$out" $resolved | grep -q "^feature "'
+marked 34 deep "$fixed" "$reviewed"
+later=$(g rev-parse HEAD)
+check "a merge base older than the reviewed one → full" 'out=$(since 34 $later $base); [ $? = 1 ] && grep -q "^full: the merge base moved" <<<"$out"'
+g checkout -q -b rebased "$base"
+rebased=$(put feature rewritten)
+check "a rebased head → full" 'out=$(since 30 $rebased $base); [ $? = 1 ] && grep -q "not an ancestor" <<<"$out"'
+check "marking the re-reviewed head satisfies check, open highs kept" 'marked 30 standard $fixed $base - <<<"[{\"issue\":\"still wrong\"}]" && bash $RV check o/r 30 $fixed $base | grep -q "^standard .* high:1$"'
+check "mark refuses malformed highs and keeps the old marker" '! marked 30 deep $fixed $base - <<<"[{\"file\":\"a\"}]" 2>/dev/null && ! marked 30 deep $fixed $base - </dev/null 2>/dev/null && bash $RV check o/r 30 $fixed | grep -q "^standard .* high:1$"'
+
 echo
 [ "$fails" -eq 0 ] && echo "all passed" || echo "$fails failed"
 exit "$fails"
