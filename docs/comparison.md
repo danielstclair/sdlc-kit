@@ -9,7 +9,7 @@ Three well-known kits solve neighboring problems differently. This page says whe
 | [addyosmani/agent-skills](https://github.com/addyosmani/agent-skills) | 26 skills (25 lifecycle skills plus a meta-skill) covering define, plan, build, verify, review and ship, behind 10 slash commands. Each skill is a workflow with verification gates and an anti-rationalization table of the excuses agents use to skip steps. Installs into many agents. |
 | [mattpocock/skills](https://github.com/mattpocock/skills) | Small, editable skills for "real engineering": grilling sessions, a shared glossary, TDD, diagnosis, design, review. Its README argues against kits that own the process. |
 | pstack, by Lauren Tan (poteto): [upstream for Cursor](https://github.com/cursor/plugins/tree/main/pstack), [port for Claude Code, Codex and others](https://github.com/michael-denyer/pstack-claude) | About 70 skills: principles as leaf skills, workflow skills and playbooks, and a `poteto-mode` router that says which to invoke. Verification is a theme throughout. The `open-pstack` installer targets many harnesses. |
-| sdlc-kit | One pipeline from ticket to reviewed PR, with its rules enforced by hooks, scripts and tests. Claude Code and Codex. |
+| sdlc-kit | One pipeline from ticket to reviewed PR, with its rules enforced by hooks, scripts and tests. Claude Code, Codex and Antigravity. |
 
 ## What each does best
 
@@ -23,14 +23,14 @@ Three well-known kits solve neighboring problems differently. This page says whe
 
 sdlc-kit owns the whole run and enforces rather than advises.
 
-- **Enforcement.** A `PreToolUse` hook blocks pushes, merges, rebases and edits to `.env*` and CI workflows during autonomous runs. A merge gate denies a merge with no review marker for the PR's current head. A skill can be told to behave; a hook does not depend on being told.
+- **Enforcement.** A `PreToolUse` hook blocks merges, rebases, force pushes, pushes to a base branch and edits to `.env*` and CI workflows during autonomous runs. A merge gate denies a merge with no review of the PR's current change, unless you chose to skip it. A skill can be told to behave; a hook does not depend on being told.
 - **Asks ledger.** What you said, with its conditions, is written to a ledger, checked before a merge, push to a shared branch, release, publish or delete, and re-read after a resume or compaction.
 - **One human gate.** `/sdlc` previews the ticket once when you give it a description or a ticket that fails the check (a ticket that passes starts straight away), then runs in a worktree through PR, CI fixes and review fixes. Every gated skill has an `## Unattended` section with the fixed answer to each gate, so an unattended run never stalls on a question.
 - **Black-box proof.** A fresh `prover` agent, with no view of the implementer's reasoning, drives the change the way a user would and records evidence before the PR opens.
 - **Tests for the kit itself.** Shell logic has suites run on macOS and Linux in CI, routing and behavior have evals, and a link checker covers the docs.
 - **Tickets as the unit of work.** A markdown file, Jira, Linear, GitHub or Sous ticket carries acceptance criteria through to the proof.
 
-The cost is opinion, and a narrower reach: Claude Code and Codex only.
+The cost is opinion, and a narrower reach: Claude Code, Codex and Antigravity only.
 
 ## Using them together
 
@@ -46,6 +46,6 @@ A named skill that is not installed falls back to the kit's builtin instructions
 
 - You want small composable skills you assemble yourself, and you would rather own the process than adopt one.
 - You do not work from tickets and pull requests. The pipeline assumes a branch, a PR and a ticket, even if the ticket is a markdown file.
-- You need a harness other than Claude Code or Codex. sdlc-kit's hooks and subagent roles use those two; agent-skills and pstack reach more harnesses.
+- You need a harness other than Claude Code, Codex or Antigravity. sdlc-kit's hooks and subagent roles use those three; agent-skills and pstack reach more harnesses.
 - You want advice rather than enforcement. If a hook that blocks a push or a merge would get in your way, the kit will feel like friction.
 - You only need one narrow behavior, such as a commit-message format or a review pass. Take the single skill (`commit-messages`, `review`) or a leaf skill from another kit instead of the whole pipeline.
