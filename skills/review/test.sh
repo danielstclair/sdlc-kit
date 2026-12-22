@@ -161,6 +161,30 @@ check "a rebased head → full" 'out=$(since 30 $rebased $base); [ $? = 1 ] && g
 check "marking the re-reviewed head satisfies check, open highs kept" 'marked 30 standard $fixed $base - <<<"[{\"issue\":\"still wrong\"}]" && bash $RV check o/r 30 $fixed $base | grep -q "^standard .* high:1$"'
 check "mark refuses malformed highs and keeps the old marker" '! marked 30 deep $fixed $base - <<<"[{\"file\":\"a\"}]" 2>/dev/null && ! marked 30 deep $fixed $base - </dev/null 2>/dev/null && bash $RV check o/r 30 $fixed | grep -q "^standard .* high:1$"'
 
+echo "# reviewed.sh skip"
+cat > "$T/rvbin/gate-gh" <<'STUB'
+#!/usr/bin/env bash
+case "$*" in
+  "pr view"*) echo "{\"number\":40,\"url\":\"https://github.com/o/r/pull/40\",\"headRefOid\":\"$GATE_HEAD\",\"baseRefName\":\"main\"}" ;;
+  "pr diff"*) echo ;;
+esac
+STUB
+mkdir -p "$T/gatebin" && mv "$T/rvbin/gate-gh" "$T/gatebin/gh" && chmod +x "$T/gatebin/gh"
+gate() { jq -cn --arg d "$T" '{tool_name:"Bash",tool_input:{command:"gh pr merge 40 --repo o/r"},cwd:$d}' | GATE_HEAD=$1 PATH="$T/gatebin:$PATH" bash "$(dirname "$RV")/../sdlc/merge-gate.sh"; }
+skip() { bash $RV skip o/r "$@" >/dev/null; }
+check "gate blocks without a review or a skip" 'gate $fixed | grep -q "\"deny\""'
+check "skip is accepted at that head and says not reviewed" 'skip 40 $fixed && bash $RV check o/r 40 $fixed $base | grep -q "^skipped .* not reviewed, user.s choice, high:0$"'
+check "gate passes with the skip" '[ -z "$(gate $fixed)" ]'
+check "a new push refuses the skip" '[ "$(bash $RV check o/r 40 $merged)" = none ] && gate $merged | grep -q "\"deny\""'
+check "skip on another PR does not count" '[ "$(bash $RV check o/r 41 $fixed)" = none ]'
+check "since ignores a skip" 'out=$(since 40 $fixed $base); [ $? = 1 ] && [ "$out" = "full: no earlier review recorded" ]'
+marked 40 deep "$reviewed" "$base" - <<<'[{"issue":"still open"}]'
+check "a review recorded after a skip drops it" '! bash $RV check o/r 40 $fixed $base >/dev/null'
+check "a skip over a review with open highs passes and keeps them" 'skip 40 $fixed && [ -z "$(gate $fixed)" ] && [ "$(since 40 $fixed $base | jq -r ".highs[].issue")" = "still open" ] && [ "$(since 40 $fixed $base | jq -r .from)" = $reviewed ]'
+check "a skip passes open highs at the reviewed head itself" 'gate $reviewed | grep -q "high-severity" && skip 40 $reviewed && [ -z "$(gate $reviewed)" ]'
+check "a clean review of the head wins over a skip" 'marked 42 deep $fixed $base && skip 42 $fixed && bash $RV check o/r 42 $fixed | grep -q "^deep "'
+check "skip without a head prints usage" '! bash $RV skip o/r 43 2>/dev/null'
+
 echo
 [ "$fails" -eq 0 ] && echo "all passed" || echo "$fails failed"
 exit "$fails"
