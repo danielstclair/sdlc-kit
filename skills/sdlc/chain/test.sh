@@ -11,6 +11,7 @@ ROUTING="$PLUGIN/skills/sdlc/chain/routing.md"
 T="$(mktemp -d)"
 export PLUGIN RUN GUARD HOOK SDLC_GUARD_DIR="$T/guard" SDLC_KIT_HOME="$T/kit"
 G="$SDLC_GUARD_DIR"
+unset CLAUDE_CODE_SESSION_ID
 fails=0
 check() { if eval "$2"; then echo "ok    $1"; else echo "FAIL  $1"; fails=$((fails + 1)); fi; }
 trap 'rm -rf "$T"' EXIT
@@ -108,6 +109,13 @@ out="$(bash "$RUN" off fix-flake)"
 check "off prints denials" 'grep -q "merging a PR" <<<"$out"'
 check "off removes the marker" '[ ! -f $G/stc-mode-fix-flake.run ] && [ ! -f $G/stc-mode-fix-flake.denied ]'
 check "merge no longer guarded after off" '[ -z "$(g "gh pr merge 1")" ]'
+
+CLAUDE_CODE_SESSION_ID=chain-1 bash "$RUN" on fix-flake "$A" >/dev/null
+in_session() { jq -cn --arg s "$1" --arg d "$A" '{session_id: $s, tool_name: "Bash", tool_input: {command: "gh pr merge 1"}, cwd: $d}' | bash "$GUARD"; }
+pr_in_session() { jq -cn --arg s "$1" --arg d "$A" '{session_id: $s, tool_input: {command: "gh pr create --title t"}, tool_response: "https://github.com/o/r/pull/1", cwd: $d}' | bash "$HOOK"; }
+check "chain guard covers only the session that armed it" 'in_session chain-1 | grep -q "\"deny\"" && [ -z "$(in_session other)" ]'
+check "PR hook is silent only in the chain's own session" '[ -z "$(pr_in_session chain-1)" ] && pr_in_session other | grep -q check-pr'
+bash "$RUN" off fix-flake >/dev/null
 
 echo "# unattended contract"
 for s in check-pr deliver fetch-ticket implement pr-feedback review; do

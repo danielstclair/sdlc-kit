@@ -59,7 +59,9 @@ dir="$(target_dir "$cwd" "$cmd" "")"
 for key in $(branch_key "$dir"; head -1 <<<"$cmd" | grep -oE '[A-Z]+-[0-9]+' || true); do
   [ -f "${SDLC_GUARD_DIR:-/tmp/sdlc-guard}/$key.unattended" ] && noop
 done
-[ -n "$(repo_marker "$dir" 'stc-mode-*.run')$(repo_marker "$dir" 'team-*.away')" ] && noop
+session=""
+[ "$runtime" != claude ] || session="$(jq -r '.session_id // ""' <<<"$input")"
+[ -n "$(repo_marker "$dir" 'stc-mode-*.run' "$session")$(repo_marker "$dir" 'team-*.away' "$session")" ] && noop
 
 if [ "$runtime" = codex ]; then
   ctx="A new pull request was just opened: ${url}

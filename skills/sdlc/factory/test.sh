@@ -8,6 +8,7 @@ PRE="$PLUGIN/skills/sdlc/preflight.sh"
 T="$(mktemp -d)"
 export PLUGIN SDLC_KIT_HOME="$T/kit" SDLC_FACTORY_HOME="$T/factory" SDLC_GUARD_DIR="$T/guard" SDLC_FACTORY_NO_OPEN=1 CI_RUN_ID_POLL=0
 export SDLC_FACTORY_PORT=$((20000 + RANDOM % 20000)) PATH="$T/bin:$PATH"
+unset CLAUDE_CODE_SESSION_ID
 fails=0
 check() { if eval "$2"; then echo "ok    $1"; else echo "FAIL  $1"; fails=$((fails + 1)); fi; }
 stage() { cat "$SDLC_FACTORY_HOME/stage/$1" 2>/dev/null; }
@@ -277,6 +278,12 @@ check "machine-wide cap: another session gets nothing" '[ -z "$(SDLC_FACTORY_OWN
 check "claim arms a repo-wide factory marker" '[ "$(cat $SDLC_GUARD_DIR/factory-A-1.run)" = "$(git -C $A rev-parse --path-format=absolute --git-common-dir)" ]'
 check "gh pr merge --repo from the parent checkout denied" 'g "gh pr merge 7 --repo org/a --squash" "$A" | grep -q "\"deny\".*merging"'
 check "push to main from the parent checkout denied" 'g "git push origin HEAD:refs/heads/main" "$A" | grep -q "\"deny\""'
+arm_as() { CLAUDE_CODE_SESSION_ID=$1 bash -c '. "$PLUGIN/skills/sdlc/lib.sh"; arm_marker factory-A-1.run "$0"' "$A" >/dev/null; }
+merge_as() { jq -cn --arg s "$1" --arg d "$2" '{session_id: $s, tool_name: "Bash", tool_input: {command: "gh pr merge 7"}, cwd: $d}' | bash "$PLUGIN/skills/sdlc/guard.sh"; }
+rm -f "$SDLC_GUARD_DIR/factory-A-2.run"
+arm_as factory-1
+check "repo-wide factory marker covers only its own session" 'merge_as factory-1 "$A" | grep -q "\"deny\"" && [ -z "$(merge_as other "$A")" ]'
+check "a factory run's own branch stays guarded for every session" 'merge_as other "$WT" | grep -q "\"deny\""'
 check "unrelated dir stays silent" '[ -z "$(g "gh pr merge 7 --repo org/a" "$T")" ]'
 rm -f "$SDLC_GUARD_DIR"/A-*.denied
 bash "$RUN" away on >/dev/null

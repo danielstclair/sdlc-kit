@@ -63,18 +63,21 @@ segments() {
 }
 
 repo_marker() {
-  local common
+  local common session=${3:-} marker owner
   common="$(git -C "$1" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)"
   [ -n "$common" ] || return 0
   # shellcheck disable=SC2086
-  grep -lxF "$common" "${SDLC_GUARD_DIR:-/tmp/sdlc-guard}"/$2 2>/dev/null | head -1
+  while IFS= read -r marker; do
+    owner="$(sed -n 2p "$marker")"
+    if [ -z "$owner" ] || [ -z "$session" ] || [ "$owner" = "$session" ]; then echo "$marker"; return 0; fi
+  done < <(grep -lxF "$common" "${SDLC_GUARD_DIR:-/tmp/sdlc-guard}"/$2 2>/dev/null)
 }
 
 arm_marker() {
   local g="${SDLC_GUARD_DIR:-/tmp/sdlc-guard}" common
   common="$(git -C "$2" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || { echo "$2 is not a git repo" >&2; return 1; }
   mkdir -p "$g"
-  echo "$common" > "$g/$1"
+  printf '%s\n' "$common" ${CLAUDE_CODE_SESSION_ID:+"$CLAUDE_CODE_SESSION_ID"} > "$g/$1"
   echo "$g/$1"
 }
 

@@ -8,6 +8,7 @@ GUARD="$PLUGIN/skills/sdlc/guard.sh"
 T="$(mktemp -d)"
 export PLUGIN AWAY GUARD SDLC_GUARD_DIR="$T/guard"
 G="$SDLC_GUARD_DIR"
+unset CLAUDE_CODE_SESSION_ID
 fails=0
 check() { if eval "$2"; then echo "ok    $1"; else echo "FAIL  $1"; fails=$((fails + 1)); fi; }
 trap 'rm -rf "$T"' EXIT
@@ -77,6 +78,26 @@ bash "$AWAY" off fix-login >/dev/null
 check "off removes the allow-push file" '[ ! -f $G/team-fix-login.allow-push ]'
 bash "$AWAY" on fix-login "$A" --allow-branch-push >/dev/null
 check "re-arming without the flag drops the exemption" 'bash $AWAY on fix-login $A >/dev/null && [ ! -f $G/team-fix-login.allow-push ] && g "git push origin team/fix-login" | grep -q "\"deny\""'
+bash "$AWAY" off fix-login >/dev/null
+
+echo "# guard away, per session"
+gs() { jq -cn --arg c "$2" --arg d "${3:-$A}" --arg s "$1" '{session_id: $s, tool_name: "Bash", tool_input: {command: $c}, cwd: $d}' | bash "$GUARD" ${4:+"$4"}; }
+CLAUDE_CODE_SESSION_ID=away-1 bash "$AWAY" on fix-login "$A" >/dev/null
+check "marker records the arming session" '[ "$(sed -n 2p $G/team-fix-login.away)" = away-1 ]'
+for c in "git push -u origin HEAD" "gh pr create --title t" "gh pr merge 1"; do
+  check "arming session denied: $c" 'gs away-1 "'"$c"'" | grep -q "\"deny\""'
+  check "other session allowed: $c" '[ -z "$(gs other "'"$c"'")" ]'
+done
+check "arming session denied from a worktree" 'gs away-1 "git push" "$WT" | grep -q "\"deny\""'
+check "a call without a session id is denied" 'g "git push" | grep -q "\"deny\""'
+check "Codex ignores the recorded session and denies" 'gs other "git push" "$A" codex | grep -q "\"deny\""'
+CLAUDE_CODE_SESSION_ID=away-2 bash "$AWAY" on other-task "$A" >/dev/null
+check "two away sessions in one repo each get their own run" 'gs away-1 "git push" | grep -q "off fix-login" && gs away-2 "git push" | grep -q "off other-task"'
+bash "$AWAY" off fix-login >/dev/null
+check "disarming one run leaves the other session guarded" '[ -z "$(gs away-1 "git push")" ] && gs away-2 "git push" | grep -q "\"deny\""'
+bash "$AWAY" off other-task >/dev/null
+bash "$AWAY" on fix-login "$A" >/dev/null
+check "a marker armed without a session guards every session" 'gs other "git push" | grep -q "\"deny\""'
 bash "$AWAY" off fix-login >/dev/null
 
 echo "# agents"

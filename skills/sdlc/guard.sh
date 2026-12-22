@@ -6,6 +6,8 @@
 # key in the branch of the dir the call acts on: a tool dir flag or leading `cd` (see lib.sh), the edited file, else cwd
 # (in-session workers share the parent's cwd). Also active anywhere in a repo with a factory-<KEY>.run marker (also
 # from `claim`), so a cook's `gh … --repo` call from the parent's checkout is still checked. Silent otherwise.
+# The repo-wide markers (.run, .away) hold the arming Claude Code session's id on line 2 and cover only that session;
+# with no id on either side (Codex, Antigravity, older markers) they cover every session in the repo.
 # Markers live outside .git. Away and stc-mode runs get the full checks below too.
 # Every denial is appended to /tmp/sdlc-guard/<KEY>.denied so `run.sh finish` can name it.
 # Workers run under the parent session's settings, so the target repo's own .claude/settings.json
@@ -72,6 +74,8 @@ case "$path" in ""|/*) ;; *) path="$cwd/$path" ;; esac
 dir="$(target_dir "${cwd:-.}" "$cmd" "$path")"
 key="$(branch_key "$dir")"
 G="${SDLC_GUARD_DIR:-/tmp/sdlc-guard}"
+session=""
+[ "$runtime" = claude ] && session="$(jq -r '.session_id // ""' <<<"$input")"
 mark="$G/${key:-none}"
 GIT_OPTS='git( +-[^ ;&|]+( +[^- ;&|][^ ;&|]*)?)*'
 
@@ -88,13 +92,13 @@ decide() {
 deny() { decide deny "$1" "Unattended runs never do this: hard-stop and name it under 'Needs you' in the report."; }
 
 if [ ! -f "$mark.unattended" ]; then
-  factory="$(repo_marker "$dir" 'factory-*.run')"
+  factory="$(repo_marker "$dir" 'factory-*.run' "$session")"
   if [ -n "$factory" ]; then
     key="${factory##*/factory-}"; key="${key%.run}"
     mark="$G/$key"
   else
-    away="$(repo_marker "$dir" 'team-*.away')"
-    stc_run="$(repo_marker "$dir" 'stc-mode-*.run')"
+    away="$(repo_marker "$dir" 'team-*.away' "$session")"
+    stc_run="$(repo_marker "$dir" 'stc-mode-*.run' "$session")"
     [ -n "$away$stc_run" ] || allow
     if [ -n "$away" ] && [ "$tool" = Bash ]; then
       mark="${away%.away}"
