@@ -12,12 +12,15 @@
 #   asks.sh list [--ledger L] [--dir D] [--all] [--json] → the ledger's open asks (--all: every status)
 #   asks.sh open [--dir D]                              → open asks of every ledger for this repo (resume, after compaction)
 #   asks.sh meet <id> <n|condition text> <target> --evidence E [--sha S] [--ledger L] → one condition met for one target
+#   asks.sh allow <id> <action> <target> --evidence "<the user's words>" [--sha S] [--ledger L] → the user asked for what a
+#       prohibition leaves to them ("never merge unless I ask"): that action on that one target, at S when given. Refused
+#       for any other prohibition ("never merge", "never without green CI"); those only the user can withdraw
 #   asks.sh satisfy|withdraw <id> --evidence E [--ledger L] → close an ask (withdraw: evidence is the user's words)
 #   asks.sh check <action> <target> [--sha S]           → every open ask, in any ledger, that names the action and covers the target;
-#       exit 1 when a prohibition matches or a condition is unmet for that target (or was met at another sha than S); none = nothing governs
+#       exit 1 when a prohibition matches that no `allow` covers or a condition is unmet for that target (or was met at another sha than S); none = nothing governs
 #   asks.sh hook                                        → SessionStart hook (resume, compact): open asks for the session's repo as context
 set -uo pipefail
-usage() { echo "usage: asks.sh add|list|open|meet|satisfy|withdraw|check|hook … (see the header of $0)" >&2; exit 2; }
+usage() { echo "usage: asks.sh add|list|open|meet|allow|satisfy|withdraw|check|hook … (see the header of $0)" >&2; exit 2; }
 home="${SDLC_KIT_HOME:-$HOME/.claude/sdlc-kit}/asks"
 now() { date -u +%Y-%m-%dT%H:%M:%SZ; }
 
@@ -98,6 +101,16 @@ case "$cmd" in
       || { echo "asks.sh meet: no condition ${pos[1]} on ${pos[0]}" >&2; exit 1; }
     save <<<"$out" && echo "${pos[0]}: met"
     ;;
+  allow)
+    [ ${#pos[@]} = 3 ] && [ -n "$evidence" ] || usage
+    need_open "${pos[0]}"
+    jq -e --arg id "${pos[0]}" '.asks[] | select(.id == $id) | .kind == "prohibition" and (.words | test("\\b(unless|until|without|before)\\b[^.;]{0,40}\\b(ask|say|tell|told|approv|permission|confirm)"; "i"))' "$file" >/dev/null \
+      || { echo "asks.sh allow: ${pos[0]} is no prohibition that leaves it to the user to ask; only the user can withdraw it" >&2; exit 1; }
+    out=$(jq --arg id "${pos[0]}" --arg a "${pos[1]}" --arg t "${pos[2]}" --arg e "$evidence" --arg s "$sha" --arg at "$(now)" '
+      .asks |= map(if .id == $id then .allowed = (.allowed // []) + [{action: $a, target: $t, evidence: $e, sha: (if $s == "" then null else $s end), at: $at}]
+        | .updated_at = $at else . end)' "$file") || exit 1
+    save <<<"$out" && echo "${pos[0]}: allowed ${pos[1]} ${pos[2]}"
+    ;;
   satisfy|withdraw)
     [ ${#pos[@]} = 1 ] && [ -n "$evidence" ] || usage
     need_open "${pos[0]}"
@@ -117,6 +130,8 @@ case "$cmd" in
         | if $m == null then {ok: false, line: "unmet: \(.text)"}
           elif $s != "" and $m.sha != null and $m.sha != $s then {ok: false, line: "unmet: \(.text) (met at \($m.sha[0:7]), head is now \($s[0:7]))"}
           else {ok: true, line: "met:   \(.text) — \($m.evidence)"} end;
+      def permitted: ([.allowed[]? | select(.action == $a and .target == $t and ($s == "" or .sha == null or .sha == $s))] | last) as $ok
+        | if $ok then {ok: true, line: "allowed: \($ok.evidence | tojson)"} else {ok: false, line: "prohibited"} end;
       ($t | sub("[#@].*$"; "") | ascii_downcase) as $target_repo
       | def own_repo: .repo != null and (.repo | ascii_downcase) == $target_repo;
         def scoped: if (.targets | length) == 0 then own_repo
@@ -125,7 +140,7 @@ case "$cmd" in
         | select((.actions | index("*")) or (.actions | index($a)))
         | select(scoped)
         | . + {ledger: $l}
-        | .states = ([.conditions[] | state] + (if .kind == "prohibition" then [{ok: false, line: "prohibited"}] else [] end))]
+        | .states = ([.conditions[] | state] + (if .kind == "prohibition" then [permitted] else [] end))]
       | if length == 0 then "none" else
           (map("\(.id) \(.kind) [\(.ledger)]: \(.words | tojson)" + ([.states[] | "\n  \(.line)"] | join(""))) | join("\n"))
           + "\n" + (if any(.[].states[]; .ok | not) then "UNMET" else "OK" end)

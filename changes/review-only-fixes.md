@@ -1,6 +1,7 @@
 ### Added
 
 - `release --no-review`: releases a PR without a review when you ask for it. Every other check stays, the skip is recorded as a skip and holds for that head only, and the report says so.
+- `asks.sh allow`: when you ask for something a rule of yours leaves to you ("don't merge unless I ask"), your request is recorded as the exception for that action on that PR at that head, so `release` can merge it. A flat "never" still blocks.
 
 ### Changed
 
