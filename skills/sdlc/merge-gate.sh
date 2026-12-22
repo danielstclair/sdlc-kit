@@ -70,7 +70,13 @@ fi
 [ "${SDLC_MERGE_GATE:-}" = off ] && allow
 
 [ -n "$sel" ] || repo=""
-pr="$(cd "$(target_dir "$cwd" "$cmd" "")" 2>/dev/null && gh pr view ${sel:+"$sel"} ${repo:+--repo "$repo"} --json number,url,headRefOid,baseRefName 2>/dev/null)"
+pr=""
+if [ -n "$repo" ] && [[ $sel =~ ^[0-9]+$ ]]; then
+  pr="$(gh api "repos/$repo/pulls/$sel" --jq '{number,url:.html_url,headRefOid:.head.sha,baseRefName:.base.ref}' 2>/dev/null || true)"
+fi
+if [ -z "$pr" ]; then
+  pr="$(cd "$(target_dir "$cwd" "$cmd" "")" 2>/dev/null && gh pr view ${sel:+"$sel"} ${repo:+--repo "$repo"} --json number,url,headRefOid,baseRefName 2>/dev/null || true)"
+fi
 [ -n "$pr" ] || deny "could not resolve the PR this merges (${repo:-no repo}${sel:+ $sel}); the gate can't check it."
 n="$(jq -r .number <<<"$pr")" head="$(jq -r .headRefOid <<<"$pr")" base="$(jq -r .baseRefName <<<"$pr")"
 repo="$(jq -r '.url | capture("github\\.com/(?<r>[^/]+/[^/]+)/pull/").r' <<<"$pr")"

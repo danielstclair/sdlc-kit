@@ -212,8 +212,10 @@ cat > "$T/gatebin/gh" <<'EOF'
 jqx=. prev=
 for a in "$@"; do [ "$prev" = --jq ] && jqx=$a; prev=$a; done
 case "$*" in
-  "pr view"*) [ -n "${GATE_PR_FAIL:-}" ] && exit 1
+  "pr view"*) [ -n "${GATE_PR_FAIL:-}" ] || [ -n "${GATE_GRAPHQL_FAIL:-}" ] && exit 1
     echo "{\"number\":15,\"url\":\"https://github.com/example-org/demo-app/pull/15\",\"headRefOid\":\"${GATE_HEAD:-head1111}\",\"baseRefName\":\"${GATE_BASE:-build}\"}" | jq -r "$jqx" ;;
+  *pulls/*) [ -n "${GATE_PR_FAIL:-}" ] && exit 1
+    echo "{\"number\":15,\"html_url\":\"https://github.com/example-org/demo-app/pull/15\",\"head\":{\"sha\":\"${GATE_HEAD:-head1111}\"},\"base\":{\"ref\":\"${GATE_BASE:-build}\"}}" | jq -r "$jqx" ;;
   *compare/*) echo "{\"merge_base_commit\":{\"sha\":\"${GATE_MB:-mb000000}\"}}" | jq -r "$jqx" ;;
   "pr diff"*) printf 'diff --git a/x b/x\n--- a/x\n+++ b/x\n@@ -1 +1 @@\n-old\n+%s\n' "${GATE_CHANGE:-new}" ;;
   *branches/*) echo "{\"protected\":${GATE_PROTECTED:-false}}" | jq -r "$jqx" ;;
@@ -246,6 +248,7 @@ check "quoted subject does not hide the PR" 'gate "gh pr merge --subject \"fix 1
 bash $ASKS meet A1 1 example-org/demo-app#15 --sha head1111 --evidence "deep review" >/dev/null
 bash $ASKS meet A1 2 example-org/demo-app#15 --sha head1111 --evidence "ci pass" >/dev/null
 check "conditions met and reviewed → allowed" '[ -z "$(gate "gh pr merge 15 --squash")" ]'
+check "REST fallback resolves PR when GraphQL pr view fails" '[ -z "$(GATE_GRAPHQL_FAIL=1 gate "bash /p/skills/release/merge.sh example-org/demo-app 15 --head head1111")" ]'
 check "unresolvable PR → deny (fails closed)" 'GATE_PR_FAIL=1 gate "gh pr merge 15" | grep -q "could not resolve"'
 check "GraphQL merge mutation → deny" 'gate "gh api graphql -f query=\"mutation{mergePullRequest(input:{}){clientMutationId}}\"" | grep -q GraphQL'
 check "SDLC_MERGE_GATE=off in the hook env → allowed" '[ -z "$(GATE_HEAD=head9999 SDLC_MERGE_GATE=off gate "gh pr merge 15")" ]'
