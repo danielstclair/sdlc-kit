@@ -42,18 +42,18 @@ columns Backlog "To Do" "In Progress" "In Review" Done
 echo "# ready"
 { issue 8 "To Do" org/app ""; issue 5 "To Do" org/app P1; issue 7 "To Do" org/app P0; issue 2 Backlog org/app P0; issue 3 "To Do" org/other P0; } | jq -s '{items: .}' > "$T/items.json"
 echo '{"items":[{"title":"Idea","status":"To Do"},{"title":"Later","status":"Backlog"}]}' > "$T/drafts.json"
-out=$(bash "$B" "$T/app" ready factory 2>"$T/err")
+out=$(bash "$B" "$T/app" ready factory-ready 2>"$T/err")
 check "this repo's cards in the ready column, by priority then oldest" '[ "$(paste -sd" " - <<<"$out")" = "GH-7 GH-5 GH-8" ]'
-check "asks GitHub only for open issues with the label" 'grep -q "is:issue is:open label:\"factory\"" $T/gh.log'
+check "asks GitHub only for open issues with the label" 'grep -q "is:issue is:open label:\"factory-ready\"" $T/gh.log'
 check "names draft cards waiting there" 'grep -q "skip draft card \"Idea\"" $T/err && ! grep -q Later $T/err'
 config '{"tracker":"github","github":{"project":"org/3","ready":"backlog"}}'
-check "github.ready names another column" '[ "$(bash $B $T/app ready factory 2>/dev/null)" = GH-2 ]'
+check "github.ready names another column" '[ "$(bash $B $T/app ready factory-ready 2>/dev/null)" = GH-2 ]'
 config '{"tracker":"github","github":{"project":"org/3"}}'
 columns Icebox Done
-check "no ready column is an error, not everything" '! bash $B $T/app ready factory >$T/out 2>$T/err && [ ! -s $T/out ] && grep -q github.ready $T/err'
+check "no ready column is an error, not everything" '! bash $B $T/app ready factory-ready >$T/out 2>$T/err && [ ! -s $T/out ] && grep -q github.ready $T/err'
 columns Backlog Todo "In Progress" "In Review" Done
 touch "$T/noscope"
-check "an unreadable board is an error" '! bash $B $T/app ready factory 2>$T/err && grep -q "read:project" $T/err'
+check "an unreadable board is an error" '! bash $B $T/app ready factory-ready 2>$T/err && grep -q "read:project" $T/err'
 rm "$T/noscope"
 
 echo "# move"

@@ -49,12 +49,20 @@ Autonomous runs (`/sdlc` after its gate, `/sdlc chain` after its gate, and every
 
 ## Software factory
 
-`/sdlc on` in a repo (or with paths) turns the factory on for it; `/sdlc off` drains it, `/sdlc off now` stops it at once, `/sdlc status` shows it. While on, one background Claude Code session named `sdlc-factory` looks every 15 minutes for open tickets labelled `factory` in every watched repo, whatever its tracker, and runs them as factory-mode cooks under the [guards](#hooks-and-guards) with away mode on.
+`/sdlc on` in a repo (or with paths) turns the factory on for it; `/sdlc off` drains it, `/sdlc off now` stops it at once, `/sdlc status` shows it. While on, one background Claude Code session named `sdlc-factory` looks every 15 minutes for open tickets labelled `factory-ready` in every watched repo, whatever its tracker, and runs them as factory-mode cooks under the [guards](#hooks-and-guards) with away mode on.
 
 - The label is your approval, and only you apply it. Jira tickets must also be assigned to you and name the repo in their Pointers.
 - Two runs at a time (`MAX=1` to `MAX=3` changes it). Three different tickets in a row that need you drain it. There is no daily limit.
 - `/sdlc merge on` lets it merge its own ready PRs, when checks, required approvals, your recorded asks and any guard you switched on allow it. Off by default. It does not cut versions or watch deploys; `release` does.
 - State lives in `~/.claude/sdlc-factory`; [how it works](../skills/sdlc/factory.md#the-switch).
+
+### First run
+
+1. Set the repo's tracker in [`.claude/sdlc.json`](#github-projects), for GitHub `{ "tracker": "github" }`, plus `github.project` to use a board.
+2. Create a `factory-ready` label in that tracker and put it on one small, well-described ticket that hasn't been started. On a board, its card must be in the ready column.
+3. In a Claude Code session in the repo's main folder, type `/sdlc on MAX=1`. It prints a `claude attach <id>` command: run that in another terminal to watch.
+4. Follow it with `/sdlc status` or the dashboard. `needs-you` says what to fix; then `/sdlc retry <KEY>`.
+5. Review and merge the PR yourself, then `/sdlc off`. When that went well, label more tickets and run `/sdlc on MAX=2`.
 
 ## Codex
 
@@ -166,7 +174,7 @@ Repo config, in the target repo's `.claude/sdlc.json` (every key optional; `sdlc
 
 `github.project` (`owner/number`, from the board's URL) connects a GitHub Projects board; without it, GitHub tickets work from issues alone.
 
-- **Factory pickup:** only `factory`-labelled issues in the ready column (`github.ready`, else `Todo`, `To Do` or `Ready`), by the board's `Priority` field, then oldest. Set the same project in each repo it covers; an issue runs in its own repo. Draft cards can't carry labels, so the factory names them and moves on.
+- **Factory pickup:** only `factory-ready`-labelled issues in the ready column (`github.ready`, else `Todo`, `To Do` or `Ready`), by the board's `Priority` field, then oldest. Set the same project in each repo it covers; an issue runs in its own repo. Draft cards can't carry labels, so the factory names them and moves on.
 - **Card moves:** to In Progress when work starts, to the first column with "Review" in its name when the PR is ready, to Done when it is released or the factory merges it. Cards only move forward, and one with no matching column stays where it is.
 - Needs the `project` scope: `gh auth refresh -s project`.
 

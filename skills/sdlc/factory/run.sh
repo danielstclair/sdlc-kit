@@ -14,7 +14,7 @@ TERMINAL=" ready needs-you failed cancelled "
 AUTO_CLEARED=" ready cancelled "
 FACTORY=factory
 CHEF=sdlc-factory
-LABEL=factory
+LABEL=factory-ready
 STRIKES=3
 mkdir -p "$H/stage" "$H/runs" "$H/logs" "$H/expo" "$G"
 touch "$H/queue" "$H/history.jsonl"

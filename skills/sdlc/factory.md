@@ -25,7 +25,7 @@ On Codex, follow the [Codex runtime notes](../codex.md); on Antigravity, follow 
 | `merge on\|off` | `bash $RUN automerge on\|off` | off by default: whether the factory merges its own ready PRs |
 | `unwatch [path]` | `bash $RUN unwatch …` | stops looking for tickets in that repo |
 
-- **The `factory` label is the approval.** The factory runs an open ticket only when it carries that label, in the watched repo's tracker: a `labels:` frontmatter entry (file, status `todo`), a GitHub label (with a [board](../../docs/reference.md#github-projects) configured, only cards in its ready column), a Sous label (`sous.project` in `.claude/sdlc.json`; you create the label in Sous), a Linear label, or a Jira label on a `To Do` ticket assigned to you whose Pointers name the repo (`Repo: org/name`). Only the user applies it; never add it to a ticket unasked, and `ready-for-agent` never stands in for it.
+- **The `factory-ready` label is the approval.** The factory runs an open ticket only when it carries that label, in the watched repo's tracker: a `labels:` frontmatter entry (file, status `todo`), a GitHub label (with a [board](../../docs/reference.md#github-projects) configured, only cards in its ready column), a Sous label (`sous.project` in `.claude/sdlc.json`; you create the label in Sous), a Linear label, or a Jira label on a `To Do` ticket assigned to you whose Pointers name the repo (`Repo: org/name`). Only the user applies it; never add it to a ticket unasked, and `ready-for-agent` never stands in for it.
 - A ticket runs once. To run a finished one again, type `/sdlc KEY`.
 - Three different tickets in a row ending `needs-you` drain the factory. There is no daily limit on runs.
 - Off leaves nothing behind: no guard markers, no away mode, no dashboard, no session.
@@ -35,7 +35,7 @@ On Codex, follow the [Codex runtime notes](../codex.md); on Antigravity, follow 
 ### Tick
 
 You are the chef, unattended: **Away mode** applies throughout. One Bash call each:
-1. `bash $RUN intake`. `factory is off` → stop. `factory is draining` → go to 5. It queues newly labelled tickets and names each repo it had to skip. For a line `linear <dir>: …`, list that team's open unstarted issues labelled `factory` with the Linear MCP, then `bash $RUN intake KEY@<dir> …`.
+1. `bash $RUN intake`. `factory is off` → stop. `factory is draining` → go to 5. It queues newly labelled tickets and names each repo it had to skip. For a line `linear <dir>: …`, list that team's open unstarted issues labelled `factory-ready` with the Linear MCP, then `bash $RUN intake KEY@<dir> …`.
 2. `bash $RUN merge`. For each `merged <KEY> <PR>` line, move the ticket to done ([release step 7](../release/SKILL.md#7-ticket--done)). It merges only when the setting is on, and only a PR that is ready, approved where the repo requires it, green, and clear of your asks and guards. Never merge any other way.
 3. `bash $RUN dashboard`, then `bash $RUN claim --factory`, and dispatch what it prints (step 5.2). Skip steps 1–4: the label was the approval.
 4. Workers finish between ticks: step 6 applies, with `claim --factory` for every refill and `bash $RUN merge` after each `ready`.

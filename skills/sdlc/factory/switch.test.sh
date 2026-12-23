@@ -29,6 +29,7 @@ esac
 EOF
 cat > "$T/bin/gh" <<'EOF'
 #!/usr/bin/env bash
+echo "$*" >> "$T/gh.log"
 filter=. prev=
 for a in "$@"; do [ "$prev" = --jq ] && filter=$a; prev=$a; done
 case "$*" in
@@ -79,9 +80,10 @@ sleep 300 & owner=$!
 export SDLC_FACTORY_OWNER=$owner
 
 ticket 1 todo "ready-for-agent"
-ticket 2 todo "ready-for-agent, factory"
-ticket 10 todo "factory"
-ticket 3 "done" "factory"
+ticket 5 todo "factory"
+ticket 2 todo "ready-for-agent, factory-ready"
+ticket 10 todo "factory-ready"
+ticket 3 "done" "factory-ready"
 echo '[{"number":9,"createdAt":"2026-02-01"},{"number":4,"createdAt":"2026-01-01"}]' > "$T/issues.json"
 
 echo "# off by default"
@@ -108,13 +110,14 @@ echo '[{"id":"POT-9","status":"todo","priority":"none"},{"id":"POT-10","status":
 f intake >/dev/null
 check "takes only open labelled tickets, in order, from every tracker" '[ "$(keys)" = "LOCAL-2 LOCAL-10 GH-4 GH-9 PROJ-1 POT-10 POT-9" ]'
 check "Jira takes only your own tickets" 'grep -q "assignee = currentUser()" $T/jql.log'
+check "asks GitHub and Jira for the factory-ready label" 'grep -q -- "issue list --label factory-ready " $T/gh.log && grep -q "labels = \"factory-ready\"" $T/jql.log'
 check "a second tick adds nothing" 'f intake | grep -q "no new tickets"'
 echo '{"key":"GH-5","dir":"'"$T/hub2"'"}' >> "$H/history.jsonl"; echo '{"key":"POT-11","dir":"/elsewhere"}' >> "$H/history.jsonl"
 echo '[{"number":5,"createdAt":"2026-03-01"}]' > "$T/issues.json"; echo '[{"id":"POT-11","status":"todo","priority":"none"}]' > "$T/sous.json"
 f intake >/dev/null
 check "a finished ticket is not taken again; the same issue number in another repo is" 'grep -q "^GH-5	$T/hub	" $H/queue && ! grep -q POT-11 $H/queue'
 echo 'boom' > "$T/jira.json"
-check "one failing tracker is named and does not stop the rest" 'ticket 11 todo factory; out=$(f intake 2>&1); grep -q "skip $T/jira: boom" <<<"$out" && grep -q "^LOCAL-11" $H/queue'
+check "one failing tracker is named and does not stop the rest" 'ticket 11 todo factory-ready; out=$(f intake 2>&1); grep -q "skip $T/jira: boom" <<<"$out" && grep -q "^LOCAL-11" $H/queue'
 echo '[]' > "$T/jira.json"
 
 echo "# claim"
