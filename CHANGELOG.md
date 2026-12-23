@@ -4,6 +4,11 @@ All notable changes to sdlc-kit. Format follows [Keep a Changelog](https://keepa
 
 ## Unreleased
 
+## 0.31.2 - 2026-12-23
+
+### Fixed
+- `/sdlc on` no longer fails with "Added folder not trusted: ~/.claude/sdlc-factory".
+
 ## 0.31.1 - 2026-12-23
 
 ### Added
