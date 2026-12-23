@@ -4,6 +4,30 @@ All notable changes to sdlc-kit. Format follows [Keep a Changelog](https://keepa
 
 ## Unreleased
 
+## 0.30.0 - 2026-12-23
+
+### Added
+- Native Antigravity (`agy`) plugin support: `.antigravity-plugin/plugin.json`, root `hooks.json`, Antigravity runtime support in `guard.sh`, `merge-gate.sh`, `asks.sh`, `on-pr-create.sh` and `factory/run.sh`, native Antigravity subagent frontmatter in `agents/*.md` (keeping Claude Code agent definitions in `.claude-plugin/agents/*.md`), and `skills/antigravity.md` runtime notes.
+- `guards`: a switch for every guard, one by one or all at once (`/sdlc-kit:guards off push`, `on review`, `off all`, `reset`), live from the next tool call. An unattended run can't switch its own guards off.
+- `release --no-review`: releases a PR without a review when you ask for it. Every other check stays, the skip is recorded as a skip and holds for that head only, and the report says so.
+- `asks.sh allow`: when you ask for something a rule of yours leaves to you ("don't merge unless I ask"), your request is recorded as the exception for that action on that PR at that head, so `release` can merge it. A flat "never" still blocks.
+- `taste-test`: audits a feature or a whole app the way a user meets it. Maps journeys and alternate branches, checks function, UX and accessibility, tracks coverage in `.audits/`, compares runs to catch regressions, and writes a self-contained `report.html` with an ordered action plan. Read-only unless you ask for `fix`.
+
+### Changed
+- `implement`: one human gate, the plan. Commits without asking; base branch and test command are asked only when they can't be detected. Step 10 reports and points at `/deliver`.
+- `deliver`: runs the resolved checks without confirming them. Chained from `implement`, it opens the PR as a draft instead of gating on the preview; unattended runs still open it ready.
+- `pr-feedback`: bot-only feedback applies the default verdicts without the gate.
+- `prove-it`: keeps an essential proof spec in the e2e suite without asking.
+- `check-pr` hook: a one-line hint after `gh pr create` instead of a question.
+- The merge gate is off by default. Switch on `asks` (merges must meet the conditions you recorded) and `review` (merges into the default or a protected branch need a review) separately: `/sdlc-kit:guards on asks review` restores the old behavior.
+- `release` requires a review only while the `review` guard is on; with it off, it marks unreviewed PRs "no review" in the table and the report.
+- `release`: reviews whatever commits on a PR have not been reviewed yet, before merging. After fixes are pushed, that is the fix commits, not the whole PR; merges of the base branch are left out and the earlier review's open high findings are rechecked. Rewritten history gets a full review.
+- `agent-team --away`, `/sdlc chain` and factory guards cover only the Claude Code session that armed them. Another session in the same repo can push, open and release PRs as normal. A factory run's own ticket branch stays guarded for every session, and runs armed without a session id (Codex, Antigravity) still guard the whole repo.
+
+### Fixed
+- The merge gate resolves a PR through the REST API first, so a merge is no longer refused when only `gh pr view` (GraphQL) fails.
+- `check-pr`: a 403 from the branch rules API (private repos on a free plan) no longer counts as a required check.
+
 ## 0.29.0 - 2026-12-18
 
 ### Added
