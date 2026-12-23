@@ -4,6 +4,14 @@ All notable changes to sdlc-kit. Format follows [Keep a Changelog](https://keepa
 
 ## Unreleased
 
+## 0.31.1 - 2026-12-23
+
+### Added
+- A first-run guide for the software factory in `docs/reference.md`.
+
+### Changed
+- The label that lets the software factory run a ticket is now `factory-ready`, not `factory`. Relabel tickets you had marked for it.
+
 ## 0.31.0 - 2026-12-23
 
 ### Added
