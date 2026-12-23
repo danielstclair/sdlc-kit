@@ -1,7 +1,7 @@
 ---
 name: sdlc
 description: "The one front door: take a ticket, a description or an @file from ticket to reviewed PR with one approval gate, the ticket preview (plus the few questions listed under Hard stops). Then implement in a worktree, deliver, and fix CI and review feedback unattended. Typed with several tickets, runs them in parallel (factory mode); typed `chain <task>`, chains skills for one task; only research, a spike, or work the user says needs no ticket or no PR goes to agent-team. Local markdown, Jira, Linear, GitHub or Sous."
-argument-hint: "[KEY | @ticket.md | EPIC-KEY | \"what to build\"] | [--away] [MAX=n] KEY[@/repo/path]... | chain <task> | status | retry KEY | cancel KEY | clear | resume | away off"
+argument-hint: "[KEY | @ticket.md | EPIC-KEY | \"what to build\"] | [--away] [MAX=n] KEY[@/repo/path]... | on [MAX=n] [/repo/path...] | off [now] | merge on|off | unwatch [/repo/path] | chain <task> | status | retry KEY | cancel KEY | clear | resume | away off"
 when_to_use:
   - /sdlc
   - ticket to PR
@@ -19,8 +19,9 @@ On Codex, follow the [Codex runtime notes](../codex.md); on Antigravity, follow 
 
 | How you got here | Arguments | Do |
 |---|---|---|
-| The user's own message is `/sdlc` or `/sdlc-kit:sdlc` | exactly `status`, `clear`, `resume`, `away off`, `retry <KEY>` or `cancel <KEY>` | Read [`factory.md`](factory.md), follow it, stop reading here |
-| same | only items (bare keys, `KEY@/abs/path`, separately quoted descriptions) plus optional `--away` / `MAX=n`, and: two or more items, or one `KEY@/abs/path`, or `--away` or `MAX=n` given | same |
+| The user's own message is `/sdlc` or `/sdlc-kit:sdlc` | exactly `status`, `clear`, `resume`, `away off`, `retry <KEY>`, `cancel <KEY>`, `on` (plus optional `MAX=n` and repo paths), `off`, `off now`, `merge on`, `merge off` or `unwatch` (plus an optional path) | Read [`factory.md`](factory.md), follow it, stop reading here |
+| The factory session's loop, or the user's own message | exactly `tick` | Read [`factory.md`](factory.md), follow its **Tick**, stop reading here. It does nothing while the factory is off |
+| The user's own message is `/sdlc` or `/sdlc-kit:sdlc` | only items (bare keys, `KEY@/abs/path`, separately quoted descriptions) plus optional `--away` / `MAX=n`, and: two or more items, or one `KEY@/abs/path`, or `--away` or `MAX=n` given | same |
 | same | exactly one bare Jira key whose issue type is `Epic` | **Epic** below |
 | The user's own message is `/sdlc chain <task>` or `/sdlc-kit:sdlc chain <task>` | the task in plain words | Read [`chain.md`](chain.md) with the task, follow it, stop reading here |
 | A factory worker prompt (`Factory run. Cook <KEY> in repo <dir>.`) | — | Single-ticket run, as a factory run |
@@ -136,7 +137,7 @@ Above any preview's reply line, add: `Approving starts the autonomous run: imple
 
 - **Create mode** (description): apply `create-ticket` in create mode, unchanged. Its preview always shows here, even when the user asked to create: it is the run's gate, not a creation gate (`create-ticket` **Approval**). Capture the new key.
 - **Check mode** (key): load the ticket with `acli jira workitem view <KEY> --fields summary,description,labels --json | jq -r -f ${CLAUDE_PLUGIN_ROOT}/skills/fetch-ticket/adf.jq` (Linear: `get_issue`; GitHub: `bash ${CLAUDE_PLUGIN_ROOT}/skills/fetch-ticket/gh-issue.sh <KEY>`; Sous: `mcp__sous__get_task`, its `notes` are the description; file: `bash ${CLAUDE_PLUGIN_ROOT}/skills/sdlc/ticket-file.sh <REPO> show <KEY>`, minus its frontmatter) and run `create-ticket`'s **Readiness** (pre-checks, classify, label) and quality gate on its description. `ready-for-human` → ask (AskUserQuestion: "<KEY> is ready-for-human: <reason>." run it anyway / stop); run it anyway relabels it `ready-for-agent`, stop runs `stage.sh stopped <KEY>`. Passes → phase 2, no gate. Fails → apply `create-ticket` update mode with the "restructure to template" target, keeping existing content; its preview is the gate.
-- **Factory run** (the factory worker prompt says so): the factory's gate phase already approved this ticket, and that approval is also the permission for any `Verified by: manual` AC it contains. Load it and go to phase 2; never run the quality gate or show a preview. A ticket labelled `ready-for-human` (relabelled since it was queued) is a hard stop: blocker `<KEY> is ready-for-human: <reason from Open questions>`, fix `decide it, relabel ready-for-agent, then /sdlc retry <KEY>`.
+- **Factory run** (the factory worker prompt says so): the factory's gate phase, or the `factory` label the user put on it, already approved this ticket, and that approval is also the permission for any `Verified by: manual` AC it contains. Load it and go to phase 2; never run the quality gate or show a preview. A ticket labelled `ready-for-human` (relabelled since it was queued) is a hard stop: blocker `<KEY> is ready-for-human: <reason from Open questions>`, fix `decide it, relabel ready-for-agent, then /sdlc retry <KEY>`.
 
 ### 2. Implement — `implement --worktree`
 

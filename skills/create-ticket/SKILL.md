@@ -130,6 +130,7 @@ Run in Create step 1, and from `sdlc` check mode on an existing ticket. Not for 
 3. **Bug reproduces?** Bugs only: run the repro through the scoped test command (or the Steps to reproduce command). It passes → the bug isn't shown yet; ask before writing it up.
 
 **Classify**, then label the ticket with the kit-owned label (create the label when the tracker lacks it):
+- `factory` is not a readiness label: it is the user's go-ahead for the [software factory](../sdlc/factory.md#the-switch) to run the ticket. Add it only when the user asks for it on that ticket.
 - `ready-for-agent`: every AC's behavior is decided, nothing open blocks an AC, and the work stays inside the repo with the access an agent has.
 - `ready-for-human`: anything else — a product or design call, access or credentials, coordination outside the repo, or a pre-check hit the user kept. Put the reason in `## Open questions`.
 

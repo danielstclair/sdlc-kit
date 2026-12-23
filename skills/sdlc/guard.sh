@@ -7,6 +7,7 @@
 # (in-session workers share the parent's cwd). Also active anywhere in a repo with a factory-<KEY>.run marker (also
 # from `claim`), so a cook's `gh … --repo` call from the parent's checkout is still checked. Silent otherwise.
 # The repo-wide markers (.run, .away) hold the arming Claude Code session's id on line 2 and cover only that session;
+# a gh call naming a run's repo (--repo, a PR URL, repos/…) from the arming session is covered wherever its cwd is;
 # with no id on either side (Codex, Antigravity, older markers) they cover every session in the repo.
 # Markers live outside .git. Away and stc-mode runs get the full checks below too.
 # Each check belongs to a named guard (merge, pr, push, rebase, files, rules) that guards/guards.sh switches on or off;
@@ -98,6 +99,7 @@ deny() {
 
 if [ ! -f "$mark.unattended" ]; then
   factory="$(repo_marker "$dir" 'factory-*.run' "$session")"
+  [ -n "$factory" ] || [ "$tool" != Bash ] || factory="$(named_repo_marker "$cmd" "$session")"
   if [ -n "$factory" ]; then
     key="${factory##*/factory-}"; key="${key%.run}"
     mark="$G/$key"
@@ -128,6 +130,7 @@ fi
 case "$tool" in
   Bash)
     grep -qE 'guards\.sh["'\'']? +(off|reset)' <<<"$cmd" && decide deny "switching guards off during a run" "Only the user does this, from their own terminal or a session with no run armed."
+    grep -qE 'factory/run\.sh["'\'']? +(on|automerge +on)([[:space:]]|$)' <<<"$cmd" && decide deny "switching the factory or its merge setting on during a run" "Only the user does this, from their own terminal or a session with no run armed."
     grep -qE 'gh +pr +merge' <<<"$cmd" && deny merge "merging a PR"
     grep -qE 'gh +api\b.*pulls/[0-9]+/merge' <<<"$cmd" && deny merge "merging a PR via the API"
     grep -qE "$GIT_OPTS +(rebase|pull +(.* )?(--rebase|-r)\b)" <<<"$cmd" && deny rebase "rebasing (factory runs sync with git merge origin/<base>)"

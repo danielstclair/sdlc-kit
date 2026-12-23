@@ -218,7 +218,7 @@ function render(s) {
   const n = st => tickets.filter(t => st.includes(t.stage)).length;
   const live = tickets.filter(t => !TERMINAL.has(t.stage) && t.stage !== 'queued').length;
   $('pulse').className = `pulse ${s.runner ? 'on' : ''}`;
-  $('sub').textContent = `${s.runner ? `Runner live · ${live}/${s.max} slots busy` : 'Runner idle'}${s.away ? ' · away mode' : ''} · updated ${new Date().toLocaleTimeString()}`;
+  $('sub').textContent = `${s.runner ? `Runner live · ${live}/${s.max} slots busy` : 'Runner idle'}${s.mode && s.mode !== 'off' ? ` · factory ${s.mode}` : ''}${s.away ? ' · away mode' : ''} · updated ${new Date().toLocaleTimeString()}`;
   $('counts').replaceChildren(
     h('div', { className: 'count live' }, h('b', { textContent: live }), h('span', { textContent: 'running' })),
     h('div', { className: 'count' }, h('b', { textContent: n(['queued']) }), h('span', { textContent: 'queued' })),

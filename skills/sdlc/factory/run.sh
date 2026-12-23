@@ -12,6 +12,10 @@ STALE="${SDLC_FACTORY_STALE:-7200}"
 CLEAR_AFTER="${SDLC_FACTORY_CLEAR_AFTER:-86400}"
 TERMINAL=" ready needs-you failed cancelled "
 AUTO_CLEARED=" ready cancelled "
+FACTORY=factory
+CHEF=sdlc-factory
+LABEL=factory
+STRIKES=3
 mkdir -p "$H/stage" "$H/runs" "$H/logs" "$H/expo" "$G"
 touch "$H/queue" "$H/history.jsonl"
 [ -f "$H/repos.json" ] || echo '{}' > "$H/repos.json"
@@ -23,6 +27,8 @@ in_queue() { cut -f1 "$H/queue" | grep -qx "$1"; }
 dir_of() { awk -F'\t' -v k="$1" '$1 == k { d = $2 } END { print d }' "$H/queue"; }
 max() { cat "$H/max" 2>/dev/null || echo 2; }
 is_away() { [ -f "$H/away" ]; }
+mode() { cat "$H/mode" 2>/dev/null || echo off; }
+batch_of() { awk -F'\t' -v k="$1" '$1 == k { b = $3 } END { print b }' "$H/queue"; }
 mtime() { stat -f %m "$1" 2>/dev/null || stat -c %Y "$1" 2>/dev/null || echo 0; }
 
 # The Claude Code process running the calling session: its workers die with it.
@@ -36,13 +42,18 @@ claude_pid() {
   done
 }
 
-# A claimed run is live while its session's claude process is; without a known owner,
-# while its stage file changed in the last $STALE seconds.
+session_running() { [ -n "$1" ] && claude agents --json 2>/dev/null | jq -e --arg s "$1" 'any(.[]; .sessionId == $s)' >/dev/null 2>&1; }
+
+# A claimed run is live while its session's claude process is. Without a known owner, or when a background session
+# moved to a new process (its workers carry over), while its stage file changed in the last $STALE seconds.
 # ponytail: heartbeat = stage transitions only; a single stage longer than $STALE looks orphaned.
 live() {
   local owner
   owner=$(jq -r '.owner // empty' "$H/runs/$1.json" 2>/dev/null)
-  if [ -n "$owner" ]; then alive "$owner"; return; fi
+  if [ -n "$owner" ]; then
+    alive "$owner" && return
+    session_running "$(jq -r '.session // empty' "$H/runs/$1.json" 2>/dev/null)" || return 1
+  fi
   [ $(($(date +%s) - $(mtime "$H/stage/$1"))) -lt "$STALE" ]
 }
 
@@ -73,9 +84,9 @@ write_state() {
     jq -n --arg key "$key" --arg dir "$dir" --arg batch "$batch" --arg url "$url" --arg stage "$(stage_of "$key")" --slurpfile r "$run" \
       '{key: $key, dir: $dir, repo: ($dir | split("/") | last), batch: $batch, url: (if $url == "" then null else $url end)}
         + ($r[0] // {}) + {stage: $stage}'
-  done < "$H/queue" | jq -s --slurpfile hist "$H/history.jsonl" --argjson max "$(max)" --argjson clear_after "$CLEAR_AFTER" --argjson away "$(is_away && echo true || echo false)" \
+  done < "$H/queue" | jq -s --slurpfile hist "$H/history.jsonl" --argjson max "$(max)" --argjson clear_after "$CLEAR_AFTER" --argjson away "$(is_away && echo true || echo false)" --arg mode "$(mode)" \
       --argjson runner "$([ -n "$(active)" ] && echo true || echo false)" \
-      '{now: now, max: $max, clear_after: $clear_after, away: $away, runner: $runner, tickets: ., history: $hist}' > "$H/state.json.$$" \
+      '{now: now, max: $max, clear_after: $clear_after, away: $away, mode: $mode, runner: $runner, tickets: ., history: $hist}' > "$H/state.json.$$" \
     && mv "$H/state.json.$$" "$H/state.json"
 }
 
@@ -131,9 +142,9 @@ archive() {
   local field=$1 list=$2 col tmp
   [ "$field" = key ] && col=1 || col=3
   lock
-  jq -c --arg f "$field" --arg l "$list" '.tickets[] | select(.[$f] as $x | $l | split("\n") | index($x))' "$H/state.json" >> "$H/history.jsonl"
   tmp=$(mktemp "$H/queue.XXXXXX")
-  awk -F'\t' -v c="$col" -v l="$list" 'BEGIN { n = split(l, a, "\n"); for (i = 1; i <= n; i++) d[a[i]] = 1 } !($c in d)' "$H/queue" > "$tmp" \
+  LIST=$list awk -F'\t' -v c="$col" 'BEGIN { n = split(ENVIRON["LIST"], a, "\n"); for (i = 1; i <= n; i++) d[a[i]] = 1 } !($c in d)' "$H/queue" > "$tmp" \
+    && jq -c --arg f "$field" --arg l "$list" '.tickets[] | select(.[$f] as $x | $l | split("\n") | index($x))' "$H/state.json" >> "$H/history.jsonl" \
     && mv "$tmp" "$H/queue"
   unlock
 }
@@ -150,7 +161,14 @@ auto_clear() {
 
 # Prints KEY<TAB>dir for each queued key this session may start now, up to MAX live runs machine-wide.
 # Runs orphaned by a dead session (crash, reboot, closed terminal) go back to the queue first.
+# `claim --factory` is the factory chef's: it takes only tickets intake queued, and nothing unless the factory is on.
+# Any other claim leaves those alone.
 claim() {
+  local chef=
+  if [ "${1:-}" = --factory ]; then
+    chef=1; shift
+    [ "$(mode)" = on ] || { echo "factory is $(mode): nothing claimed" >&2; return; }
+  fi
   if [ -n "${1:-}" ]; then
     local m=$1; [ "$m" -gt 3 ] && m=3; [ "$m" -lt 1 ] && m=1
     echo "$m" > "$H/max"
@@ -166,8 +184,9 @@ claim() {
   for key in $(cut -f1 "$H/queue"); do
     [ "$running" -lt "$(max)" ] || break
     [ "$(stage_of "$key")" = queued ] || continue
-    jq -n --arg o "$owner" --arg k "$key" \
-      '{started: now, owner: (if $o == "" then null else ($o | tonumber) end),
+    if [ "$(batch_of "$key")" = "$FACTORY" ]; then [ -n "$chef" ] || continue; else [ -z "$chef" ] || continue; fi
+    jq -n --arg o "$owner" --arg k "$key" --arg s "${CLAUDE_CODE_SESSION_ID:-}" \
+      '{started: now, owner: (if $o == "" then null else ($o | tonumber) end), session: (if $s == "" then null else $s end),
         resume: "SendMessage to cook-\($k), or /sdlc retry \($k)"}' > "$H/runs/$key.json"
     disarm "$key"
     rm -f "$G/$key.denied" "$H/expo/$key".*
@@ -226,8 +245,21 @@ finish() {
     bash "$PLUGIN_ROOT/skills/sdlc/patch-id.sh" clear "$key"
     [[ $pr =~ github\.com/([^/]+/[^/]+)/pull/([0-9]+) ]] && bash "$PLUGIN_ROOT/skills/check-pr/ci.sh" sig-clear "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}"
   fi
+  strike "$key"
   write_state
   echo "$key $(stage_of "$key")"
+  drained && echo "factory drained: report, then run settle"
+  return 0
+}
+
+# Drains the factory once $STRIKES different tickets in a row needed the user.
+strike() {
+  [ "$(mode)" = on ] && [ "$(batch_of "$1")" = "$FACTORY" ] || return 0
+  if [ "$(stage_of "$1")" = ready ]; then rm -f "$H/strikes"; return; fi
+  grep -qx "$1" "$H/strikes" 2>/dev/null || echo "$1" >> "$H/strikes"
+  [ "$(wc -l < "$H/strikes")" -ge "$STRIKES" ] || return 0
+  echo draining > "$H/mode"
+  echo "$STRIKES tickets in a row need you ($(paste -sd' ' "$H/strikes")): factory draining"
 }
 
 # stdin: the cook's AT-THE-PASS line. Writes what the expediter reads and prints its prompt paths.
@@ -288,13 +320,17 @@ repo() {
   return 1
 }
 
-enqueue() {
-  local batch arg key dir
-  batch=$(date +%Y%m%d-%H%M%S)
+enqueue() { enqueue_as "$(date +%Y%m%d-%H%M%S)" "$@"; }
+
+enqueue_as() {
+  local batch=$1 arg key dir main
+  shift
   lock
   for arg in "$@"; do
     key=${arg%%@*} dir=${arg#*@}
     [ -d "$dir" ] || { echo "skip $key: no repo dir in $arg"; continue; }
+    main=$(main_checkout "$dir")
+    [ "$dir" -ef "$main" ] || dir=$main
     in_queue "$key" && { echo "skip $key: already queued (use retry)"; continue; }
     printf '%s\t%s\t%s\n' "$key" "$dir" "$batch" >> "$H/queue"
     rm -f "$H/runs/$key.json" "$H/expo/$key".*
@@ -307,6 +343,7 @@ enqueue() {
 
 status() {
   write_state
+  factory_status
   echo "live runs: $(active | wc -l | tr -d ' ') (max $(max))$(is_away && echo ' · away mode')"
   alive "$(cat "$H/dashboard.pid" 2>/dev/null)" && echo "dashboard: $(cat "$H/dashboard.url")"
   jq -r '.now as $now | ["KEY", "REPO", "STAGE", "ELAPSED", "PR", "CI", "NEXT"],
@@ -323,6 +360,11 @@ retry() {
   local stage; stage=$(stage_of "$key")
   [ "$stage" != queued ] && ! is_terminal "$stage" && live "$key" && { echo "$key is running; cancel it first"; exit 1; }
   rm -f "$H/runs/$key.json" "$H/expo/$key".*
+  if [ "$(batch_of "$key")" = "$FACTORY" ] && [ "$(mode)" = off ]; then
+    lock
+    awk -F'\t' -v OFS='\t' -v k="$key" '$1 == k { $3 = "retry" } 1' "$H/queue" > "$H/queue.tmp" && mv "$H/queue.tmp" "$H/queue"
+    unlock
+  fi
   echo queued > "$H/stage/$key"
   write_state
   echo "requeued $key"
@@ -347,12 +389,220 @@ away() {
       for key in $(active); do touch "$G/$key.away"; done
       echo "away mode on: repo ask rules now deny; runs that hit one end needs-you" ;;
     off)
+      [ "$(mode)" = off ] || { echo "away mode stays on while the factory is $(mode)"; return; }
       rm -f "$H/away"
       for key in $(cut -f1 "$H/queue"); do rm -f "$G/$key.away"; done
       echo "away mode off" ;;
     *) is_away && echo "away mode on" || echo "away mode off" ;;
   esac
   write_state
+}
+
+# --- the switch: on | off [now] | settle, and what the chef runs each tick: intake, claim --factory, merge ---
+
+chef_row() {
+  [ -s "$H/chef" ] && claude agents --json --all 2>/dev/null | jq -ce --arg id "$(cat "$H/chef")" 'first(.[] | select(.id == $id))' 2>/dev/null
+}
+chef_running() { chef_row | jq -e '.pid' >/dev/null 2>&1; }
+
+start_chef() {
+  local out id
+  # shellcheck disable=SC2046
+  out=$(cd "$(head -1 "$H/watch")" && claude --bg --name "$CHEF" "/loop 15m /sdlc-kit:sdlc tick" --add-dir "$H" $(cat "$H/watch") 2>&1) \
+    && id=$(sed -nE 's/.*backgrounded[^0-9a-f]+([0-9a-f]{6,}).*/\1/p' <<<"$out" | head -1) && [ -n "$id" ] \
+    || { echo "could not start the factory session: $out" >&2; return 1; }
+  echo "$id" > "$H/chef"
+  echo "factory session started: claude attach $id"
+}
+
+# Deletes the session (its transcript stays): a stopped one hands its running workers to the next process.
+stop_chef() {
+  local id
+  id=$(cat "$H/chef" 2>/dev/null)
+  [ -n "$id" ] || return 0
+  if chef_row >/dev/null; then
+    claude stop "$id" >/dev/null 2>&1
+    claude rm "$id" >/dev/null 2>&1
+    chef_row >/dev/null && { echo "could not remove the factory session: run claude rm $id" >&2; return 1; }
+  fi
+  rm -f "$H/chef"
+}
+
+stop_dashboard() {
+  local pid
+  pid=$(cat "$H/dashboard.pid" 2>/dev/null)
+  [ -n "$pid" ] && ps -o command= -p "$pid" 2>/dev/null | grep -qF "http.server" && kill "$pid"
+  rm -f "$H/dashboard.pid" "$H/dashboard.url"
+}
+
+factory_keys() { awk -F'\t' -v b="$FACTORY" '$3 == b { print $1 }' "$H/queue"; }
+factory_live() { active | grep -xF -f <(factory_keys); }
+drained() { [ "$(mode)" = draining ] && [ -z "$(factory_live)" ]; }
+
+on() {
+  local dirs=() arg dir slots=
+  for arg in "$@"; do
+    case "$arg" in MAX=*) slots=${arg#MAX=} ;; *) dirs+=("$arg") ;; esac
+  done
+  [[ $slots =~ ^[1-3]?$ ]] || { echo "MAX must be 1, 2 or 3" >&2; return 2; }
+  [ ${#dirs[@]} -gt 0 ] || dirs=("$PWD")
+  for dir in "${dirs[@]}"; do
+    git -C "$dir" rev-parse --git-dir >/dev/null 2>&1 || { echo "$dir is not a git repo" >&2; return 1; }
+    [[ $dir != *[[:space:]]* ]] || { echo "$dir: paths with spaces are not supported" >&2; return 1; }
+  done
+  for dir in "${dirs[@]}"; do
+    dir=$(main_checkout "$dir")
+    grep -qxF "$dir" "$H/watch" 2>/dev/null || echo "$dir" >> "$H/watch"
+  done
+  if [ -n "$slots" ]; then echo "$slots" > "$H/max"; elif [ "$(mode)" = off ]; then echo 2 > "$H/max"; fi
+  rm -f "$H/strikes"
+  chef_running || { stop_chef && start_chef; } || return 1
+  echo on > "$H/mode"
+  away on >/dev/null
+  write_state
+  factory_status
+}
+
+off() {
+  local key
+  [ "$(mode)" != off ] || { echo "factory is off"; return; }
+  echo draining > "$H/mode"
+  if [ "${1:-}" = now ]; then
+    stop_chef || return 1
+    for key in $(factory_keys); do
+      is_terminal "$(stage_of "$key")" || { disarm "$key"; echo queued > "$H/stage/$key"; }
+    done
+  fi
+  write_state
+  if drained; then settle; else echo "factory draining: finishing $(factory_live | paste -sd' ' -), then off (off now stops them)"; fi
+}
+
+# Everything a drained factory leaves behind: markers, away mode, dashboard, and last the session this may run in.
+settle() {
+  local key
+  drained || { echo "factory is $(mode)$(factory_live | sed 's/^/, still running /' | paste -sd' ' -)"; return 1; }
+  for key in $(factory_keys); do
+    is_terminal "$(stage_of "$key")" || echo queued > "$H/stage/$key"
+    disarm "$key"
+  done
+  rm -f "$H/mode" "$H/strikes"
+  away off >/dev/null
+  stop_dashboard
+  write_state
+  echo "factory off"
+  stop_chef
+}
+
+unwatch() {
+  local dir
+  dir=$(main_checkout "${1:-$PWD}")
+  grep -qxF "$dir" "$H/watch" 2>/dev/null || { echo "not watching $dir"; return 1; }
+  grep -vxF "$dir" "$H/watch" > "$H/watch.tmp"
+  mv "$H/watch.tmp" "$H/watch"
+  echo "stopped watching $dir"
+}
+
+factory_status() {
+  [ "$(mode)" != off ] || { echo "factory: off"; return; }
+  local dir
+  echo "factory: $(mode) · session $(chef_running && echo running || echo "not running (/sdlc on restarts it)") · merge $([ -f "$H/automerge" ] && echo on || echo off)"
+  while read -r dir; do echo "  watching $dir ($(bash "$PLUGIN_ROOT/skills/sdlc/tracker.sh" "$dir"))"; done < "$H/watch"
+}
+
+origin_repo() { git -C "$1" remote get-url origin 2>/dev/null | sed -E 's#^.*[:/]([^/]+/[^/]+)$#\1#; s#\.git$##'; }
+
+# Prints the keys of DIR's open tickets carrying the factory label, most urgent first, then oldest.
+labelled() {
+  local dir=$1 tracker project sous_bin out
+  tracker=$(bash "$PLUGIN_ROOT/skills/sdlc/tracker.sh" "$dir")
+  case "$tracker" in
+    file) bash "$PLUGIN_ROOT/skills/sdlc/ticket-file.sh" "$dir" labelled "$LABEL" ;;
+    github)
+      if jq -e '.github.project' "$dir/.claude/sdlc.json" >/dev/null 2>&1; then
+        bash "$PLUGIN_ROOT/skills/sdlc/board.sh" "$dir" ready "$LABEL"
+        return
+      fi
+      out=$(cd "$dir" && gh issue list --label "$LABEL" --state open --limit 100 --json number,createdAt --jq 'sort_by(.createdAt)[] | "GH-\(.number)"' 2>&1) \
+        && echo "$out" || { echo "skip $dir: $out" >&2; return 1; } ;;
+    jira)
+      out=$(acli jira workitem search --jql "labels = \"$LABEL\" AND statusCategory = \"To Do\" AND assignee = currentUser() ORDER BY priority DESC, created ASC" --fields key,summary,description --json --paginate 2>&1) \
+        && jq -e 'type == "array"' >/dev/null 2>&1 <<<"$out" || { echo "skip $dir: $out" >&2; return 1; }
+      jq -r --arg repo "$(origin_repo "$dir")" '.[] | . as $t
+        | [.fields.description | .. | objects | select(.type == "paragraph" or .type == "listItem") | [.. | .text? // empty] | join("")]
+        | if any(.[]; test("^\\s*Repo:\\s*(https://github[.]com/)?\($repo | gsub("[.]"; "[.]"))/?(\\s|$)"; "i")) then $t.key else empty end' <<<"$out" ;;
+    sous)
+      project=$(jq -r '.sous.project // empty' "$dir/.claude/sdlc.json" 2>/dev/null)
+      [ -n "$project" ] || project=$(sed -nE 's/^[-* ]*Sous project:[* ]*([A-Z0-9]+).*/\1/p' "$dir/AGENTS.md" "$dir/CLAUDE.md" 2>/dev/null | head -1)
+      [ -n "$project" ] || { echo "skip $dir: no sous.project in .claude/sdlc.json" >&2; return 1; }
+      sous_bin=$(command -v sous || ls "$HOME/Applications/Sous.app/Contents/Helpers/sous" /Applications/Sous.app/Contents/Helpers/sous 2>/dev/null | head -1)
+      out=$("$sous_bin" tasks "$project" --label "$LABEL" 2>&1) || { echo "skip $dir: $out" >&2; return 1; }
+      jq -r '{"urgent": 0, "high": 1, "medium": 2, "low": 3} as $rank
+        | map(select(.status == "todo" or .status == "backlog")) | sort_by($rank[.priority] // 4, (.id | capture("(?<n>[0-9]+)$").n | tonumber))[] | .id' <<<"$out" ;;
+    linear) echo "linear $dir: list it with the Linear MCP" >&2; return 1 ;;
+  esac
+}
+
+# A ticket runs once: GitHub numbers repeat across repos, every other key is unique.
+seen() {
+  in_queue "$1" || jq -e --arg k "$1" --arg d "$2" 'select(.key == $k and (($k | startswith("GH-") | not) or .dir == $d))' "$H/history.jsonl" 2>/dev/null | grep -q .
+}
+
+# Queues labelled tickets the factory has not run yet, from every watched repo, or the KEY@DIR ones given.
+intake() {
+  [ "$(mode)" = on ] || { echo "factory is $(mode)"; return; }
+  local found=("$@") fresh=() dir key arg
+  if [ ${#found[@]} -eq 0 ]; then
+    while read -r dir; do
+      for key in $(labelled "$dir"); do found+=("$key@$dir"); done
+    done < "$H/watch"
+  fi
+  for arg in "${found[@]+"${found[@]}"}"; do seen "${arg%%@*}" "${arg#*@}" || fresh+=("$arg"); done
+  if [ ${#fresh[@]} -gt 0 ]; then enqueue_as "$FACTORY" "${fresh[@]}"; else echo "no new tickets"; fi
+}
+
+automerge() {
+  case "${1:-}" in
+    on) touch "$H/automerge" ;;
+    off) rm -f "$H/automerge" ;;
+    "") ;;
+    *) echo "usage: run.sh automerge [on|off]" >&2; return 2 ;;
+  esac
+  [ -f "$H/automerge" ] && echo "factory merges ready PRs" || echo "factory leaves ready PRs to you"
+}
+
+# Merges the factory's ready PRs when the setting is on. Prints why each other one waits.
+merge() {
+  [ -f "$H/automerge" ] || { automerge; return; }
+  local key pr why
+  for key in $(factory_keys); do
+    [ "$(stage_of "$key")" = ready ] || continue
+    pr=$(jq -r 'select(.merged == null) | .handoff.pr // empty' "$H/runs/$key.json")
+    [ -n "$pr" ] || continue
+    if why=$(merge_pr "$pr" 2>&1); then
+      merge_run "$key" '. + {merged: now}'
+      echo "merged $key $pr ($why)"
+    else
+      echo "waiting $key $pr: $why"
+    fi
+  done
+  write_state
+}
+
+merge_pr() {
+  local pr=$1 repo n view head blocked
+  [[ $pr =~ github\.com/([^/]+/[^/]+)/pull/([0-9]+) ]] || { echo "not a GitHub PR"; return 1; }
+  repo=${BASH_REMATCH[1]} n=${BASH_REMATCH[2]}
+  view=$(gh pr view "$pr" --json headRefOid,state,isDraft,mergeable,reviewDecision --jq .) && [ -n "$view" ] || { echo "PR unreadable"; return 1; }
+  blocked=$(jq -r 'if .state != "OPEN" then "PR is \(.state)" elif .isDraft then "PR is a draft" elif .mergeable != "MERGEABLE" then "GitHub says \(.mergeable)"
+    elif (.reviewDecision // "" | IN("", "APPROVED") | not) then "review: \(.reviewDecision)" else empty end' <<<"$view")
+  [ -z "$blocked" ] || { echo "$blocked"; return 1; }
+  head=$(jq -r .headRefOid <<<"$view")
+  blocked=$(gh pr checks "$pr" --json bucket --jq 'map(.bucket) | unique | map(select(IN("pass", "skipping") | not)) | join(" ")' 2>&1)
+  [ -z "$blocked" ] || grep -q "no checks reported" <<<"$blocked" || { echo "checks: $blocked"; return 1; }
+  blocked=$(bash "$PLUGIN_ROOT/skills/sdlc/asks.sh" check merge "$repo#$n" --sha "$head") || { echo "$blocked"; return 1; }
+  blocked=$(jq -cn --arg c "merge.sh $repo $n --head $head" --arg d "$H" '{tool_name: "Bash", tool_input: {command: $c}, cwd: $d}' | bash "$PLUGIN_ROOT/skills/sdlc/merge-gate.sh")
+  [ -z "$blocked" ] || { jq -r .hookSpecificOutput.permissionDecisionReason <<<"$blocked"; return 1; }
+  bash "$PLUGIN_ROOT/skills/release/merge.sh" "$repo" "$n" --head "$head"
 }
 
 clear_done() {
@@ -384,5 +634,12 @@ case "$cmd" in
   cancel) cancel "$@" ;;
   clear) clear_done ;;
   away) away "$@" ;;
-  *) echo "usage: run.sh enqueue KEY@DIR... | repo org/name | preflight DIR [KEY] | claim [MAX] | pass KEY <cook-report | expo KEY <expo-report | expo-take KEY | finish KEY <report | dashboard | status | retry KEY | cancel KEY | clear | away [on|off]" >&2; exit 2 ;;
+  on) on "$@" ;;
+  off) off "$@" ;;
+  settle) settle ;;
+  unwatch) unwatch "$@" ;;
+  intake) intake "$@" ;;
+  automerge) automerge "$@" ;;
+  merge) merge ;;
+  *) echo "usage: run.sh enqueue KEY@DIR... | repo org/name | preflight DIR [KEY] | claim [--factory] [MAX] | pass KEY <cook-report | expo KEY <expo-report | expo-take KEY | finish KEY <report | dashboard | status | retry KEY | cancel KEY | clear | away [on|off] | on [MAX=n] [DIR...] | off [now] | settle | unwatch [DIR] | intake [KEY@DIR...] | automerge [on|off] | merge" >&2; exit 2 ;;
 esac

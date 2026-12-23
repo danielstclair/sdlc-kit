@@ -24,8 +24,9 @@ command -v jq >/dev/null && ok "jq" || die "jq not on PATH" "brew install jq"
 config="${top:-$dir}/.claude/sdlc.json"
 if [ -f "$config" ]; then
   jq -e '(.tracker // "file" | ascii_downcase | IN("jira","linear","github","sous","file"))
+    and ((.github.project // "o/1") | type == "string" and test("^[^/]+/[0-9]+$"))
     and ((.skills // {}) | type == "object" and all(to_entries[]; (.key | IN("plan","tdd","pr","review")) and (.value | type == "string" and length > 0)))' "$config" >/dev/null 2>&1 \
-    && ok "config $config" || die "$config is invalid" "valid JSON with tracker one of jira, linear, github, sous, file and skills only plan, tdd, pr, review, each a non-empty skill name or builtin"
+    && ok "config $config" || die "$config is invalid" "valid JSON with tracker one of jira, linear, github, sous, file, github.project as owner/number, and skills only plan, tdd, pr, review, each a non-empty skill name or builtin"
 fi
 read -r tracker tracker_source < <(bash "$(dirname "$0")/tracker.sh" --source "$dir" "${2:-}")
 info "tracker: $tracker ($tracker_source)"

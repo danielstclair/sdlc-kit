@@ -7,7 +7,7 @@
 4. Move the ticket to **In Review**. Bookkeeping, never a blocker: record `moved` (did the move succeed) and the resulting `status` for the handoff's `ticket`. None matches → `moved: false`, note it in the report.
    - **Jira:** `getTransitionsForJiraIssue`, then apply (`transitionJiraIssue`, by transition **id**) the one whose target status name contains "Review" (e.g. transition "Ready for Review" → status "Peer Review"). Match on the target status, never on the transition name.
    - **Linear:** `list_issue_statuses` (`team`: the issue's team), pick the status whose name contains "Review", apply with `save_issue` (`id: <KEY>`, `state: <status id>`).
-   - **GitHub:** no status to move: the open PR's `Closes #<n>` is the link. `moved: true` when the PR body has that line; report the status as `In Review (PR open)`.
+   - **GitHub:** an issue has no status: the open PR's `Closes #<n>` is the link. `moved: true` when the PR body has that line; report the status as `In Review (PR open)`. Then `bash ${CLAUDE_PLUGIN_ROOT}/skills/sdlc/board.sh <REPO> move <KEY> review` for its card, when the repo has a board; report what it prints.
    - **File:** `bash ${CLAUDE_PLUGIN_ROOT}/skills/sdlc/ticket-file.sh <REPO> status <KEY> in-review`; `moved: true` and the status `in-review` when it exits 0.
    - **Sous:** from `mcp__sous__list_projects`, the first lane, in the task's project's lane order, whose name contains "Review"; apply with `mcp__sous__update_task` (`id: <KEY>`, `status: <lane name>`). No such lane → leave the status, `moved: false`.
 5. Print the report and, when the tool exists, send a short `PushNotification` (done + PR URL):

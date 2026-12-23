@@ -1,0 +1,191 @@
+#!/usr/bin/env bash
+# shellcheck disable=SC2016,SC2034,SC2329
+set -uo pipefail
+
+PLUGIN="$(cd "$(dirname "$0")/../../.." && pwd)"
+RUN="$PLUGIN/skills/sdlc/factory/run.sh"
+T="$(cd "$(mktemp -d)" && pwd -P)"
+H="$T/factory" G="$T/guard"
+export PLUGIN RUN T H G SDLC_KIT_HOME="$T/kit" SDLC_FACTORY_HOME="$H" SDLC_GUARD_DIR="$G" SDLC_FACTORY_NO_OPEN=1 PATH="$T/bin:$PATH"
+export SDLC_FACTORY_PORT=$((20000 + RANDOM % 20000))
+unset CLAUDE_CODE_SESSION_ID SDLC_TRACKER SDLC_ASKS_LEDGER SDLC_MERGE_GATE
+fails=0
+check() { if eval "$2"; then echo "ok    $1"; else echo "FAIL  $1"; fails=$((fails + 1)); fi; }
+trap 'disown "$owner"; kill "$owner" "$(cat "$H/dashboard.pid" 2>/dev/null)" 2>/dev/null; rm -rf "$T"' EXIT
+
+mkdir -p "$T/bin" "$G" "$T/kit"
+echo '[]' > "$T/agents.json"
+cat > "$T/bin/claude" <<'EOF'
+#!/usr/bin/env bash
+echo "$*" >> "$T/claude.log"
+case "$1" in
+  --bg)
+    [ ! -f "$T/untrusted" ] || { echo "Workspace not trusted" >&2; exit 1; }
+    echo '[{"id":"abc12345","sessionId":"chef-1","name":"sdlc-factory","kind":"background","pid":1}]' > "$T/agents.json"
+    printf 'Starting background service…\nbackgrounded · abc12345 · sdlc-factory\n' ;;
+  agents) cat "$T/agents.json" ;;
+  rm) echo '[]' > "$T/agents.json" ;;
+esac
+EOF
+cat > "$T/bin/gh" <<'EOF'
+#!/usr/bin/env bash
+filter=. prev=
+for a in "$@"; do [ "$prev" = --jq ] && filter=$a; prev=$a; done
+case "$*" in
+  "issue list"*) jq -r "$filter" "$T/issues.json" ;;
+  "pr view"*headRefOid*) jq -r "$filter" "$T/pr.json" ;;
+  "pr view"*"id,baseRefName"*) echo "PR_1 main" ;;
+  "pr view"*) jq -r "$filter" "$T/pr.json" ;;
+  "pr checks"*) jq -r "$filter" "$T/checks.json" ;;
+  "pr merge"*) echo "$*" >> "$T/merges.log" ;;
+  "api graphql"*) ;;
+  "api repos/"*pulls/*) jq -n '{number:3,html_url:"https://github.com/org/pots/pull/3",head:{sha:"aaa1"},base:{ref:"main"}}' | jq "$filter" ;;
+  "api repos/"*branches*) echo false ;;
+  "api repos/"*default_branch*) echo main ;;
+  "api repos/"*) echo squash ;;
+esac
+EOF
+cat > "$T/bin/acli" <<'EOF'
+#!/usr/bin/env bash
+case "$*" in *search*) echo "$*" >> "$T/jql.log"; cat "$T/jira.json" ;; esac
+EOF
+cat > "$T/bin/sous" <<'EOF'
+#!/usr/bin/env bash
+[ "$1" = tasks ] && cat "$T/sous.json"
+EOF
+chmod +x "$T/bin/"*
+
+repo() {
+  git init -q -b main "$T/$1"
+  git -C "$T/$1" remote add origin "git@github.com:org/$1.git"
+  git -C "$T/$1" -c user.name=t -c user.email=t@t commit -q --allow-empty -m init
+  mkdir -p "$T/$1/.claude"
+  printf '%s' "$2" > "$T/$1/.claude/sdlc.json"
+}
+repo files '{"tracker":"file"}'
+repo hub '{"tracker":"github"}'
+repo hub2 '{"tracker":"github"}'
+repo jira '{"tracker":"jira"}'
+repo pots '{"tracker":"sous","sous":{"project":"POT"}}'
+ticket() { mkdir -p "$T/files/.sdlc/tickets"; printf -- '---\ntitle: t\nstatus: %s\nlabels: %s\n---\n\nx\n' "$2" "$3" > "$T/files/.sdlc/tickets/LOCAL-$1.md"; }
+f() { bash "$RUN" "$@"; }
+stage() { cat "$H/stage/$1" 2>/dev/null; }
+keys() { cut -f1 "$H/queue" | paste -sd' ' -; }
+claimed() { cut -f1 | paste -sd' ' -; }
+done_with() { printf 'SDLC-HANDOFF: {"pr":"%s","ci":"%s","ticket":{"moved":true},"review":{"needs_human":0},"blockers":[]}\n' "$2" "$3" | f finish "$1"; }
+good_pr() { echo '{"headRefOid":"aaa1","state":"OPEN","isDraft":false,"mergeable":"MERGEABLE","reviewDecision":""}' > "$T/pr.json"; echo '[{"bucket":"pass"}]' > "$T/checks.json"; }
+good_pr
+sleep 300 & owner=$!
+export SDLC_FACTORY_OWNER=$owner
+
+ticket 1 todo "ready-for-agent"
+ticket 2 todo "ready-for-agent, factory"
+ticket 10 todo "factory"
+ticket 3 "done" "factory"
+echo '[{"number":9,"createdAt":"2026-02-01"},{"number":4,"createdAt":"2026-01-01"}]' > "$T/issues.json"
+
+echo "# off by default"
+check "intake and claim do nothing" '[ "$(f intake)" = "factory is off" ] && [ -z "$(f claim --factory 2>/dev/null)" ] && grep -q "^factory: off" <<<"$(f status)"'
+
+echo "# on"
+check "a dir that is no repo is refused" '! f on "$T/bin" 2>/dev/null && [ ! -f $H/mode ]'
+touch "$T/untrusted"
+check "a session that cannot start leaves the factory off" '! f on "$T/files" >/dev/null 2>&1 && [ ! -f $H/mode ]'
+rm "$T/untrusted" "$T/claude.log"
+git -C "$T/files" worktree add -q "$T/files-wt" -b side
+out=$(cd "$T/files-wt" && bash "$RUN" on)
+check "on from a worktree watches the main checkout" '[ "$(cat $H/watch)" = "$T/files" ]'
+check "on starts one named session on a loop, 2 slots, away" 'grep -q "^--bg --name sdlc-factory /loop 15m /sdlc-kit:sdlc tick" $T/claude.log && [ "$(cat $H/max)" = 2 ] && [ -f $H/away ] && [ "$(cat $H/mode)" = on ] && [ "$(jq -r .mode $H/state.json)" = on ]'
+f on "$T/hub" "$T/hub2" "$T/jira" "$T/pots" >/dev/null
+check "a second on adds repos and starts no second session" '[ "$(wc -l < $H/watch | tr -d " ")" = 5 ] && [ "$(grep -c "^--bg" $T/claude.log)" = 1 ]'
+check "unwatch drops one" 'f unwatch "$T/hub2" >/dev/null && ! grep -q hub2 $H/watch'
+
+echo "# intake"
+jq -n '[{key:"PROJ-1",fields:{description:{type:"doc",content:[{type:"bulletList",content:[{type:"listItem",content:[{type:"paragraph",content:[{type:"text",text:"Repo: org/jira"}]}]}]}]}}},
+        {key:"PROJ-2",fields:{description:{type:"doc",content:[{type:"paragraph",content:[{type:"text",text:"Repo: my-org/jira"}]}]}}},
+        {key:"PROJ-3",fields:{description:null}}]' > "$T/jira.json"
+echo '[{"id":"POT-9","status":"todo","priority":"none"},{"id":"POT-10","status":"todo","priority":"high"},{"id":"POT-1","status":"done","priority":"urgent"}]' > "$T/sous.json"
+f intake >/dev/null
+check "takes only open labelled tickets, in order, from every tracker" '[ "$(keys)" = "LOCAL-2 LOCAL-10 GH-4 GH-9 PROJ-1 POT-10 POT-9" ]'
+check "Jira takes only your own tickets" 'grep -q "assignee = currentUser()" $T/jql.log'
+check "a second tick adds nothing" 'f intake | grep -q "no new tickets"'
+echo '{"key":"GH-5","dir":"'"$T/hub2"'"}' >> "$H/history.jsonl"; echo '{"key":"POT-11","dir":"/elsewhere"}' >> "$H/history.jsonl"
+echo '[{"number":5,"createdAt":"2026-03-01"}]' > "$T/issues.json"; echo '[{"id":"POT-11","status":"todo","priority":"none"}]' > "$T/sous.json"
+f intake >/dev/null
+check "a finished ticket is not taken again; the same issue number in another repo is" 'grep -q "^GH-5	$T/hub	" $H/queue && ! grep -q POT-11 $H/queue'
+echo 'boom' > "$T/jira.json"
+check "one failing tracker is named and does not stop the rest" 'ticket 11 todo factory; out=$(f intake 2>&1); grep -q "skip $T/jira: boom" <<<"$out" && grep -q "^LOCAL-11" $H/queue'
+echo '[]' > "$T/jira.json"
+
+echo "# claim"
+f enqueue "MAN-1@$T/hub" >/dev/null
+check "the factory takes its own tickets, two at a time" '[ "$(f claim --factory | claimed)" = "LOCAL-2 LOCAL-10" ] && [ -f $G/LOCAL-2.away ]'
+f on MAX=3 "$T/files" >/dev/null
+check "a manual batch takes only its own" '[ "$(f claim | claimed)" = MAN-1 ]'
+f cancel MAN-1 >/dev/null
+check "away mode cannot be switched off under a running factory" 'f away off | grep -q "stays on" && [ -f $H/away ]'
+
+echo "# drain after three in a row"
+good=https://github.com/org/files/pull/1
+done_with LOCAL-2 "" none >/dev/null; done_with LOCAL-2 "" none >/dev/null
+check "the same ticket counts once" '[ "$(wc -l < $H/strikes | tr -d " ")" = 1 ]'
+done_with LOCAL-10 "$good" pass >/dev/null
+check "a ready ticket resets the count" '[ "$(stage LOCAL-10)" = ready ] && [ ! -f $H/strikes ]'
+f claim --factory >/dev/null
+done_with GH-4 "" none >/dev/null; done_with GH-9 "" none >/dev/null
+out=$(done_with PROJ-1 "" none)
+check "the third drains and says who needs you" 'grep -q "3 tickets in a row need you (GH-4 GH-9 PROJ-1)" <<<"$out" && [ "$(cat $H/mode)" = draining ]'
+check "a drained factory says so" 'grep -q "factory drained" <<<"$out"'
+check "draining claims nothing" '[ -z "$(f claim --factory 2>/dev/null)" ] && [ "$(f intake)" = "factory is draining" ]'
+f dashboard >/dev/null; dash=$(cat "$H/dashboard.pid")
+f settle >/dev/null
+check "settle leaves nothing armed or running" '[ -z "$(ls $G)" ] && [ ! -f $H/mode ] && [ ! -f $H/away ] && [ ! -f $H/dashboard.pid ] && ! kill -0 $dash 2>/dev/null && [ "$(cat $T/agents.json)" = "[]" ] && [ ! -f $H/chef ]'
+check "queued tickets stay parked, and a manual claim leaves them" 'grep -q "^POT-10" $H/queue && [ -z "$(f claim | claimed)" ]'
+f retry GH-4 >/dev/null
+check "retry with the factory off hands the ticket to a manual claim" '[ "$(f claim | claimed)" = GH-4 ]'
+f cancel GH-4 >/dev/null
+
+echo "# off"
+f on "$T/files" >/dev/null
+check "parked tickets resume" '[ "$(f claim --factory | claimed)" = "POT-10 POT-9" ]'
+check "off drains while runs are live, and settle waits" 'f off | grep -q "finishing POT-10 POT-9" && ! f settle >/dev/null && [ -f $G/POT-10.unattended ]'
+check "on while draining takes work again" 'f on "$T/files" >/dev/null && [ "$(cat $H/mode)" = on ]'
+check "off now removes the session, parks its runs and leaves nothing armed" 'f off now | grep -q "factory off" && grep -q "^rm abc12345" $T/claude.log && [ "$(stage POT-10)" = queued ] && [ -z "$(ls $G)" ] && [ ! -f $H/mode ]'
+check "off when off" '[ "$(f off)" = "factory is off" ]'
+
+echo "# merge setting"
+f on "$T/files" >/dev/null
+f claim --factory >/dev/null
+done_with POT-10 https://github.com/org/pots/pull/3 pass >/dev/null
+check "off by default: ready PRs are left alone" 'f merge | grep -q "leaves ready PRs to you" && [ ! -f $T/merges.log ]'
+f automerge on >/dev/null
+jq '.reviewDecision = "REVIEW_REQUIRED"' "$T/pr.json" > "$T/p" && mv "$T/p" "$T/pr.json"
+check "waits for a required review" 'f merge | grep -q "waiting POT-10 .*REVIEW_REQUIRED" && [ ! -f $T/merges.log ]'
+good_pr; echo '[{"bucket":"pending"}]' > "$T/checks.json"
+check "waits for checks" 'f merge | grep -q "waiting POT-10 .*checks: pending"'
+good_pr; echo '{"words":"never merge","kind":"prohibition","actions":["merge"],"targets":["org/pots"]}' | bash "$PLUGIN/skills/sdlc/asks.sh" add >/dev/null
+check "obeys a recorded prohibition with the asks guard off" 'f merge | grep -q "never merge" && ! grep -q "org/pots" $T/merges.log 2>/dev/null'
+rm -rf "$SDLC_KIT_HOME/asks"
+bash "$PLUGIN/skills/guards/guards.sh" on review >/dev/null
+check "obeys the review guard" 'f merge | grep -q "waiting POT-10"'
+bash "$PLUGIN/skills/guards/guards.sh" reset >/dev/null
+check "merges a ready PR once, pinned to its head" 'f merge | grep -q "^merged POT-10" && f merge | wc -l | grep -qx " *0" && [ "$(grep -c "pull/3\|3 --repo org/pots.*aaa1" $T/merges.log)" = 1 ]'
+
+echo "# a background session that changed process"
+jq '.owner = 999999 | .session = "chef-1"' "$H/runs/POT-9.json" > "$T/r" && mv "$T/r" "$H/runs/POT-9.json"
+f claim --factory >/dev/null
+check "its run is not started twice" '[ "$(stage POT-9)" = preflight ]'
+echo '[]' > "$T/agents.json"
+check "with the session gone the run is requeued" 'f claim --factory | grep -q "^POT-9"'
+
+echo "# guard"
+g() { jq -cn --arg c "$1" --arg d "$2" --arg s "$3" '{tool_name:"Bash",tool_input:{command:$c},cwd:$d,session_id:$s}' | bash "$PLUGIN/skills/sdlc/guard.sh"; }
+rm -f "$G"/*
+CLAUDE_CODE_SESSION_ID=chef-1 bash -c '. "$PLUGIN/skills/sdlc/lib.sh"; arm_marker factory-POT-9.run "$T/pots"' >/dev/null
+check "a run's repo is guarded from another repo's cwd" 'g "gh pr merge 3 --repo org/pots" "$T/files" chef-1 | grep -q "\"deny\"" && g "gh pr merge https://github.com/org/pots/pull/3" "$T/files" chef-1 | grep -q "\"deny\""'
+check "other repos and other sessions are not" '[ -z "$(g "gh pr merge 3 --repo org/hub" "$T/files" chef-1)" ] && [ -z "$(g "gh pr merge 3 --repo org/pots" "$T/files" other)" ]'
+check "a run cannot switch the factory or merging on, but can settle" 'g "bash $RUN on" "$T/pots" chef-1 | grep -q "\"deny\"" && g "bash $RUN automerge on" "$T/pots" chef-1 | grep -q "\"deny\"" && [ -z "$(g "bash $RUN settle" "$T/pots" chef-1)" ]'
+
+echo
+[ "$fails" -eq 0 ] && echo "all passed" || echo "$fails failed"
+exit "$fails"

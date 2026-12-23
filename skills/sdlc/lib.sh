@@ -82,6 +82,22 @@ repo_marker() {
   done < <(grep -lxF "$common" "${SDLC_GUARD_DIR:-/tmp/sdlc-guard}"/$2 2>/dev/null)
 }
 
+# The factory marker of the repo a gh command names, when the run is this session's and the cwd is some other repo.
+named_repo_marker() {
+  local named marker owner url
+  named=$(grep -oE '(--repo[ =]|-R +|repos/|github\.com/)[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+' <<<"$1" | sed -E 's#^(--repo[ =]|-R +|repos/|github\.com/)##')
+  [ -n "$named" ] && [ -n "$2" ] || return 0
+  for marker in "${SDLC_GUARD_DIR:-/tmp/sdlc-guard}"/factory-*.run; do
+    [ -f "$marker" ] || continue
+    owner="$(sed -n 2p "$marker")"
+    [ "$owner" = "$2" ] || continue
+    url="$(git --git-dir="$(head -1 "$marker")" remote get-url origin 2>/dev/null)"
+    url="$(sed -E 's#\.git/?$##; s#^.*[:/]([^/]+/[^/]+)$#\1#' <<<"$url")"
+    grep -qixF -- "${url:-none}" <<<"$named" && { echo "$marker"; return 0; }
+  done
+  return 0
+}
+
 arm_marker() {
   local g="${SDLC_GUARD_DIR:-/tmp/sdlc-guard}" common
   common="$(git -C "$2" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || { echo "$2 is not a git repo" >&2; return 1; }

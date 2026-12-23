@@ -1,6 +1,6 @@
 # SDLC factory mode — one machine-wide queue of `sdlc` runs
 
-Read only from `sdlc`'s **Dispatch**, when the user typed `/sdlc` with several tickets or a factory subcommand. Cooks read only its **Codex dispatch** section, and only on Codex.
+Read only from `sdlc`'s **Dispatch**, when the user typed `/sdlc` with several tickets or a factory subcommand, or on the factory session's `tick`. Cooks read only its **Codex dispatch** section, and only on Codex.
 
 On Codex, follow the [Codex runtime notes](../codex.md); on Antigravity, follow the [Antigravity runtime notes](../antigravity.md) for tool calls and skill paths.
 
@@ -11,6 +11,37 @@ On Codex, follow the [Codex runtime notes](../codex.md); on Antigravity, follow 
 - `retry KEY` → `bash $RUN retry KEY`, then step 5 for it. `cancel KEY` → stop its `cook-KEY` and `expo-KEY` workers, then run `bash $RUN cancel KEY` to disarm the guard. If a live worker is owned by another session, direct the user to cancel it from that session. `clear` → `bash $RUN clear`. `away off` → `bash $RUN away off`. Print the output.
 - Optional `--away` (see **Away mode**), optional `MAX=n` (`1`–`3`, machine-wide; asked for at step 4 when omitted), then any mix of ticket keys (Jira, Linear, Sous, file `LOCAL-<n>` or GitHub `GH-<n>`; the last two resolve in the cwd repo unless given `@path`), `KEY@/abs/repo/path`, and quoted descriptions.
 - `resume` → re-queue runs orphaned by a crash, reboot or closed session: step 5.
+- `on [MAX=n] [paths]`, `off`, `off now`, `merge on|off`, `unwatch [path]` → **The switch**. `tick` → **Tick**.
+
+## The switch
+
+`/sdlc on` turns this from a batch you launch into a factory that finds its own work. Claude Code only. Run the one command and print its output:
+
+| Typed | Command | Effect |
+|---|---|---|
+| `on [MAX=n] [paths]` | `bash $RUN on …` (no path → pass the cwd repo) | watches those repos too, starts the background session `sdlc-factory` when none runs, 2 slots unless `MAX` says otherwise, away mode on |
+| `off` | `bash $RUN off` | drains: starts nothing new, lets live runs finish, then turns off |
+| `off now` | `bash $RUN off now` | removes the session and its workers at once; their tickets stay queued with worktree, branch and PR, and go on at the next `on` |
+| `merge on\|off` | `bash $RUN automerge on\|off` | off by default: whether the factory merges its own ready PRs |
+| `unwatch [path]` | `bash $RUN unwatch …` | stops looking for tickets in that repo |
+
+- **The `factory` label is the approval.** The factory runs an open ticket only when it carries that label, in the watched repo's tracker: a `labels:` frontmatter entry (file, status `todo`), a GitHub label (with a [board](../../docs/reference.md#github-projects) configured, only cards in its ready column), a Sous label (`sous.project` in `.claude/sdlc.json`; you create the label in Sous), a Linear label, or a Jira label on a `To Do` ticket assigned to you whose Pointers name the repo (`Repo: org/name`). Only the user applies it; never add it to a ticket unasked, and `ready-for-agent` never stands in for it.
+- A ticket runs once. To run a finished one again, type `/sdlc KEY`.
+- Three different tickets in a row ending `needs-you` drain the factory. There is no daily limit on runs.
+- Off leaves nothing behind: no guard markers, no away mode, no dashboard, no session.
+- The session needs a folder you have trusted in Claude Code, uses your default permission mode, and its loop expires after 30 days; a shutdown stops it. `/sdlc status` says whether it runs, and `/sdlc on` starts it again.
+- It can't be started? Print the error. The user can run `bash $RUN on` in their own terminal.
+
+### Tick
+
+You are the chef, unattended: **Away mode** applies throughout. One Bash call each:
+1. `bash $RUN intake`. `factory is off` → stop. `factory is draining` → go to 5. It queues newly labelled tickets and names each repo it had to skip. For a line `linear <dir>: …`, list that team's open unstarted issues labelled `factory` with the Linear MCP, then `bash $RUN intake KEY@<dir> …`.
+2. `bash $RUN merge`. For each `merged <KEY> <PR>` line, move the ticket to done ([release step 7](../release/SKILL.md#7-ticket--done)). It merges only when the setting is on, and only a PR that is ready, approved where the repo requires it, green, and clear of your asks and guards. Never merge any other way.
+3. `bash $RUN dashboard`, then `bash $RUN claim --factory`, and dispatch what it prints (step 5.2). Skip steps 1–4: the label was the approval.
+4. Workers finish between ticks: step 6 applies, with `claim --factory` for every refill and `bash $RUN merge` after each `ready`.
+5. `finish` printed `factory drained`, or the factory is draining and none of your workers is running → send the step 7 report as a `PushNotification`, print it, then `bash $RUN settle` as the very last call: it ends this session.
+
+Nothing new → end the turn with one line.
 
 ## Codex dispatch
 
@@ -51,8 +82,9 @@ Cooks and expediters are background subagents of this session and share its perm
 | `history.jsonl` | tickets archived by `clear`, or automatically once `ready` or `cancelled` for more than `SDLC_FACTORY_CLEAR_AFTER` seconds (default 86400, one day); `needs-you` and `failed` runs stay queued for `retry` |
 | `repos.json` | `{"org/name": "/abs/path"}` cache for repo resolution |
 | `max`, `lock`, `dashboard.url`, `dashboard.pid` | throttle, claim lock, live dashboard |
+| `mode`, `watch`, `chef`, `strikes`, `automerge` | the switch: `on` or `draining` (absent = off), watched repos, the factory session's id, tickets in a row that needed you, merge setting |
 
-**Throttle**: `bash $RUN claim [MAX]` prints `KEY<TAB>dir` for each queued key this session may start, keeping at most `MAX` live runs across every session on the machine. A run is live while its owner process is. Codex uses the no-owner rule, which considers the run live while its stage file changed in the last `SDLC_FACTORY_STALE` seconds (default 2h). Claiming writes `/tmp/sdlc-guard/<KEY>.unattended`, which arms the guard and marks the run as a factory run, and `factory-<KEY>.run`, which arms it across the ticket's repo; `finish` and `cancel` remove both.
+**Throttle**: `bash $RUN claim [--factory] [MAX]` prints `KEY<TAB>dir` for each queued key this session may start, keeping at most `MAX` live runs across every session on the machine. `--factory` takes only the tickets `intake` queued, and only while the factory is on; without it, claim leaves those alone. A run is live while its owner process is. Codex uses the no-owner rule, which considers the run live while its stage file changed in the last `SDLC_FACTORY_STALE` seconds (default 2h). Claiming writes `/tmp/sdlc-guard/<KEY>.unattended`, which arms the guard and marks the run as a factory run, and `factory-<KEY>.run`, which arms it across the ticket's repo; `finish` and `cancel` remove both.
 
 **Dashboard**: `$H/www/` (the page and a link to `state.json`, nothing else) served on `127.0.0.1:${SDLC_FACTORY_PORT:-7433}` (random port if taken), polling `state.json`. `bash $RUN dashboard` starts it once and prints its URL; a live one is reused and never reopened. Every `run.sh` command moves `ready` and `cancelled` runs that ended more than a day ago off the dashboard into its History section.
 

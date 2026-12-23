@@ -2,7 +2,7 @@
 set -uo pipefail
 . "$(dirname "$0")/lib.sh"
 
-usage() { echo "usage: ticket-file.sh <repo dir> new <src.md|-> | show <KEY> | status <KEY> <todo|in-progress|in-review|done>" >&2; exit 2; }
+usage() { echo "usage: ticket-file.sh <repo dir> new <src.md|-> | show <KEY> | labelled <label> | status <KEY> <todo|in-progress|in-review|done>" >&2; exit 2; }
 
 [ $# -ge 2 ] || usage
 repo=$(main_checkout "$1")
@@ -109,6 +109,15 @@ case "$action" in
   show)
     path=$(existing_ticket "${3:-}") || exit $?
     cat "$path"
+    ;;
+  labelled)
+    [ -n "${3:-}" ] || usage
+    for number in $(ls "$dir" 2>/dev/null | sed -nE 's/^LOCAL-([0-9]+)\.md$/\1/p' | sort -n); do
+      path="$dir/LOCAL-$number.md"
+      has_frontmatter "$path" && [ "$(frontmatter_value "$path" status)" = todo ] || continue
+      frontmatter_value "$path" labels | tr -d '[]"' | tr ',' '\n' | sed -E 's/^ +| +$//g' | grep -qxF -- "$3" && echo "LOCAL-$number"
+    done
+    exit 0
     ;;
   status)
     case "${4:-}" in

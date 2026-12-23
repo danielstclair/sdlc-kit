@@ -47,6 +47,15 @@ Asks ledger: every skill records the user's instructions, constraints, prohibiti
 
 Autonomous runs (`/sdlc` after its gate, `/sdlc chain` after its gate, and every factory-mode worker): every gated skill those runs drive has a `## Unattended` section (`implement`'s lives in [`skills/implement/modes/unattended.md`](../skills/implement/modes/unattended.md)) with the fixed answer to each of its gates (`commit-messages` has no gates); permission prompts still go to you. `agent-team --away` follows its own `## Away mode`; `daily-triage` and `pre-review` always run unattended; `prove-it` runs unattended inside those runs, so its QA-deploy approval becomes "only when the ticket, your prompt or the repo allows it"; `release` and the factory-mode gate phase are attended. Scripts (`sdlc/preflight.sh`, `sdlc/patch-id.sh` (`… <KEY> proof` pins `prove-it` verdicts), `agent-team/away.sh`, `check-pr/ci.sh`, `implement/setup-deps.sh`, `fetch-ticket/adf.jq`) hold the shell logic so each Bash call is one plain command. Commands name their dir (`git -C`, `--prefix`), since a subagent's cwd resets. Runs never rebase (they merge `origin/<base>`). Each run ends with an `SDLC-HANDOFF` JSON line the factory turns into `ready` / `needs-you`; state lives in `~/.claude/sdlc-factory/`.
 
+## Software factory
+
+`/sdlc on` in a repo (or with paths) turns the factory on for it; `/sdlc off` drains it, `/sdlc off now` stops it at once, `/sdlc status` shows it. While on, one background Claude Code session named `sdlc-factory` looks every 15 minutes for open tickets labelled `factory` in every watched repo, whatever its tracker, and runs them as factory-mode cooks under the [guards](#hooks-and-guards) with away mode on.
+
+- The label is your approval, and only you apply it. Jira tickets must also be assigned to you and name the repo in their Pointers.
+- Two runs at a time (`MAX=1` to `MAX=3` changes it). Three different tickets in a row that need you drain it. There is no daily limit.
+- `/sdlc merge on` lets it merge its own ready PRs, when checks, required approvals, your recorded asks and any guard you switched on allow it. Off by default. It does not cut versions or watch deploys; `release` does.
+- State lives in `~/.claude/sdlc-factory`; [how it works](../skills/sdlc/factory.md#the-switch).
+
 ## Codex
 
 ```sh
@@ -145,12 +154,21 @@ Repo config, in the target repo's `.claude/sdlc.json` (every key optional; `sdlc
   "tracker": "jira",
   "jira": { "project": "PROJ", "components": ["web"] },
   "linear": { "team": "ENG" },
+  "github": { "project": "my-org/3", "ready": "To Do" },
   "sous": { "project": "WEB" },
   "skills": { "plan": "builtin", "tdd": "my-tdd-skill" }
 }
 ```
 
 `tracker` is `file`, `jira`, `linear`, `github` or `sous` (see [Trackers](#trackers)); `skills` is the [skills map](#skills-map); the rest are `create-ticket` defaults. Repos without the file can keep `Issue tracker: Linear`, `Jira project: PROJ`, `Jira components: a, b`, `Linear team: ENG` and `Sous project: WEB` lines in `AGENTS.md` or `CLAUDE.md`; the JSON wins when both exist.
+
+### GitHub Projects
+
+`github.project` (`owner/number`, from the board's URL) connects a GitHub Projects board; without it, GitHub tickets work from issues alone.
+
+- **Factory pickup:** only `factory`-labelled issues in the ready column (`github.ready`, else `Todo`, `To Do` or `Ready`), by the board's `Priority` field, then oldest. Set the same project in each repo it covers; an issue runs in its own repo. Draft cards can't carry labels, so the factory names them and moves on.
+- **Card moves:** to In Progress when work starts, to the first column with "Review" in its name when the PR is ready, to Done when it is released or the factory merges it. Cards only move forward, and one with no matching column stays where it is.
+- Needs the `project` scope: `gh auth refresh -s project`.
 
 
 ## Tests

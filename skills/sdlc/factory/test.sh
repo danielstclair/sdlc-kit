@@ -392,6 +392,11 @@ echo needs-you > "$H2/stage/A-11"; echo '{}' > "$H2/runs/A-11.json"; age A-11
 SDLC_FACTORY_HOME=$H2 bash "$RUN" status >/dev/null
 check "ready/cancelled runs older than a day leave the dashboard for history" \
   '[ "$(jq -r "[.tickets[].key] | join(\" \")" $H2/state.json)" = "GH-7 A-10 A-11" ] && [ "$(jq -r ".history[].key" $H2/state.json)" = A-9 ]'
+SDLC_FACTORY_HOME=$H2 bash "$RUN" enqueue "A-12@$A" "A-13@$A" >/dev/null
+for k in A-12 A-13; do SDLC_FACTORY_HOME=$H2 bash "$RUN" cancel $k >/dev/null; done
+age A-12; age A-13
+SDLC_FACTORY_HOME=$H2 bash "$RUN" status >/dev/null 2>&1; SDLC_FACTORY_HOME=$H2 bash "$RUN" status >/dev/null 2>&1
+check "several expired runs leave the queue together, once" '! grep -qE "^A-1[23]" $H2/queue && [ "$(grep -cE "\"A-1[23]\"" $H2/history.jsonl)" = 2 ]'
 check "an old needs-you run stays queued and retryable" 'SDLC_FACTORY_HOME=$H2 bash $RUN retry A-11 | grep -q "requeued A-11"'
 
 echo
