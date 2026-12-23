@@ -1,0 +1,435 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://sdlc-kit.local/schemas/taste-test/v1/journey-graph.schema.json",
+  "title": "Journey Audit Graph Schema",
+  "description": "Machine-readable schema for per-feature journey graphs (.audits/features/<feature>/graph.json), findings registries (.audits/findings.json), and coverage ledgers (.audits/features/<feature>/coverage.json).",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "audit_run_id",
+    "feature",
+    "metadata",
+    "nodes",
+    "transitions",
+    "exploration_queue"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "const": "1.0.0"
+    },
+    "audit_run_id": {
+      "type": "string",
+      "pattern": "^[a-zA-Z0-9][a-zA-Z0-9._-]{1,63}$",
+      "description": "Unique identifier for the audit run (e.g., run-20260415-post-refactor)."
+    },
+    "previous_run_id": {
+      "type": ["string", "null"],
+      "description": "Identifier of the previous audit run compared against, if any."
+    },
+    "feature": {
+      "type": "object",
+      "required": ["id", "slug", "name", "user_goals", "entry_points"],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^feat\\.[a-z0-9][a-z0-9._-]*$"
+        },
+        "slug": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9-]*$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "parent_feature_id": {
+          "type": ["string", "null"]
+        },
+        "user_goals": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 },
+          "minItems": 1
+        },
+        "entry_points": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 },
+          "minItems": 1
+        },
+        "prerequisites": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "dependencies": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "supported_roles": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "in_scope": {
+          "type": "boolean",
+          "default": true
+        }
+      }
+    },
+    "metadata": {
+      "type": "object",
+      "required": [
+        "mode",
+        "audited_at",
+        "verification_environment",
+        "boundaries"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "mode": {
+          "type": "string",
+          "enum": ["map", "audit", "deep", "ux", "regression", "full", "verify", "fix"]
+        },
+        "audited_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "app_version": {
+          "type": ["string", "null"]
+        },
+        "git_commit": {
+          "type": ["string", "null"]
+        },
+        "git_branch": {
+          "type": ["string", "null"]
+        },
+        "verification_environment": {
+          "type": "object",
+          "required": ["runtime_available", "runtime_type"],
+          "additionalProperties": false,
+          "properties": {
+            "runtime_available": { "type": "boolean" },
+            "runtime_type": {
+              "type": "string",
+              "enum": ["browser", "cli", "api", "mobile", "desktop", "test-harness", "static-only"]
+            },
+            "base_url": { "type": ["string", "null"] },
+            "notes": { "type": "string" }
+          }
+        },
+        "boundaries": {
+          "type": "object",
+          "required": ["in_scope", "out_of_scope", "stopping_conditions", "assumptions"],
+          "additionalProperties": false,
+          "properties": {
+            "in_scope": { "type": "array", "items": { "type": "string" } },
+            "out_of_scope": { "type": "array", "items": { "type": "string" } },
+            "stopping_conditions": { "type": "array", "items": { "type": "string" } },
+            "assumptions": { "type": "array", "items": { "type": "string" } },
+            "remaining_unknowns": { "type": "array", "items": { "type": "string" } }
+          }
+        }
+      }
+    },
+    "nodes": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "#/$defs/node" }
+    },
+    "transitions": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/transition" }
+    },
+    "exploration_queue": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/queue_item" }
+    }
+  },
+  "$defs": {
+    "node": {
+      "type": "object",
+      "required": ["id", "label", "kind", "screen", "state_summary"],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^st\\.[a-z0-9][a-z0-9._-]*$"
+        },
+        "label": { "type": "string", "minLength": 1 },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "entry",
+            "decision",
+            "state",
+            "loading",
+            "empty",
+            "error",
+            "completion",
+            "exit",
+            "dead_end",
+            "orphaned",
+            "external"
+          ]
+        },
+        "screen": { "type": "string", "minLength": 1 },
+        "route_or_identifier": { "type": ["string", "null"] },
+        "state_summary": { "type": "string", "minLength": 1 },
+        "context_dimensions": {
+          "type": "object",
+          "additionalProperties": { "type": "string" },
+          "description": "Distinguishing state context (e.g., auth_role, cart_state, validation_state, unsaved_changes)."
+        },
+        "expectation_source": {
+          "type": "string",
+          "enum": ["documented", "code-inferred", "observed", "ux-standard"]
+        },
+        "finding_ids": {
+          "type": "array",
+          "items": { "type": "string", "pattern": "^(BUG|UX)-[0-9]{3,}$" }
+        },
+        "evidence_refs": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "source_refs": {
+          "type": "array",
+          "items": { "type": "string" }
+        }
+      }
+    },
+    "transition": {
+      "type": "object",
+      "required": [
+        "id",
+        "from",
+        "to",
+        "action",
+        "category",
+        "in_scope",
+        "expected_outcome",
+        "expectation_source",
+        "functional_status",
+        "verification_method"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^tr\\.[a-z0-9][a-z0-9._-]*$"
+        },
+        "from": {
+          "type": "string",
+          "pattern": "^st\\.[a-z0-9][a-z0-9._-]*$"
+        },
+        "to": {
+          "type": "string",
+          "pattern": "^st\\.[a-z0-9][a-z0-9._-]*$"
+        },
+        "action": { "type": "string", "minLength": 1 },
+        "trigger_type": {
+          "type": "string",
+          "enum": ["user_action", "system_event", "browser_navigation", "external_callback", "timeout"],
+          "default": "user_action"
+        },
+        "category": {
+          "type": "string",
+          "enum": [
+            "primary_path",
+            "navigation",
+            "input_validation",
+            "application_state",
+            "failure_recovery",
+            "completion_persistence",
+            "cross_feature"
+          ]
+        },
+        "preconditions": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "in_scope": { "type": "boolean" },
+        "expected_outcome": { "type": "string", "minLength": 1 },
+        "expectation_source": {
+          "type": "string",
+          "enum": ["documented", "code-inferred", "observed", "ux-standard"]
+        },
+        "observed_outcome": { "type": ["string", "null"] },
+        "functional_status": {
+          "type": "string",
+          "enum": [
+            "pass",
+            "broken",
+            "dead_end",
+            "blocked",
+            "unverified",
+            "regressed"
+          ]
+        },
+        "ux_status": {
+          "type": "string",
+          "enum": ["clean", "friction", "not_evaluated"],
+          "default": "not_evaluated"
+        },
+        "verification_method": {
+          "type": "string",
+          "enum": ["runtime", "code", "runtime+code", "not_verified"]
+        },
+        "attempted": { "type": "boolean", "default": false },
+        "verified": { "type": "boolean", "default": false },
+        "blocker_reason": { "type": ["string", "null"] },
+        "finding_ids": {
+          "type": "array",
+          "items": { "type": "string", "pattern": "^(BUG|UX)-[0-9]{3,}$" }
+        },
+        "evidence_refs": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "audited_at": { "type": ["string", "null"], "format": "date-time" },
+        "notes": { "type": "string" }
+      }
+    },
+    "queue_item": {
+      "type": "object",
+      "required": ["id", "from_state", "proposed_action", "category", "priority", "status"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "from_state": { "type": "string", "pattern": "^st\\.[a-z0-9][a-z0-9._-]*$" },
+        "proposed_action": { "type": "string", "minLength": 1 },
+        "category": {
+          "type": "string",
+          "enum": [
+            "primary_path",
+            "navigation",
+            "input_validation",
+            "application_state",
+            "failure_recovery",
+            "completion_persistence",
+            "cross_feature"
+          ]
+        },
+        "priority": { "type": "string", "enum": ["high", "medium", "low"] },
+        "status": { "type": "string", "enum": ["pending", "explored", "deferred", "blocked"] },
+        "rationale": { "type": "string" },
+        "resulting_transition_id": { "type": ["string", "null"] }
+      }
+    },
+    "finding": {
+      "type": "object",
+      "required": [
+        "id",
+        "title",
+        "kind",
+        "feature",
+        "affected_branch_ids",
+        "classifications",
+        "severity",
+        "confidence",
+        "verification_method",
+        "preconditions",
+        "reproduction_steps",
+        "expected_behavior",
+        "expectation_basis",
+        "actual_behavior",
+        "user_impact",
+        "reproduction_frequency",
+        "evidence",
+        "recommended_fix",
+        "acceptance_criteria",
+        "suggested_regression_test",
+        "status"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "type": "string", "pattern": "^(BUG|UX)-[0-9]{3,}$" },
+        "title": { "type": "string", "minLength": 1 },
+        "kind": { "type": "string", "enum": ["functional", "ux"] },
+        "feature": { "type": "string", "minLength": 1 },
+        "affected_branch_ids": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "type": "string", "pattern": "^(st|tr)\\.[a-z0-9][a-z0-9._-]*$" }
+        },
+        "classifications": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string",
+            "enum": [
+              "broken_branch",
+              "dead_end",
+              "missing_branch",
+              "orphaned_state",
+              "infinite_loop",
+              "lost_state",
+              "false_success",
+              "silent_failure",
+              "incorrect_transition",
+              "inconsistent_state",
+              "duplicate_action",
+              "broken_recovery",
+              "persistence_failure",
+              "unnecessary_friction",
+              "confusing_navigation",
+              "ambiguous_actions",
+              "misleading_labels",
+              "missing_feedback",
+              "poor_error_messaging",
+              "unclear_next_steps",
+              "inconsistent_interaction_patterns",
+              "excessive_cognitive_load",
+              "unnecessary_repetition",
+              "poor_discoverability",
+              "accessibility_barriers",
+              "missing_empty_loading_or_error_states",
+              "poor_responsive_behavior",
+              "lack_of_user_control",
+              "preventable_user_mistakes"
+            ]
+          }
+        },
+        "severity": { "type": "string", "enum": ["P0", "P1", "P2", "P3", "P4"] },
+        "confidence": { "type": "string", "enum": ["high", "medium", "low"] },
+        "verification_method": {
+          "type": "string",
+          "enum": ["runtime-confirmed", "code-confirmed", "runtime+code-confirmed", "suspected", "ux-recommendation"]
+        },
+        "preconditions": { "type": "array", "items": { "type": "string" } },
+        "reproduction_steps": { "type": "array", "minItems": 1, "items": { "type": "string" } },
+        "expected_behavior": { "type": "string", "minLength": 1 },
+        "expectation_basis": { "type": "string", "minLength": 1 },
+        "actual_behavior": { "type": "string", "minLength": 1 },
+        "user_impact": { "type": "string", "minLength": 1 },
+        "reproduction_frequency": {
+          "type": "string",
+          "enum": ["always", "intermittent", "conditional", "once", "static-only"]
+        },
+        "evidence": { "type": "array", "items": { "type": "string" } },
+        "likely_root_cause": { "type": ["string", "null"] },
+        "source_locations": { "type": "array", "items": { "type": "string" } },
+        "recommended_fix": { "type": "string", "minLength": 1 },
+        "acceptance_criteria": { "type": "array", "minItems": 1, "items": { "type": "string" } },
+        "suggested_regression_test": { "type": "string", "minLength": 1 },
+        "status": {
+          "type": "string",
+          "enum": [
+            "New",
+            "Open",
+            "Confirmed",
+            "In progress",
+            "Resolved",
+            "Regressed",
+            "Unable to verify",
+            "Accepted"
+          ]
+        },
+        "first_seen_run": { "type": ["string", "null"] },
+        "last_verified_run": { "type": ["string", "null"] },
+        "heuristics": { "type": "array", "items": { "type": "string" } },
+        "wcag_criteria": { "type": "array", "items": { "type": "string" } }
+      }
+    }
+  }
+}

@@ -28,6 +28,7 @@ allow() { bash "$ASKS" allow "$1" merge example-org/demo-app#21 --sha aaa1 --evi
 may() { bash "$ASKS" check "$1" "$2" --sha "$3"; }
 gate() { jq -cn --arg d "$T/repo" '{tool_name:"Bash",tool_input:{command:"gh pr merge 21"},cwd:$d}' | GATE_HEAD=$1 bash "$DIR/merge-gate.sh"; }
 
+bash "$DIR/../guards/guards.sh" on asks >/dev/null
 echo "# asks.sh allow"
 rule=$(add "Do not push or merge unless I ask")
 check "a rule left to the user blocks until they ask" '! may merge example-org/demo-app#21 aaa1 >/dev/null && gate aaa1 | grep -q prohibited'

@@ -1,0 +1,489 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src 'self' file: data:">
+<title>Taste test report</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --ground: #ffffff; --panel: #eaf1f2; --ink: #0f3640; --soft: #4b6870; --rule: #c9d8db;
+    --pass: #0b8278; --fail: #cf2440; --friction: #e2a216; --unknown: #8ba1a8;
+    --fail-text: #b3172f; --friction-text: #7d5300; --pass-text: #086a62;
+    --fail-wash: #fdecee; --rail: 6px;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --ground: #0e2a32; --panel: #163942; --ink: #e8f1f2; --soft: #a3bbc1; --rule: #2d525c;
+      --pass: #35b8a9; --fail: #ff6478; --friction: #f0b93f; --unknown: #718d95;
+      --fail-text: #ff94a2; --friction-text: #f3c862; --pass-text: #6dd3c7;
+      --fail-wash: #43262f;
+    }
+  }
+  *, ::before, ::after { box-sizing: border-box; }
+  html { scroll-behavior: smooth; scroll-padding-top: 4.5rem; }
+  body { margin: 0; background: var(--ground); color: var(--ink);
+    font: 1.0625rem/1.55 "Avenir Next", Avenir, Seravek, "Gill Sans Nova", "Segoe UI", Ubuntu, "Noto Sans", sans-serif; }
+  .wrap { max-width: 66rem; margin: 0 auto; padding: 0 1.5rem; }
+  h1, h2, h3, p, ol, ul, dl, dd { margin: 0; padding: 0; }
+  h1 { font-size: clamp(2.1rem, 5.6vw, 3.6rem); line-height: 1.06; font-weight: 700; letter-spacing: -.02em; max-width: 17ch; text-wrap: balance; }
+  h2 { font-size: 1.75rem; line-height: 1.2; font-weight: 700; letter-spacing: -.01em; }
+  h3 { font-size: 1.125rem; line-height: 1.35; font-weight: 650; }
+  ol, ul { list-style: none; }
+  code { font: .88em/1.4 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; background: var(--panel); border-radius: 3px; padding: .1em .3em; overflow-wrap: anywhere; }
+  a { color: inherit; text-underline-offset: .18em; }
+  button, input, select { font: inherit; color: inherit; }
+  button { cursor: pointer; }
+  :focus-visible { outline: 3px solid var(--friction); outline-offset: 2px; }
+  .soft { color: var(--soft); }
+  .btn { background: var(--ink); color: var(--ground); border: 0; border-radius: 4px; padding: .5rem .95rem; font-weight: 600; }
+  .btn.quiet { background: transparent; color: var(--ink); box-shadow: inset 0 0 0 1.5px var(--ink); }
+  .btn:hover { opacity: .86; }
+
+  .top { padding: 3rem 0 2.5rem; }
+  .top .about { margin-bottom: 1.75rem; color: var(--soft); }
+  .top .about b { color: var(--ink); font-weight: 650; }
+  .lede { margin-top: 1.1rem; font-size: 1.25rem; line-height: 1.45; max-width: 58ch; }
+  .notice { margin-top: 1.25rem; padding: .7rem 1rem; border-left: var(--rail) solid var(--friction); background: var(--panel); max-width: 66ch; }
+
+  .lines { margin-top: 2.5rem; display: grid; gap: 1.4rem; }
+  .line-head { display: flex; flex-wrap: wrap; gap: .1rem 1.25rem; align-items: baseline; margin-bottom: .55rem; }
+  .strip { display: flex; flex-wrap: wrap; row-gap: 6px; }
+  .strip button { flex: 1 1 14px; height: 26px; padding: 0; border: 0; background: transparent; position: relative; }
+  .strip button::before { content: ""; position: absolute; left: 0; right: 0; top: 8px; height: 10px; background: var(--c); }
+  .strip button::after { content: ""; position: absolute; left: 50%; top: 5px; width: 16px; height: 16px; margin-left: -8px; border-radius: 50%; background: var(--ground); border: 3px solid var(--c); }
+  .strip .fail::before { left: 3px; right: 3px; background: linear-gradient(90deg, var(--c) 28%, transparent 28% 72%, var(--c) 72%); }
+  .strip button:hover::after { background: var(--c); }
+  .key { display: flex; flex-wrap: wrap; gap: .25rem 1.4rem; margin-top: 1rem; font-size: .95rem; }
+  .key span::before { content: ""; display: inline-block; width: .7em; height: .7em; border-radius: 50%; background: var(--c); margin-right: .45em; }
+  .pass { --c: var(--pass); --t: var(--pass-text); } .fail { --c: var(--fail); --t: var(--fail-text); }
+  .friction { --c: var(--friction); --t: var(--friction-text); } .unknown { --c: var(--unknown); --t: var(--soft); }
+
+  nav { position: sticky; top: 0; z-index: 2; background: var(--ink); color: var(--ground); }
+  nav .wrap { display: flex; gap: 1.75rem; overflow-x: auto; }
+  nav a { padding: .8rem 0; text-decoration: none; font-weight: 600; white-space: nowrap; }
+  nav a:hover { text-decoration: underline; text-decoration-thickness: 2px; }
+
+  section { padding: 3.25rem 0 0; }
+  main.wrap { padding-bottom: 5rem; }
+  .section-head { display: flex; flex-wrap: wrap; gap: .75rem 1.5rem; justify-content: space-between; align-items: end; margin-bottom: 1.25rem; }
+  .section-head p { max-width: 58ch; margin-top: .3rem; color: var(--soft); }
+  .tools { display: flex; flex-wrap: wrap; gap: .6rem; margin-bottom: 1rem; }
+  .tools input, .tools select { background: var(--ground); border: 1.5px solid var(--rule); border-radius: 4px; padding: .45rem .65rem; min-width: 0; }
+  .tools input { flex: 1 1 14rem; }
+  .toggle { display: inline-flex; align-items: center; gap: .5rem; cursor: pointer; }
+  input[type=checkbox] { accent-color: var(--pass); width: 1.2rem; height: 1.2rem; margin: 0; flex: none; }
+  progress { appearance: none; width: 11rem; height: 10px; border: 0; background: var(--rule); vertical-align: middle; margin-right: .6rem; }
+  progress::-webkit-progress-bar { background: var(--rule); } progress::-webkit-progress-value { background: var(--pass); } progress::-moz-progress-bar { background: var(--pass); }
+
+  .fix { display: grid; grid-template-columns: 2.6rem minmax(0, 1fr); gap: 0 1rem; padding: 1.4rem 0; border-top: 1.5px solid var(--rule); }
+  .fix .num { font-size: 1.9rem; line-height: 1; font-weight: 700; font-variant-numeric: tabular-nums; color: var(--t, var(--soft)); }
+  .fix-title { font-size: 1.3rem; line-height: 1.3; max-width: 44ch; }
+  .fix .tags { display: flex; flex-wrap: wrap; gap: .2rem 1rem; margin: .3rem 0 .75rem; font-size: .95rem; color: var(--soft); }
+  .tags .sev { color: var(--t); font-weight: 700; }
+  .do { background: var(--panel); border-radius: 4px; padding: .85rem 1.1rem; max-width: 72ch; }
+  .do b { display: block; }
+  .actions { display: flex; flex-wrap: wrap; gap: .6rem 1.25rem; align-items: center; margin-top: .85rem; }
+  .fix.done .fix-title { text-decoration: line-through; text-decoration-thickness: 2px; }
+  .fix.done .fix-title, .fix.done .do, .fix.done .num { opacity: .55; }
+  .fix > div > details { margin-top: .85rem; }
+  summary { cursor: pointer; }
+  .fix summary { font-weight: 600; }
+  .detail { display: grid; gap: 1.15rem; padding: 1rem 0 .25rem; max-width: 74ch; }
+  .versus { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr)); gap: 1rem; }
+  .versus > div { border-top: var(--rail) solid var(--c); padding-top: .55rem; }
+  .steps { list-style: decimal; padding-left: 1.35rem; } .bullets { list-style: disc; padding-left: 1.35rem; }
+  .shot { display: block; max-width: 100%; border: 1.5px solid var(--rule); border-radius: 4px; margin-top: .4rem; }
+  .empty { padding: 1.5rem; background: var(--panel); border-radius: 4px; }
+  .group { margin-top: 2.5rem; } .group > h3 { font-size: 1.3rem; } .group > p { color: var(--soft); margin-bottom: 1rem; }
+  .closed > summary { font-size: 1.3rem; font-weight: 650; }
+
+  .feature + .feature { margin-top: 3rem; }
+  .feature > h3 { font-size: 1.3rem; }
+  .route { position: relative; margin-top: 1.25rem; }
+  .stop, .leg { position: relative; padding-left: 2.1rem; }
+  .stop { padding-bottom: .15rem; font-weight: 650; }
+  .stop::before { content: ""; position: absolute; z-index: 1; left: 0; top: .27rem; width: 1.1rem; height: 1.1rem; border-radius: 50%; background: var(--ground); border: 4px solid var(--ink); }
+  .stop .soft { font-weight: 400; font-size: .95rem; margin-left: .5rem; }
+  .stop:not(:last-child)::after { content: ""; position: absolute; left: calc(.55rem - 2px); top: .9rem; bottom: -.3rem; width: 4px; background: var(--ink); }
+  .stop.on:not(:last-child)::after { left: calc(.55rem - var(--rail) / 2); width: var(--rail); background: var(--c); }
+  .leg::before { content: ""; position: absolute; left: calc(.55rem - var(--rail) / 2); top: -.5rem; bottom: -.5rem; width: var(--rail); background: var(--c); }
+  .leg.fail::before { background: linear-gradient(var(--c) 32%, transparent 32% 68%, var(--c) 68%); }
+  .leg.unknown::before { background: repeating-linear-gradient(var(--c) 0 5px, transparent 5px 10px); }
+  .spurs { position: relative; padding: .1rem 0 .5rem 2.1rem; }
+  .spurs.on::before { content: ""; position: absolute; left: calc(.55rem - var(--rail) / 2); top: -.5rem; bottom: -.5rem; width: var(--rail); background: var(--c); }
+  .spurs.on.unknown::before { background: repeating-linear-gradient(var(--c) 0 5px, transparent 5px 10px); }
+  .spurs.on.fail::before { opacity: .35; }
+  .spurs .route { margin-top: .35rem; }
+  .spurs:not(.on) > .route::before { content: ""; position: absolute; left: calc(-1.55rem - 2px); top: -.6rem; bottom: -.6rem; width: 4px; background: var(--ink); }
+  .spurs:not(.on) > .route:last-child::before { bottom: auto; height: calc(1.55rem + 2px); }
+  .spurs > .route > .leg:first-child::before { top: .95rem; }
+  .spurs > .route > .leg:first-child::after { content: ""; position: absolute; left: -1.55rem; top: calc(.95rem - 2px); width: 2.1rem; height: 4px; background: var(--c); }
+  .spurs > .route > .leg.fail:first-child::after { background: linear-gradient(90deg, var(--c) 35%, transparent 35% 65%, var(--c) 65%); }
+  .spurs > .route > .leg.unknown:first-child::after { background: repeating-linear-gradient(90deg, var(--c) 0 5px, transparent 5px 10px); }
+  .spurs > .route.end > .leg:first-child::before { left: .2rem; top: .6rem; bottom: auto; width: .7rem; height: .7rem; border-radius: 50%; background: var(--c); }
+  .leg details { padding: .2rem 0 .45rem; }
+  .leg summary { list-style: none; display: flex; flex-wrap: wrap; gap: 0 .8rem; align-items: baseline; }
+  .leg summary::-webkit-details-marker { display: none; }
+  .leg summary:hover .act { text-decoration: underline; text-underline-offset: .2em; }
+  .state { color: var(--t); font-weight: 650; font-size: .95rem; }
+  .leg .detail { background: var(--panel); border-radius: 4px; padding: .9rem 1.1rem; margin-top: .4rem; }
+  .chip { border: 0; background: var(--fail-wash); color: var(--fail-text); border-radius: 3px; padding: 0 .45rem; font-weight: 650; font-size: .92rem; }
+  .flash { animation: flash 1.6s ease-out; }
+  @keyframes flash { 0%, 40% { background: var(--panel); box-shadow: 0 0 0 .6rem var(--panel); } }
+
+  .cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr)); gap: 1.75rem 2.5rem; }
+  .cols li { padding: .35rem 0; }
+  footer.wrap { border-top: 1.5px solid var(--rule); padding-block: 1.25rem 3rem; color: var(--soft); font-size: .95rem; }
+  #said { position: fixed; bottom: 1.25rem; left: 50%; transform: translateX(-50%); background: var(--ink); color: var(--ground); padding: .55rem 1.1rem; border-radius: 4px; font-weight: 600; }
+  #said:empty { display: none; }
+  [hidden] { display: none !important; }
+  @media (max-width: 40rem) {
+    .wrap { padding: 0 1rem; } .top { padding-top: 2rem; }
+    .fix { grid-template-columns: 1.7rem minmax(0, 1fr); gap: 0 .6rem; } .fix .num { font-size: 1.45rem; }
+    .spurs { padding-left: 1.4rem; } .stop, .leg { padding-left: 1.7rem; } .spurs:not(.on) > .route::before { left: calc(-.85rem - 2px); }
+    .spurs > .route > .leg:first-child::after { left: -.85rem; width: 1.4rem; }
+  }
+  @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } .flash { animation: none; outline: 3px solid var(--friction); } }
+  @media print { nav, .tools, .actions, #said { display: none; } .fix { break-inside: avoid; } }
+</style>
+</head>
+<body>
+<noscript><p style="padding:1.5rem">This report needs JavaScript. The same findings are in summary.md, next to this file.</p></noscript>
+<header class="top"><div class="wrap" id="top"></div></header>
+<nav aria-label="Report sections"><div class="wrap" id="nav"></div></nav>
+<main class="wrap" id="main"></main>
+<footer class="wrap" id="foot"></footer>
+<div id="said" role="status"></div>
+<script type="application/json" id="audit-data">__AUDIT_DATA__</script>
+<script>
+(() => {
+  const data = JSON.parse(document.getElementById("audit-data").textContent);
+  const SEVERITY = { P0: "Critical", P1: "High", P2: "Medium", P3: "Low", P4: "Improvement" };
+  const SEVERITY_TONE = { P0: "fail", P1: "fail", P2: "friction", P3: "unknown", P4: "unknown" };
+  const OUTCOME = { pass: "Works", broken: "Broken", dead_end: "Dead end", regressed: "Broke since last audit", unverified: "Not checked", blocked: "Blocked" };
+  const TONES = [["fail", "Failing"], ["friction", "Working, but awkward"], ["unknown", "Not checked"], ["pass", "Working"]];
+  const PROOF = { "runtime-confirmed": "Seen happening live", "code-confirmed": "Confirmed in code", "runtime+code-confirmed": "Seen live and confirmed in code", suspected: "Suspected, confirm before fixing", "ux-recommendation": "UX recommendation" };
+
+  const list = (value) => [].concat(value ?? []).filter(Boolean);
+  const plural = (n, one, many = one + "s") => `${n} ${n === 1 ? one : many}`;
+  const words = (code) => { const text = String(code).replaceAll("_", " "); return text[0].toUpperCase() + text.slice(1); };
+  const byId = (id) => document.getElementById(id);
+  const legId = (tr) => `path-${tr.id}`;
+  const findingId = (id) => `finding-${id}`;
+
+  function el(tag, props = {}, ...children) {
+    const node = document.createElement(tag);
+    for (const [key, value] of Object.entries(props)) {
+      if (value == null || value === false) continue;
+      if (key.startsWith("on")) node.addEventListener(key.slice(2), value);
+      else node.setAttribute(key, value === true ? "" : value);
+    }
+    node.append(...children.flat(3).filter((child) => child != null && child !== false && child !== ""));
+    return node;
+  }
+  const rich = (text) => String(text ?? "").split(/`([^`]+)`/).map((part, i) => (i % 2 ? el("code", {}, part) : part));
+  const bullets = (items, kind = "bullets") => el(kind === "steps" ? "ol" : "ul", { class: kind }, list(items).map((item) => el("li", {}, rich(item))));
+  const block = (title, body) => el("div", {}, el("h3", {}, title), body);
+  const blockIf = (title, items, kind) => list(items).length > 0 && block(title, bullets(items, kind));
+
+  const saved = (() => {
+    const key = `taste-test:${location.pathname}:${data.run_id}`;
+    let ticks = {};
+    try { ticks = JSON.parse(localStorage.getItem(key)) || {}; } catch { ticks = {}; }
+    return {
+      has: (id) => Boolean(ticks[id]),
+      set(id, on) {
+        ticks[id] = on;
+        try { localStorage.setItem(key, JSON.stringify(ticks)); } catch { say("Ticked for now. This browser will not remember it."); }
+      },
+    };
+  })();
+
+  let sayTimer;
+  function say(message) {
+    byId("said").textContent = message;
+    clearTimeout(sayTimer);
+    sayTimer = setTimeout(() => { byId("said").textContent = ""; }, 2600);
+  }
+  async function copy(text, message) {
+    try { await navigator.clipboard.writeText(text); return say(message); } catch { }
+    const box = el("textarea", { "aria-hidden": "true", style: "position:fixed;opacity:0" });
+    box.value = text;
+    document.body.append(box);
+    box.select();
+    const copied = document.execCommand("copy");
+    box.remove();
+    say(copied ? message : "This browser blocked copying");
+  }
+  function jump(id) {
+    const target = byId(id);
+    if (!target) return;
+    for (let node = target; node; node = node.parentElement) {
+      node.hidden = false;
+      if (node.tagName === "DETAILS") node.open = true;
+    }
+    const own = target.querySelector("details");
+    if (own) own.open = true;
+    target.scrollIntoView({ block: "start" });
+    target.querySelector("summary, button, input")?.focus({ preventScroll: true });
+    target.classList.remove("flash");
+    void target.offsetWidth;
+    target.classList.add("flash");
+  }
+
+  const tone = (tr) =>
+    ["broken", "dead_end", "regressed"].includes(tr.functional_status) ? "fail"
+      : tr.functional_status !== "pass" ? "unknown"
+      : tr.ux_status === "friction" ? "friction" : "pass";
+  const outcome = (tr) => (tone(tr) === "friction" ? "Works, but awkward" : OUTCOME[tr.functional_status]);
+  const transitions = new Map(data.features.flatMap((g) => g.transitions.map((tr) => [tr.id, tr])));
+  const featureName = new Map(data.features.map((g) => [g.feature.slug, g.feature.name]));
+  const manyFeatures = data.features.length > 1;
+
+  function brief(f) {
+    const section = (title, items, mark = "-") => (list(items).length ? `\n${title}:\n${list(items).map((x, i) => `${mark === "1" ? `${i + 1}.` : mark} ${x}`).join("\n")}\n` : "");
+    return `# Fix ${f.id}: ${f.title}\n\nFeature: ${featureName.get(f.feature) ?? f.feature}\nSeverity: ${f.severity} ${SEVERITY[f.severity]}\nEvidence level: ${PROOF[f.verification_method]}\n`
+      + `\nWhat happens: ${f.actual_behavior}\nWhat should happen: ${f.expected_behavior}\nWhy it matters: ${f.user_impact}\n`
+      + section("Start from", f.preconditions) + section("Reproduce", f.reproduction_steps, "1")
+      + (f.likely_root_cause ? `\nLikely cause: ${f.likely_root_cause}\n` : "") + section("Where", f.source_locations)
+      + `\nRecommended fix: ${f.recommended_fix}\n` + section("Done when", f.acceptance_criteria, "- [ ]")
+      + `\nRegression test: ${f.suggested_regression_test}\n`;
+  }
+
+  function renderTop() {
+    const fixes = data.to_fix.length;
+    const urgent = data.to_fix.filter((f) => ["P0", "P1"].includes(f.severity)).length;
+    const total = data.totals.transitions_in_scope;
+    const checked = data.totals.transitions_verified;
+    const names = data.features.map((g) => g.feature.name);
+    const headline = fixes
+      ? `${plural(fixes, "problem")} to fix${urgent && urgent < fixes ? `, ${urgent} of them urgent` : urgent ? ", all urgent" : ""}`
+      : checked ? "Nothing to fix in the paths we checked" : "Nothing has been checked yet";
+    const first = data.to_fix[0];
+    const facts = [data.latest.app_version && `version ${data.latest.app_version}`, data.latest.git_commit && `commit ${data.latest.git_commit}`,
+      data.latest.audited_at && `audited ${new Date(data.latest.audited_at).toLocaleDateString(undefined, { dateStyle: "long", timeZone: "UTC" })}`].filter(Boolean);
+    const codeOnly = data.features.filter((g) => !g.metadata.verification_environment.runtime_available).map((g) => g.feature.name);
+
+    document.title = `Taste test: ${names.length > 3 ? plural(names.length, "feature") : names.join(", ")}`;
+    byId("top").append(
+      el("p", { class: "about" }, el("b", {}, document.title), facts.length ? `, ${facts.join(", ")}` : ""),
+      el("h1", {}, headline),
+      el("p", { class: "lede" },
+        first ? ["Start with ", el("a", { href: `#${findingId(first.id)}`, onclick: (e) => { e.preventDefault(); jump(findingId(first.id)); } }, first.title), ". "] : "",
+        total ? `${checked} of ${plural(total, "known path")} checked${data.to_check.length ? `, and ${data.to_check.length} still to check` : ""}.` : "No paths have been mapped yet."),
+      codeOnly.length ? el("p", { class: "notice" }, `${codeOnly.length === names.length ? "This audit" : codeOnly.join(", ")} was read from code only. Nobody has seen these results happen in a running app.`) : "",
+      el("div", { class: "lines" }, data.features.filter((g) => g.transitions.length).map(strip)),
+      total ? el("div", { class: "key" }, TONES.map(([name, label]) => el("span", { class: name }, label))) : "");
+  }
+  function strip(graph) {
+    const order = TONES.map(([name]) => name);
+    const paths = graph.transitions.filter((tr) => tr.in_scope).sort((a, b) => order.indexOf(tone(a)) - order.indexOf(tone(b)));
+    const counts = TONES.map(([name, label]) => [paths.filter((tr) => tone(tr) === name).length, label.toLowerCase()]).filter(([n]) => n);
+    return el("div", {},
+      el("div", { class: "line-head" }, el("h3", {}, graph.feature.name), el("span", { class: "soft" }, counts.map(([n, label]) => `${n} ${label.replace(",", "")}`).join(", "))),
+      el("div", { class: "strip", "aria-hidden": "true" }, paths.map((tr) =>
+        el("button", { class: tone(tr), tabindex: "-1", title: `${tr.action}: ${outcome(tr)}`, onclick: () => jump(legId(tr)) }))));
+  }
+
+  const evidence = (items) => el("ul", { class: "bullets" }, items.map((item) => el("li", {},
+    item.href ? el("a", { href: item.href }, item.text) : rich(item.text),
+    item.image && el("a", { href: item.href }, el("img", { class: "shot", src: item.href, alt: item.text, loading: "lazy" })))));
+
+  function details(f) {
+    const paths = f.affected_branch_ids.map((id) => transitions.get(id)).filter(Boolean);
+    return el("div", { class: "detail" },
+      el("div", { class: "versus" },
+        el("div", { class: "fail" }, el("h3", {}, "What happens"), el("p", {}, rich(f.actual_behavior))),
+        el("div", { class: "pass" }, el("h3", {}, "What should happen"), el("p", {}, rich(f.expected_behavior)), el("p", { class: "soft" }, "Based on: ", rich(f.expectation_basis)))),
+      blockIf("Start from", f.preconditions), blockIf("How to see it", f.reproduction_steps, "steps"),
+      blockIf("Done when", f.acceptance_criteria),
+      f.likely_root_cause && block("Likely cause", el("p", {}, rich(f.likely_root_cause))),
+      list(f.source_locations).length > 0 && block("Where in the code", el("ul", {}, list(f.source_locations).map((at) => el("li", {}, el("code", {}, at))))),
+      block("Test to add", el("p", {}, rich(f.suggested_regression_test))),
+      f.evidence.length > 0 && block("Evidence", evidence(f.evidence)),
+      paths.length > 0 && block("Where it is in the journey", el("ul", {}, paths.map((tr) => el("li", {}, el("a", { href: `#${legId(tr)}`, onclick: (e) => { e.preventDefault(); jump(legId(tr)); } }, tr.action))))),
+      el("p", { class: "soft" }, `${f.id}. ${list(f.classifications).map(words).join(", ")}. ${PROOF[f.verification_method]}, ${f.confidence} confidence.`,
+        list(f.heuristics).length ? ` Heuristics: ${f.heuristics.join(", ")}.` : "", list(f.wcag_criteria).length ? ` WCAG: ${f.wcag_criteria.join(", ")}.` : ""));
+  }
+
+  function fixCard(f, index) {
+    const card = el("li", { class: `fix ${SEVERITY_TONE[f.severity]}`, id: findingId(f.id) });
+    const tick = el("input", { type: "checkbox", onchange: () => { saved.set(f.id, tick.checked); refresh(); } });
+    tick.checked = saved.has(f.id);
+    card.refresh = () => { card.classList.toggle("done", tick.checked); return tick.checked; };
+    card.append(
+      el("span", { class: "num" }, index + 1),
+      el("div", {},
+        el("h3", { class: "fix-title" }, rich(f.title)),
+        el("p", { class: "tags" }, el("span", { class: "sev" }, `${f.severity} ${SEVERITY[f.severity]}`), el("span", {}, f.id),
+          manyFeatures && el("span", {}, featureName.get(f.feature) ?? f.feature),
+          f.status === "Regressed" ? el("span", { class: "sev" }, "Broke since last audit") : el("span", {}, f.status),
+          f.verification_method === "suspected" && el("span", {}, PROOF.suspected)),
+        el("p", {}, rich(f.user_impact)),
+        el("div", { class: "do", style: "margin-top:.75rem" }, el("b", {}, "Do this"), rich(f.recommended_fix)),
+        el("div", { class: "actions" },
+          el("label", { class: "toggle" }, tick, "Fixed"),
+          el("button", { class: "btn quiet", onclick: () => copy(brief(f), `Copied the fix brief for ${f.id}`) }, "Copy fix brief")),
+        el("details", {}, el("summary", {}, "Steps, cause and tests"), details(f))));
+    return card;
+  }
+
+  let refresh = () => {};
+  function renderPlan() {
+    const cards = data.to_fix.map(fixCard);
+    const bar = el("progress", { max: cards.length || 1, value: 0, "aria-label": "Problems fixed" });
+    const count = el("span", {});
+    const search = el("input", { type: "search", placeholder: "Search problems", "aria-label": "Search problems", oninput: () => refresh() });
+    const picker = (label, options) => el("select", { "aria-label": label, onchange: () => refresh() }, el("option", { value: "" }, label), options.map(([value, text]) => el("option", { value }, text)));
+    const present = (key) => [...new Set(data.to_fix.map((f) => f[key]))].sort();
+    const severity = picker("Any severity", present("severity").map((s) => [s, `${s} ${SEVERITY[s]}`]));
+    const kind = picker("Any kind", present("kind").map((k) => [k, k === "ux" ? "Usability" : "Broken behavior"]));
+    const feature = picker("Any feature", present("feature").map((s) => [s, featureName.get(s) ?? s]));
+    const none = el("p", { class: "empty", hidden: true }, "No problems match. Clear the search or filters to see them all.");
+    const matches = (f) => (!severity.value || f.severity === severity.value) && (!kind.value || f.kind === kind.value) && (!feature.value || f.feature === feature.value)
+      && JSON.stringify(f).toLowerCase().includes(search.value.trim().toLowerCase());
+    refresh = () => {
+      const done = cards.filter((card) => card.refresh()).length;
+      cards.forEach((card, i) => { card.hidden = !matches(data.to_fix[i]); });
+      none.hidden = !cards.length || cards.some((card) => !card.hidden);
+      bar.value = done;
+      count.textContent = `${done} of ${cards.length} fixed`;
+    };
+    const section = el("section", { id: "plan" },
+      el("div", { class: "section-head" },
+        el("div", {}, el("h2", {}, "What to do next"),
+          el("p", {}, cards.length ? "Worst first. Fix from the top. Ticks are saved in this browser only." : "There are no open problems to act on.")),
+        cards.length > 0 && el("div", {}, bar, count)),
+      cards.length > 0 && el("div", { class: "tools" }, search, severity, kind, manyFeatures && feature,
+        el("button", { class: "btn", onclick: () => {
+          const open = data.to_fix.filter((f, i) => !cards[i].hidden && !saved.has(f.id));
+          open.length ? copy(open.map(brief).join("\n---\n\n"), `Copied ${plural(open.length, "fix brief")}`) : say("No unfixed problems to copy");
+        } }, "Copy all fix briefs")),
+      none, el("ol", {}, cards),
+      data.to_check.length > 0 && el("div", { class: "group" }, el("h3", {}, "Still to check"),
+        el("p", {}, "Nobody knows yet whether these work."), el("ul", {}, data.to_check.map(checkCard))),
+      data.closed.length > 0 && el("details", { class: "group closed" }, el("summary", {}, `${plural(data.closed.length, "problem")} already closed`),
+        el("ul", {}, data.closed.map((f) => el("li", { class: "fix pass", id: findingId(f.id) }, el("span", { class: "num", "aria-hidden": "true" }, "✓"),
+          el("div", {}, el("h3", { class: "fix-title" }, rich(f.title)), el("p", { class: "tags" }, el("span", { class: "sev" }, f.status), el("span", {}, `${f.severity} ${SEVERITY[f.severity]}`), el("span", {}, f.id)),
+            el("details", {}, el("summary", {}, "Details"), details(f))))))));
+    refresh();
+    return section;
+  }
+  function checkCard(item) {
+    return el("li", { class: "fix unknown" }, el("span", { class: "num", "aria-hidden": "true" }, "?"),
+      el("div", {}, el("h3", { class: "fix-title" }, rich(item.title)),
+        el("p", { class: "tags" }, manyFeatures && el("span", {}, featureName.get(item.feature))),
+        item.how && el("div", { class: "do" }, el("b", {}, "Do this"), rich(item.how)),
+        item.why && el("p", { style: "margin-top:.6rem" }, "Not checked because: ", rich(item.why)),
+        item.expected && el("p", {}, "What should happen: ", rich(item.expected)),
+        item.transition_id && el("div", { class: "actions" }, el("button", { class: "btn quiet", onclick: () => jump(`path-${item.transition_id}`) }, "Show in journey"))));
+  }
+
+  function renderRoutes(graph) {
+    const nodes = new Map(graph.nodes.map((n) => [n.id, n]));
+    const outgoing = new Map(graph.nodes.map((n) => [n.id, []]));
+    const arrivals = new Set();
+    for (const tr of graph.transitions) {
+      outgoing.get(tr.from).push(tr);
+      if (tr.from !== tr.to) arrivals.add(tr.to);
+    }
+    const drawn = new Set();
+    const nextOnTrunk = (id) => {
+      const fresh = outgoing.get(id).filter((tr) => !drawn.has(tr.to));
+      return fresh.find((tr) => tr.category === "primary_path" && tr.functional_status === "pass") ?? fresh.find((tr) => tr.category === "primary_path") ?? fresh.find((tr) => nodes.get(tr.to).kind === "completion") ?? (outgoing.get(id).length === 1 ? fresh[0] : undefined);
+    };
+    const stop = (node, next) => el("div", { class: `stop ${next ? `on ${tone(next)}` : ""}` }, node.label, node.route_or_identifier && el("span", { class: "soft" }, node.route_or_identifier));
+    const leg = (tr, ending) => el("div", { class: `leg ${tone(tr)}`, id: legId(tr) },
+      el("details", {},
+        el("summary", {}, el("span", { class: "act" }, tr.action), el("span", { class: "state" }, tr.in_scope ? outcome(tr) : `${outcome(tr)}, out of scope`),
+          ending && el("span", { class: "soft" }, ending)),
+        el("div", { class: "detail" },
+          el("p", {}, el("b", {}, "What should happen: "), rich(tr.expected_outcome)),
+          tr.observed_outcome && el("p", {}, el("b", {}, "What happened: "), rich(tr.observed_outcome)),
+          tr.blocker_reason && el("p", {}, el("b", {}, "Blocked by: "), rich(tr.blocker_reason)),
+          blockIf("Start from", tr.preconditions),
+          list(tr.finding_ids).length > 0 && el("p", {}, list(tr.finding_ids).map((id) => [el("button", { class: "chip", onclick: () => jump(findingId(id)) }, `See ${id}`), " "])))));
+    const route = (start) => {
+      const trunk = [];
+      drawn.add(start);
+      for (let id = start; id; ) {
+        const next = nextOnTrunk(id);
+        trunk.push([id, next]);
+        if (next) drawn.add(next.to);
+        id = next?.to;
+      }
+      const box = el("div", { class: "route" });
+      for (const [id, next] of trunk) {
+        box.append(stop(nodes.get(id), next));
+        const side = outgoing.get(id).filter((tr) => tr !== next);
+        if (side.length) box.append(el("div", { class: `spurs ${next ? `on ${tone(next)}` : ""}` }, side.map((tr) => spur(tr, id))));
+        if (next) box.append(leg(next));
+      }
+      return box;
+    };
+    const spur = (tr, from) => {
+      const target = nodes.get(tr.to);
+      if (tr.to === from) return el("div", { class: "route end" }, leg(tr, "Stays here"));
+      if (drawn.has(tr.to)) return el("div", { class: "route end" }, leg(tr, `Goes to ${target.label}`));
+      const rest = route(tr.to);
+      rest.prepend(leg(tr));
+      return rest;
+    };
+    const rank = (n) => (n.kind === "entry" ? 0 : !arrivals.has(n.id) && outgoing.get(n.id).length ? 1 : 2);
+    const routes = [];
+    for (const node of [...graph.nodes].sort((a, b) => rank(a) - rank(b))) {
+      if (!drawn.has(node.id)) routes.push(route(node.id));
+    }
+    return routes;
+  }
+  function renderJourneys() {
+    const problemsOnly = el("input", { type: "checkbox", onchange: () => {
+      for (const node of section.querySelectorAll(".route")) node.hidden = problemsOnly.checked && !node.querySelector(".leg.fail, .leg.friction, .leg.unknown");
+    } });
+    const section = el("section", { id: "journeys" },
+      el("div", { class: "section-head" },
+        el("div", {}, el("h2", {}, "Journeys"), el("p", {}, "Each circle is a screen or state. The straight line is the main path, and side lines are the other choices a person can make. A gap in the line is where they get stuck. Open any step to see what happened.")),
+        el("label", { class: "toggle" }, problemsOnly, "Hide journeys that work")),
+      data.features.map((graph) => el("div", { class: "feature" }, manyFeatures && el("h3", {}, graph.feature.name),
+        list(graph.feature.user_goals).length > 0 && el("p", { class: "soft" }, `Goal: ${list(graph.feature.user_goals).join("; ")}`), renderRoutes(graph))));
+    return section;
+  }
+
+  function renderChanges() {
+    const { findings, coverage_delta: delta, regressions, fixed_transitions: fixed } = data.changes;
+    const titles = new Map([...data.to_fix, ...data.closed].map((f) => [f.id, f.title]));
+    const link = (id) => el("li", {}, el("a", { href: `#${findingId(id)}`, onclick: (e) => { e.preventDefault(); jump(findingId(id)); } }, `${id}: ${titles.get(id)}`));
+    const regressed = new Set(findings.regressed);
+    const groups = [["Broke again or got worse", findings.regressed], ["New", findings.new.filter((id) => !regressed.has(id))], ["Fixed", findings.resolved], ["Still open", findings.recurring]].filter(([, ids]) => ids.length);
+    const linked = new Set(regressions.flatMap((r) => r.finding_ids));
+    const loose = regressions.filter((r) => !r.finding_ids.some((id) => linked.has(id) && titles.has(id)));
+    return el("section", { id: "changes" },
+      el("div", { class: "section-head" }, el("div", {}, el("h2", {}, "Since the last audit"),
+        el("p", {}, `Compared with ${data.changes.previous_run_id}. Working paths went from ${delta.previous_healthy} to ${delta.current_healthy}, failing paths from ${delta.previous_failed} to ${delta.current_failed}. Paths checked went from ${delta.previous_verified} of ${delta.previous_in_scope} to ${delta.current_verified} of ${delta.current_in_scope}.`))),
+      groups.length || loose.length || fixed.length ? el("div", { class: "cols" },
+        groups.map(([title, ids]) => block(title, el("ul", {}, ids.map(link)))),
+        loose.length > 0 && block("Paths that stopped working", bullets(loose.map((r) => r.action))),
+        fixed.length > 0 && block("Paths that work now", bullets(fixed.map((r) => r.action)))) : el("p", { class: "empty" }, "Nothing changed since the last audit."));
+  }
+
+  function renderScope() {
+    const merged = (key) => [...new Set(data.features.flatMap((g) => list(g.metadata.boundaries[key])))];
+    const environments = [...new Set(data.features.map((g) => g.metadata.verification_environment).map((e) => [e.runtime_available ? `Tested live (${e.runtime_type})` : "Read from code only", e.base_url, e.notes].filter(Boolean).join(". ")))];
+    return el("section", { id: "scope" },
+      el("div", { class: "section-head" }, el("div", {}, el("h2", {}, "What this covers"),
+        el("p", {}, `${data.coverage_pct}% of the paths we found and put in scope were checked. Paths nobody found are not counted, so this is not proof that the whole app works.`))),
+      el("div", { class: "cols" }, blockIf("How it was tested", environments), blockIf("Looked at", merged("in_scope")), blockIf("Left out", merged("out_of_scope")),
+        blockIf("Still unknown", merged("remaining_unknowns")), blockIf("Assumed", merged("assumptions")), blockIf("When we stopped", merged("stopping_conditions"))));
+  }
+
+  renderTop();
+  const sections = [["What to do next", renderPlan()], ["Journeys", renderJourneys()], data.changes && ["Since the last audit", renderChanges()], ["What this covers", renderScope()]].filter(Boolean);
+  byId("nav").append(...sections.map(([label, section]) => el("a", { href: `#${section.id}` }, label)));
+  byId("main").append(...sections.map(([, section]) => section));
+  byId("foot").append(`Audit run ${data.run_id}. Made by taste-test from the files next to this report.`);
+})();
+</script>
+</body>
+</html>

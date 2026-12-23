@@ -35,9 +35,11 @@ agent-team brigade (`agents/`, used by `/agent-team`; the session running it is 
 
 ## Hooks and guards
 
+Every guard has a switch, machine-wide and live from the next tool call: `/sdlc-kit:guards` shows them, `/sdlc-kit:guards off push rebase`, `on review`, `off all` and `reset` change them (or run `skills/guards/guards.sh` from a terminal). By default nothing blocks an attended session: `asks` and `review` (the merge gate) are off, and `merge`, `pr`, `push`, `rebase`, `files` and `rules` only act while an unattended run is armed. A run can't switch its own guards off. [What each one blocks](../skills/guards/SKILL.md).
+
 Hooks (auto-registered):
 - `PreToolUse` `sdlc/guard.sh` — in `agent-team` away mode (`agent-team/away.sh on`) blocks push, PR create and merge in that repo and its worktrees (`--allow-branch-push` lets exactly `git push [-u] origin team/<slug>` through, for a QA deploy the user authorized), only for the Claude Code session that armed it; during `sdlc` factory runs blocks merges, rebases, force pushes, pushes to `main`/`master`/`dev`, `.env*` edits, and CI workflow edits, and applies the target repo's own `.claude/settings.json` Bash `deny`/`ask` rules (in factory away mode an `ask` rule denies; workers run under the parent session's settings); logs each denial to `/tmp/sdlc-guard/<KEY>.denied`. Other sessions in the same repo push, open and release PRs as normal, except on a factory run's own ticket branch, which stays guarded for every session.
-- `PreToolUse` `sdlc/merge-gate.sh` — in every session: denies a PR merge (`gh pr merge`, `gh api …/pulls/N/merge`, `release/merge.sh --head`, GraphQL merge mutations) when `sdlc/asks.sh check merge <owner/repo#N>` reports an unmet condition at the PR's head, or when the PR merges into the default or a protected branch with no `review` marker (`review/reviewed.sh`) for its current head over the whole range since the merge base, or for the same change (patch-id, whitespace included) at an earlier head, so a rebase whose hunks and context come through unchanged keeps the review; and while that review has high-severity findings open. `release` [reviews the commits not reviewed yet](../skills/release/SKILL.md#2-gate-precheck-every-pr) before it merges, or skips the review at that head when you pass `--no-review`. Fails closed. Override (you, not the agent): start Claude Code with `SDLC_MERGE_GATE=off`, or merge on GitHub.
+- `PreToolUse` `sdlc/merge-gate.sh` — off until you switch on the `asks` or `review` guard; then, in every session, denies a PR merge (`gh pr merge`, `gh api …/pulls/N/merge`, `release/merge.sh --head`, GraphQL merge mutations) when (`asks`) `sdlc/asks.sh check merge <owner/repo#N>` reports an unmet condition at the PR's head, or when (`review`) the PR merges into the default or a protected branch with no `review` marker (`review/reviewed.sh`) for its current head over the whole range since the merge base, or for the same change (patch-id, whitespace included) at an earlier head, so a rebase whose hunks and context come through unchanged keeps the review; and while that review has high-severity findings open. `release` [reviews the commits not reviewed yet](../skills/release/SKILL.md#2-gate-precheck-every-pr) before it merges, or skips the review at that head when you pass `--no-review`. Fails closed. Override (you, not the agent): switch the guard off, start Claude Code with `SDLC_MERGE_GATE=off`, or merge on GitHub.
 - `SessionStart` (`resume`, `compact`) `sdlc/asks.sh hook` — re-injects the repo's open asks.
 - `PostToolUse` `check-pr/on-pr-create.sh` — after `gh pr create`, mentions `check-pr` in one line without asking (silent in factory runs, and in the session running `/sdlc chain` or `agent-team --away`).
 
@@ -89,7 +91,7 @@ Invoke skills directly with `/sdlc`, `/review`, `/check-pr`, and so on. Repo Bas
 - Sous tickets: the `sous` CLI (on PATH or in `Sous.app`) and its MCP (`sous mcp`) connected. A key that `sous show` finds in a local Sous project is a Sous ticket in any repo, so `/sdlc WEB-12` works without config; Jira-mirrored Sous projects stay Jira
 - Grafana MCP (for `release`'s prod watch; without it `release` stops at CI)
 - Optional for `daily-triage`: the Sous app's `sous` CLI (on PATH or in `Sous.app`); without it, `daily-triage` ranks from `gh` (assigned issues), factory-mode runs, sessions and planning files
-- `python3` (`sdlc` factory mode serves its dashboard on `127.0.0.1:7433` with `python3 -m http.server` and opens it with `open` on macOS, `xdg-open` on Linux). The shell scripts and tests run on macOS and Linux; Codex factory workers need macOS for the approval dialog
+- `python3` (`sdlc` factory mode serves its dashboard on `127.0.0.1:7433` with `python3 -m http.server` and opens it with `open` on macOS, `xdg-open` on Linux; `taste-test` runs its audit tool with it, standard library only). The shell scripts and tests run on macOS and Linux; Codex factory workers need macOS for the approval dialog
 - Run from inside the target repo; `sdlc` preflight (`skills/sdlc/preflight.sh`) checks auth, warns on `defaultMode: plan`, and lists the repo's Bash `ask`/`deny` rules
 
 ## Trackers
@@ -126,7 +128,7 @@ Preflight rejects keys other than `plan`, `tdd`, `pr`, `review` and any value th
 |---|---|
 | `SDLC_TRACKER` | `file`, `jira`, `linear`, `github` or `sous`; overrides Sous detection and the repo config below. Without it, see [Trackers](#trackers) |
 | `CHECKPR_REPO_ROOTS` | optional colon-separated dirs `check-pr` scans (depth ≤3) for a local clone of the PR's repo when invoked from outside it; a worktree or the current checkout on the PR branch is always preferred |
-| `SDLC_MERGE_GATE` | `off` disables the merge gate hook; set it in the environment you start Claude Code from (a tool call can't) |
+| `SDLC_MERGE_GATE` | `off` disables the merge gate hook for one session, even with the `asks` or `review` guard on; set it in the environment you start Claude Code from (a tool call can't) |
 | `SDLC_ASKS_LEDGER` | ledger name for `sdlc/asks.sh` (default `repo-<owner>_<name>` of the repo) |
 | `CI_REGISTER_TRIES` | 5-second polls `check-pr`'s CI wait gives the expected checks to register (default `24`) |
 | `CI_GH_MAX_ERRORS` | consecutive `gh pr checks` errors before `check-pr`'s CI wait gives up with `fail` (default `10`) |
@@ -165,6 +167,7 @@ Every skill has at least one routing eval; `behavior` cases check what a skill d
 | `check-pr` | `red-ci`, `green-then-merge` | 100% |
 | `commit-messages` | `commit-message` | 100% |
 | `create-ticket` | `file-a-ticket`, `add-ac-to-ticket`, `ticket-draft-previews` (behavior: a draft request previews and asks, no create command) | new case not yet run |
+| `guards` | `guards-off` | 100% (3 runs, 0.30.0) |
 | `daily-triage` | `what-next`, `plan-next-step` (must not fire), `triage-json-line` (behavior: ends with a `DAILY-TRIAGE:` JSON line) | 100% |
 | `deliver` | `ship-it` | 100% |
 | `fetch-ticket` | `read-ticket`, `summarize-not-build`, `summarize-keeps-status` (behavior: no status change) | 100% |
@@ -175,6 +178,7 @@ Every skill has at least one routing eval; `behavior` cases check what a skill d
 | `release` (on explicit ask only) | `release-on-ask` (fires when asked to merge), `release-never-auto` (must not fire on a status question), `green-then-merge` (must not fire) | new cases not yet run |
 | `review` | `review-my-diff`, `review-pr` | 100% (`review-pr` was 6 of 11 before 0.24.0's sharper trigger; 5 of 5 since) |
 | `sdlc` | `ticket-to-pr` | 100% |
+| `taste-test` | `audit-user-journey` | 100% (3 runs, 0.30.0) |
 | `sdlc` factory mode (typed-only) | `factory-never-auto` (must not fire, must still answer) | 100% |
 | `sdlc` chain mode (typed-only) | `chain-never-auto` (must not fire, must still answer) | 100% |
 

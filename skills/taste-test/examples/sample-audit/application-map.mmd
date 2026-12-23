@@ -1,0 +1,14 @@
+flowchart LR
+  classDef pass fill:#dcfce7,stroke:#15803d,color:#14532d
+  classDef broken fill:#fee2e2,stroke:#b91c1c,color:#7f1d1d
+  classDef friction fill:#fef3c7,stroke:#b45309,color:#78350f
+  classDef unverified fill:#e2e8f0,stroke:#475569,color:#1e293b
+
+  subgraph Legend
+    L1["Healthy"]:::pass
+    L2["Has Functional Failures"]:::broken
+    L3["UX Friction Only"]:::friction
+    L4["Unverified"]:::unverified
+  end
+
+  feat_checkout["Checkout (94.4% verified, 4 failed, 5 UX)"]:::broken

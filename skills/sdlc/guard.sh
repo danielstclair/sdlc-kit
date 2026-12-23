@@ -9,6 +9,8 @@
 # The repo-wide markers (.run, .away) hold the arming Claude Code session's id on line 2 and cover only that session;
 # with no id on either side (Codex, Antigravity, older markers) they cover every session in the repo.
 # Markers live outside .git. Away and stc-mode runs get the full checks below too.
+# Each check belongs to a named guard (merge, pr, push, rebase, files, rules) that guards/guards.sh switches on or off;
+# a run can't switch its own guards off.
 # Every denial is appended to /tmp/sdlc-guard/<KEY>.denied so `run.sh finish` can name it.
 # Workers run under the parent session's settings, so the target repo's own .claude/settings.json
 # Bash deny/ask rules are enforced here (`git -C x commit` counts as `git commit`); with <KEY>.away (factory away mode)
@@ -89,7 +91,10 @@ decide() {
   fi
   exit 0
 }
-deny() { decide deny "$1" "Unattended runs never do this: hard-stop and name it under 'Needs you' in the report."; }
+deny() {
+  guard_on "$1" || return 0
+  decide deny "$2" "Unattended runs never do this while the '$1' guard is on: hard-stop and name it under 'Needs you' in the report."
+}
 
 if [ ! -f "$mark.unattended" ]; then
   factory="$(repo_marker "$dir" 'factory-*.run' "$session")"
@@ -104,17 +109,17 @@ if [ ! -f "$mark.unattended" ]; then
       mark="${away%.away}"
       slug="${mark##*/team-}"
       away_sh="$(cd "$(dirname "$0")/../agent-team" && pwd)/away.sh"
-      away_deny() { [ -z "$stc_run" ] || echo "guard: $1" >> "${stc_run%.run}.denied"; decide deny "$1" "Away mode never does this: stop, list it under 'Parked for you', and disarm with: bash $away_sh off $slug"; }
-      grep -qE 'gh +pr +merge' <<<"$cmd" && away_deny "merging a PR"
-      grep -qE 'gh +api\b.*pulls/[0-9]+/merge' <<<"$cmd" && away_deny "merging a PR via the API"
-      grep -qE 'gh +pr +create' <<<"$cmd" && away_deny "opening a PR"
+      away_deny() { guard_on "$1" || return 0; [ -z "$stc_run" ] || echo "guard: $2" >> "${stc_run%.run}.denied"; decide deny "$2" "Away mode never does this while the '$1' guard is on: stop, list it under 'Parked for you', and disarm with: bash $away_sh off $slug"; }
+      grep -qE 'gh +pr +merge' <<<"$cmd" && away_deny merge "merging a PR"
+      grep -qE 'gh +api\b.*pulls/[0-9]+/merge' <<<"$cmd" && away_deny merge "merging a PR via the API"
+      grep -qE 'gh +pr +create' <<<"$cmd" && away_deny pr "opening a PR"
       branch_push_ok() {
         local allowed
         allowed="$(cat "$mark.allow-push" 2>/dev/null)"
         [ -n "$allowed" ] && [ "$(wc -l <<<"$cmd")" -eq 1 ] &&
           grep -qxE "git( +-C +[^ ;&|]+)? +push( +(-u|--set-upstream))? +origin +$allowed *" <<<"$cmd"
       }
-      grep -qE "$GIT_OPTS +push([[:space:]]|\$)" <<<"$cmd" && ! branch_push_ok && away_deny "pushing"
+      grep -qE "$GIT_OPTS +push([[:space:]]|\$)" <<<"$cmd" && ! branch_push_ok && away_deny push "pushing"
     fi
     if [ -n "$stc_run" ]; then mark="${stc_run%.run}"; else mark="${away%.away}"; fi
   fi
@@ -122,27 +127,29 @@ fi
 
 case "$tool" in
   Bash)
-    grep -qE 'gh +pr +merge' <<<"$cmd" && deny "merging a PR"
-    grep -qE 'gh +api\b.*pulls/[0-9]+/merge' <<<"$cmd" && deny "merging a PR via the API"
-    grep -qE "$GIT_OPTS +(rebase|pull +(.* )?(--rebase|-r)\b)" <<<"$cmd" && deny "rebasing (factory runs sync with git merge origin/<base>)"
+    grep -qE 'guards\.sh["'\'']? +(off|reset)' <<<"$cmd" && decide deny "switching guards off during a run" "Only the user does this, from their own terminal or a session with no run armed."
+    grep -qE 'gh +pr +merge' <<<"$cmd" && deny merge "merging a PR"
+    grep -qE 'gh +api\b.*pulls/[0-9]+/merge' <<<"$cmd" && deny merge "merging a PR via the API"
+    grep -qE "$GIT_OPTS +(rebase|pull +(.* )?(--rebase|-r)\b)" <<<"$cmd" && deny rebase "rebasing (factory runs sync with git merge origin/<base>)"
     while IFS= read -r push; do
       [ -n "$push" ] || continue
-      grep -qE -- '(--force|--mirror|(^|[[:space:]])-f([[:space:]]|$)|[[:space:]]\+[^[:space:]]+)' <<<"$push" && deny "force or mirror push"
-      grep -qE '([[:space:]:]|refs/heads/)(main|master|dev)([[:space:]]|$)' <<<"$push" && deny "pushing to a base branch"
+      grep -qE -- '(--force|--mirror|(^|[[:space:]])-f([[:space:]]|$)|[[:space:]]\+[^[:space:]]+)' <<<"$push" && deny push "force or mirror push"
+      grep -qE '([[:space:]:]|refs/heads/)(main|master|dev)([[:space:]]|$)' <<<"$push" && deny push "pushing to a base branch"
       branch="$(git -C "$dir" rev-parse --abbrev-ref HEAD 2>/dev/null || true)"
-      case "$branch" in main|master|dev) deny "pushing while on $branch" ;; esac
+      case "$branch" in main|master|dev) deny push "pushing while on $branch" ;; esac
     done < <(grep -oE "$GIT_OPTS +push[^;&|<]*" <<<"$cmd")
+    guard_on rules || allow
     repo_settings="$(git -C "$dir" rev-parse --show-toplevel 2>/dev/null)/.claude/settings.json"
     [ -f "$repo_settings" ] || allow
     while IFS=$'\t' read -r kind rule; do
       body=${rule#Bash(}; body=${body%)}
       while IFS= read -r seg; do
         [ -n "$seg" ] && rule_matches "$body" "$seg" || continue
-        [ "$kind" = deny ] && deny "repo rule $rule in $repo_settings"
+        [ "$kind" = deny ] && deny rules "repo rule $rule in $repo_settings"
         [ -f "$mark.away" ] && decide deny "repo rule $rule in $repo_settings needs a human, and the factory is in away mode" "Hard-stop and name it under 'Needs you' in the report."
         if [ "$runtime" = codex ]; then
           python3 "$(dirname "$0")/confirm.py" "$repo_settings" "$rule" "$dir" "$cmd" && exit 0
-          deny "approval declined or unavailable for repo rule $rule in $repo_settings"
+          deny rules "approval declined or unavailable for repo rule $rule in $repo_settings"
         fi
         decide ask "repo rule $rule in $repo_settings" "The repo asks a human to approve this."
       done < <(segments "$cmd")
@@ -150,9 +157,9 @@ case "$tool" in
       | .[] | select(test("\tBash\\("))' "$repo_settings" 2>/dev/null)
     ;;
   Edit|Write|MultiEdit|NotebookEdit)
-    case "$(basename "$path")" in .env*) deny "editing $path" ;; esac
+    case "$(basename "$path")" in .env*) deny files "editing $path" ;; esac
     case "$path" in
-      */.github/workflows/*) [ -f "$mark.allow-workflows" ] || deny "editing CI workflow $path (ticket Pointers don't list it)" ;;
+      */.github/workflows/*) [ -f "$mark.allow-workflows" ] || deny files "editing CI workflow $path (ticket Pointers don't list it)" ;;
     esac
     ;;
 esac

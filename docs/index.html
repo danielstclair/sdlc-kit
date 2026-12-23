@@ -492,6 +492,10 @@ footer .wrap { display: flex; justify-content: space-between; gap: 16px; flex-wr
         <div class="more"><div><p>Takes one PR, several, or <code>--ready</code> for all of yours that are ready. It first reviews only the commits that haven't been reviewed yet; high-severity findings block, the rest go to a follow-up issue. <code>--no-review</code> skips that when you ask for it. Then it merges through the merge queue or a squash, stacked PRs in order, and watches post-merge CI/CD and the app's Grafana signals. If everything holds, it moves the tickets to done. On a regression it reports what it saw and offers an investigation or a Slack draft. Only runs when you ask for a release or merge.</p></div></div>
       </div>
       <div class="card">
+        <button class="card-toggle" aria-expanded="false"><span class="q">Does the app hold up in use?</span><span class="cmd">/taste-test</span><span class="blurb">Map every journey, find the broken branches.</span><span class="plus" aria-hidden="true">+</span></button>
+        <div class="more"><div><p>Audits a feature or a whole app the way a user meets it. It maps each journey and its side branches, checks function, usability and accessibility, and says what it could not verify. Results live in the project's <code>.audits/</code>, so the next run shows what regressed and what got fixed, and <code>report.html</code> gives you an ordered action plan. It only changes code when you ask for <code>fix</code>.</p></div></div>
+      </div>
+      <div class="card">
         <button class="card-toggle" aria-expanded="false"><span class="q">No idea what to do next</span><span class="cmd">/daily-triage</span><span class="blurb">At most 3 picks for right now.</span><span class="plus" aria-hidden="true">+</span></button>
         <div class="more"><div><p>Looks across review requests, your PRs, assigned issues, factory runs, Sous tasks and planning files, and picks at most three things to work on now. It's read-only and runs unattended, so it's safe to run any time.</p></div></div>
       </div>
@@ -544,8 +548,9 @@ footer .wrap { display: flex; justify-content: space-between; gap: 16px; flex-wr
       <div class="guard"><span class="x">✕</span><span>No pushes to <b>main</b>, <b>master</b> or <b>dev</b></span></div>
       <div class="guard"><span class="x">✕</span><span>No edits to <b>.env*</b> or CI workflows unless the ticket points at them</span></div>
       <div class="guard"><span class="x">✕</span><span>Proofs never touch <b>production</b>; QA deploys need the repo's or your permission</span></div>
-      <div class="guard"><span class="x">✕</span><span>In every session, no merge to the default or a protected branch without a <b>review</b> of the current change, unless you say to skip it</span></div>
+      <div class="guard"><span class="x">✕</span><span>Switch on the <b>review</b> guard and no session merges to the default or a protected branch without a review of the current change</span></div>
       <div class="guard"><span class="ok">✓</span><span>An <b>asks ledger</b> keeps your instructions word for word and checks their conditions before a merge or release</span></div>
+      <div class="guard"><span class="ok">✓</span><span>Every guard has a <b>switch</b>: <code>/guards on review</code>, <code>/guards off all</code></span></div>
       <div class="guard"><span class="ok">✓</span><span><b>Permission prompts</b> still come to you</span></div>
       <div class="guard"><span class="ok">✓</span><span><b>Hard stops</b> notify you with the blocker and a suggested fix</span></div>
     </div>

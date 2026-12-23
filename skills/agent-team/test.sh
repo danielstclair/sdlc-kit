@@ -6,7 +6,7 @@ PLUGIN="$(cd "$(dirname "$0")/../.." && pwd)"
 AWAY="$PLUGIN/skills/agent-team/away.sh"
 GUARD="$PLUGIN/skills/sdlc/guard.sh"
 T="$(mktemp -d)"
-export PLUGIN AWAY GUARD SDLC_GUARD_DIR="$T/guard"
+export PLUGIN AWAY GUARD SDLC_GUARD_DIR="$T/guard" SDLC_KIT_HOME="$T/kit"
 G="$SDLC_GUARD_DIR"
 unset CLAUDE_CODE_SESSION_ID
 fails=0

@@ -11,6 +11,7 @@ One row per skill in `skills/`. `test.sh` fails when a skill has no row.
 |---|---|---|---|---|---|
 | fetch-ticket | fork | haiku | low | KEY | ticket summary, ACs, links |
 | daily-triage | fork | sonnet | low | none | `DAILY-TRIAGE:` picks |
+| taste-test | fork | sonnet | high | mode, feature or scope | `.audits/report.html`, findings |
 | pre-review | fork | sonnet | medium | owner/repo#N | `PRE-REVIEW:` brief |
 | commit-messages | inline | session | session | staged diff | commit message |
 | implement | inline | session | session | KEY, `--worktree` | branch, worktree, local commit |
@@ -23,6 +24,7 @@ One row per skill in `skills/`. `test.sh` fails when a skill has no row.
 | agent-team | handoff | session | session | task, `--away` | brief, diff or findings |
 | create-ticket | handoff | session | session | description or KEY | KEY |
 | release | never | — | — | PR | type `/release <PR>` |
+| guards | never | — | — | on, off, reset | only the user switches guards |
 | stc-mode | never | — | — | — | deprecated alias, use `/sdlc chain` |
 
 ## Escalation

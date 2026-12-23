@@ -162,6 +162,7 @@ check "marking the re-reviewed head satisfies check, open highs kept" 'marked 30
 check "mark refuses malformed highs and keeps the old marker" '! marked 30 deep $fixed $base - <<<"[{\"file\":\"a\"}]" 2>/dev/null && ! marked 30 deep $fixed $base - </dev/null 2>/dev/null && bash $RV check o/r 30 $fixed | grep -q "^standard .* high:1$"'
 
 echo "# reviewed.sh skip"
+bash "$(dirname "$RV")/../guards/guards.sh" on review >/dev/null
 cat > "$T/rvbin/gate-gh" <<'STUB'
 #!/usr/bin/env bash
 case "$*" in

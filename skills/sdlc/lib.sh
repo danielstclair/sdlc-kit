@@ -1,5 +1,14 @@
 # shellcheck shell=bash
-# Shared by guard.sh, on-pr-create.sh, preflight.sh, agent-team/away.sh and sdlc/chain/run.sh. Source it; it defines functions only.
+# Shared by guard.sh, on-pr-create.sh, preflight.sh, agent-team/away.sh, sdlc/chain/run.sh,
+# merge-gate.sh and guards/guards.sh. Source it; it defines functions only.
+
+guard_switches() { echo "${SDLC_KIT_HOME:-$HOME/.claude/sdlc-kit}/guards"; }
+
+guard_on() {
+  local value
+  value="$(cat "$(guard_switches)/$1" 2>/dev/null)"
+  case "$1" in asks|review) [ "$value" = on ] ;; *) [ "$value" != off ] ;; esac
+}
 
 # Directory a tool call acts on. In-session sdlc-factory workers share the parent session's cwd,
 # so the repo comes from a tool's dir flag (`git -C`, `npm --prefix`, `yarn --cwd`, `cargo --manifest-path`, …),

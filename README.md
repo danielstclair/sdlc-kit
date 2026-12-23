@@ -1,6 +1,6 @@
 # sdlc-kit
 
-**Enforced, not advised.** A ticket-to-reviewed-PR pipeline for Claude Code, Codex and Antigravity whose rules are code, not prose: hooks block unsafe git, a merge gate stops unreviewed merges, an asks ledger remembers what you said, every gated skill an unattended run drives has a fixed Unattended answer, and a fresh agent proves each change black-box before the PR opens.
+**Enforced, not advised.** A ticket-to-reviewed-PR pipeline for Claude Code, Codex and Antigravity whose rules are code, not prose: hooks block unsafe git in unattended runs, a merge gate you can switch on stops unreviewed merges, an asks ledger remembers what you said, every gated skill an unattended run drives has a fixed Unattended answer, and a fresh agent proves each change black-box before the PR opens.
 
 It needs no tracker account (tickets are markdown files in your repo, or Jira, Linear, GitHub or Sous) and works on any stack: test, lint and build commands are discovered from `AGENTS.md`/`CLAUDE.md`, CI workflows, then manifests.
 
@@ -39,7 +39,7 @@ In any git repo with a GitHub remote, with no config and no ticket account:
 3. `sdlc` imports the file as `LOCAL-<n>` under `.sdlc/tickets`, checks it against the template. A ticket that passes goes straight to the build: typing the command is your approval. One that fails gets a checklist of what is missing, then one preview to approve. That preview is the only gate, and a plain description (no file) goes through it too.
 4. It then branches a worktree, writes the failing test first, implements, reviews its own diff against your acceptance criteria, proves the change black-box with [`prove-it`](skills/prove-it/SKILL.md), opens the PR, and fixes CI and review feedback without asking.
 
-Merging stays yours: the merge gate refuses an unreviewed merge, and `/sdlc-kit:release` only runs when you ask for a release or merge.
+Merging stays yours: `/sdlc-kit:release` only runs when you ask for a release or merge. Want unreviewed merges refused too? `/sdlc-kit:guards on review`.
 
 ## Demo
 
@@ -103,6 +103,8 @@ The front door (`sdlc` and its modes) first, then parts you can call directly:
 | `review [quick\|standard\|deep] [target] [--focus X]… [--comment] [--fix]` | code review in three levels: quick (correctness), standard (+ standards and spec, verified), deep (+ security, blast radius, up to 2 auto lenses); `--focus` adds a lens (`accessibility`, `performance`, `design`, or free text) at any level; axes reported separately; `--comment` drafts a pending GitHub review (Sous can't submit its own drafts on that PR until you submit or discard it), `--fix` hands findings to `implement`; `deliver` runs `standard` before opening a PR and records it on the PR for `release`; ends in a `REVIEW:` JSON line |
 | `release [PR…] [--ready] [--no-review]` | one or many PRs: precheck (commits not reviewed yet are reviewed then; only high findings block, medium and low go to a follow-up issue) → one confirmation, or none when your request named the PRs → merge (queue or squash) in stack order → cut the version from the changelog fragments (`changes/*.md`) → watch post-merge CI/CD → watch the app in Grafana → ticket (file, Jira, Linear, GitHub issue or Sous) to its done status; per-repo settings in the target repo's `.claude/release.json`. Runs only when you ask for a release or merge; the model never merges on its own initiative |
 | `prove-it [KEY \| "ACs"] [--base ref] [--allow-qa-deploy] [--post]` | black-box proof that a change works as used: a fresh `prover` finds how the repo verifies changes (its verification skill, then its docs, scripts, CI and recent PR test plans, then [`strategies.md`](skills/prove-it/strategies.md)) and drives it: Playwright spec with video for UI, dry runs for workflows, a local server or an authorized QA deploy for APIs. Evidence lands in `~/.claude/sdlc-kit/proofs/<KEY>/`; ends in a `PROVE-IT:` JSON line. `implement` runs it as step 9.6 (`--no-prove` skips), `deliver` puts a Proof section in the PR, agent-team runs it at its `prove` station. Visual changes are screenshotted on base and branch with a pixel diff; `--post` (and `deliver`'s Proof section) pushes the screenshots, GIFs and videos to a `proof-assets/<KEY>` branch and embeds them in the PR side by side. QA deploys need the repo's explicit permission or yours; production never |
+| `taste-test [map\|audit\|deep\|ux\|regression\|full\|verify\|fix] [scope]` | audit a feature or a whole app the way a user meets it: maps every journey and branch, checks function, UX and accessibility, keeps the graph, findings and coverage in the project's `.audits/`, compares runs to catch regressions, and writes a self-contained `report.html` with an ordered action plan; read-only unless you ask for `fix` |
+| `guards [on\|off <guard…\|all>] [reset]` | show the guards or switch them, one by one or all at once; by default none of them touches an attended session |
 | `commit-messages` | the commit format the above use (planning, TDD and the PR body use the [skills map](docs/reference.md#skills-map): your skill, a default plugin skill when installed, else the kit's builtin) |
 
 ## More

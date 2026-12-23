@@ -1,0 +1,53 @@
+{
+  "schema_version": "1.0.0",
+  "audit_run_id": "run-20260401-baseline",
+  "feature_id": "feat.checkout",
+  "feature_slug": "checkout",
+  "states_discovered": 12,
+  "transitions_discovered": 17,
+  "transitions_in_scope": 17,
+  "transitions_out_of_scope": 0,
+  "transitions_attempted": 16,
+  "transitions_verified": 16,
+  "verification_coverage_pct": 94.1,
+  "functional_outcomes": {
+    "healthy_transitions": 13,
+    "failed_transitions": 3,
+    "blocked_transitions": 0,
+    "unverified_transitions": 1
+  },
+  "ux_overlays": {
+    "ux_clean_transitions": 13,
+    "ux_friction_transitions": 3,
+    "ux_not_evaluated_transitions": 1
+  },
+  "outstanding_exploration_candidates": 1,
+  "findings_by_severity": {
+    "functional": {
+      "P0": 1,
+      "P1": 2,
+      "P2": 0,
+      "P3": 0,
+      "P4": 0
+    },
+    "ux": {
+      "P0": 0,
+      "P1": 0,
+      "P2": 1,
+      "P3": 0,
+      "P4": 0
+    }
+  },
+  "findings_by_status": {
+    "New": 4
+  },
+  "findings_by_classification": {
+    "broken_branch": 2,
+    "broken_recovery": 2,
+    "confusing_navigation": 1,
+    "dead_end": 1,
+    "duplicate_action": 1,
+    "lack_of_user_control": 1,
+    "unnecessary_friction": 1
+  }
+}

@@ -226,6 +226,7 @@ chmod +x "$T/gatebin/gh"
 export GATE MARK GP="$T/gatebin:$PATH"
 gate() { jq -cn --arg c "$1" --arg d "$T/repo" '{tool_name:"Bash",tool_input:{command:$c},cwd:$d}' | PATH=$GP bash $GATE; }
 rm -rf "$SDLC_KIT_HOME/asks"
+bash "$PLUGIN/skills/guards/guards.sh" on asks review >/dev/null
 check "silent for other commands" '[ -z "$(gate "gh pr view 15")" ] && [ -z "$(gate "git merge --no-edit origin/main")" ]'
 check "merge into the default branch without a review → deny" 'gate "gh pr merge 15 --squash" | jq -e ".hookSpecificOutput.permissionDecision == \"deny\" and (.hookSpecificOutput.permissionDecisionReason | contains(\"no review\"))" >/dev/null'
 PATH=$GP bash $MARK mark example-org/demo-app 15 deep head1111 mb000000 >/dev/null
