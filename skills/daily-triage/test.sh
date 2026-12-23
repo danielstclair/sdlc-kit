@@ -35,6 +35,15 @@ out=$(run)
 check "ended run shows its end date and first blocker" 'grep -q "^ABC-1 | needs-you | ended 2026-12-0[12] | - | - | denied: Bash$" <<<"$out"'
 check "run without a runs file is live" 'grep -q "^ABC-2 | implementing | live | - | - | -$" <<<"$out"'
 
+check "factory off by default" 'grep -q "^factory: off$" <<<"$out"'
+echo queued > "$SDLC_FACTORY_HOME/stage/ABC-3"; printf 'ABC-3\t/r\tfactory\n' > "$SDLC_FACTORY_HOME/queue"
+check "a queued ticket is parked while the factory is off" 'grep -q "^ABC-3 | queued | parked |" <<<"$(run)"'
+echo on > "$SDLC_FACTORY_HOME/mode"
+check "and live while it is on" 'out=$(run); grep -q "^factory: on$" <<<"$out" && grep -q "^ABC-3 | queued | live |" <<<"$out"'
+echo draining > "$SDLC_FACTORY_HOME/mode"; printf 'A-1\nA-2\nA-3\n' > "$SDLC_FACTORY_HOME/strikes"
+check "a factory that drained itself says why" 'grep -q "^factory: draining after 3 tickets in a row needed you: A-1 A-2 A-3$" <<<"$(run)"'
+rm "$SDLC_FACTORY_HOME/mode" "$SDLC_FACTORY_HOME/strikes" "$SDLC_FACTORY_HOME/queue" "$SDLC_FACTORY_HOME/stage/ABC-3"
+
 echo "# github issues"
 mkdir -p "$T/bin"
 cat > "$T/bin/gh" <<'EOF'

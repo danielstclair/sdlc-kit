@@ -11,6 +11,7 @@
     "./.claude-plugin/agents/expo.md",
     "./.claude-plugin/agents/implementer.md",
     "./.claude-plugin/agents/prover.md",
+    "./.claude-plugin/agents/scoper.md",
     "./.claude-plugin/agents/scout.md",
     "./.claude-plugin/agents/tester.md",
     "./.claude-plugin/agents/verifier.md"

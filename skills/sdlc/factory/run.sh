@@ -16,7 +16,8 @@ FACTORY=factory
 CHEF=sdlc-factory
 LABEL=factory-ready
 STRIKES=3
-mkdir -p "$H/stage" "$H/runs" "$H/logs" "$H/expo" "$G"
+SCOPE_AGE=259200
+mkdir -p "$H/stage" "$H/runs" "$H/logs" "$H/expo" "$H/scope" "$G"
 touch "$H/queue" "$H/history.jsonl"
 [ -f "$H/repos.json" ] || echo '{}' > "$H/repos.json"
 
@@ -159,7 +160,8 @@ auto_clear() {
   [ -z "$old" ] || archive key "$old"
 }
 
-# Prints KEY<TAB>dir for each queued key this session may start now, up to MAX live runs machine-wide.
+# Prints KEY<TAB>dir for each queued key this session may start now, up to MAX live runs machine-wide
+# (`--factory` adds <TAB>`cook sonnet`, `cook opus`, or `scope` for a ticket the scoper has not cleared yet).
 # Runs orphaned by a dead session (crash, reboot, closed terminal) go back to the queue first.
 # `claim --factory` is the factory chef's: it takes only tickets intake queued, and nothing unless the factory is on.
 # Any other claim leaves those alone.
@@ -194,7 +196,7 @@ claim() {
     arm_marker "factory-$key.run" "$(dir_of "$key")" >/dev/null || echo "warning: $key guard armed by branch only" >&2
     is_away && touch "$G/$key.away"
     echo preflight > "$H/stage/$key"
-    printf '%s\t%s\n' "$key" "$(dir_of "$key")"
+    printf '%s\t%s%s\n' "$key" "$(dir_of "$key")" "${chef:+$'\t'$(scoped "$key")}"
     running=$((running + 1))
   done
   unlock
@@ -274,7 +276,7 @@ pass() {
     GH-*) bash "$PLUGIN_ROOT/skills/fetch-ticket/gh-issue.sh" "$key" "$wt" ;;
     *:file) bash "$PLUGIN_ROOT/skills/sdlc/ticket-file.sh" "$wt" show "$key" ;;
     *:jira) acli jira workitem view "$key" --fields summary,description --json | jq -r -f "$PLUGIN_ROOT/skills/fetch-ticket/adf.jq" ;;
-    *:sous) "$(command -v sous || ls "$HOME/Applications/Sous.app/Contents/Helpers/sous" /Applications/Sous.app/Contents/Helpers/sous 2>/dev/null | head -1)" show "$key" | jq -r '"# \(.id): \(.title)\n\n\(.notes // "")"' ;;
+    *:sous) "$(sous_cli)" show "$key" | jq -r '"# \(.id): \(.title)\n\n\(.notes // "")"' ;;
   esac > "$H/expo/$key.ticket.md" 2>/dev/null
   [ -s "$H/expo/$key.ticket.md" ] || echo "Ticket $key unavailable: check the diff for defects only." > "$H/expo/$key.ticket.md"
   merge_run "$key" '. + {pass: {pr: $pr, wt: $wt, base: $base, at: now}}' --arg pr "$pr" --arg wt "$wt" --arg base "$base"
@@ -365,6 +367,7 @@ retry() {
     awk -F'\t' -v OFS='\t' -v k="$key" '$1 == k { $3 = "retry" } 1' "$H/queue" > "$H/queue.tmp" && mv "$H/queue.tmp" "$H/queue"
     unlock
   fi
+  clear_scope "$key"
   echo queued > "$H/stage/$key"
   write_state
   echo "requeued $key"
@@ -511,21 +514,97 @@ factory_status() {
 
 origin_repo() { git -C "$1" remote get-url origin 2>/dev/null | sed -E 's#^.*[:/]([^/]+/[^/]+)$#\1#; s#\.git$##'; }
 
-# Prints the keys of DIR's open tickets carrying the factory label, most urgent first, then oldest.
+# --- scoping: a `scoper` agent's verdict per ticket, kept in scope/<KEY>.json for $SCOPE_AGE seconds ---
+
+scope_of() {
+  jq -c --arg d "$2" --argjson age "$SCOPE_AGE" 'select(.dir == $d and now - .at < $age and .verdict != "unsure")' "$H/scope/$1.json" 2>/dev/null
+}
+
+scoped() { local s; s=$(scope_of "$1" "$(dir_of "$1")" | jq -r 'select(.verdict == "good") | "cook \(.model)"'); echo "${s:-scope}"; }
+
+# The user looked at the ticket and wants it run: the scoper is not asked again.
+clear_scope() {
+  local dir model
+  dir=$(dir_of "$1")
+  model=$(jq -r --arg d "$dir" 'select(.dir == $d) | .model' "$H/scope/$1.json" 2>/dev/null)
+  jq -n --arg k "$1" --arg d "$dir" --arg m "${model:-sonnet}" '{key: $k, dir: $d, verdict: "good", model: $m, at: now}' > "$H/scope/$1.json"
+}
+
+# stdin: the scoper's final report. Stores its SCOPE line; a claimed ticket that is not good ends needs-you, uncooked.
+scope() {
+  local key=${1%%@*} dir=${1#*@} f line verdict again
+  f="$H/scope/$key.json"
+  again=$(jq -r --arg d "$dir" 'select(.dir == $d) | .verdict' "$f" 2>/dev/null)
+  line=$(sed -n 's/^SCOPE: *//p' | tail -1)
+  jq -e '(.verdict | IN("good", "stale", "detail")) and (.why | type == "string")' >/dev/null 2>&1 <<<"$line" \
+    || line='{"verdict":"unsure","why":"the scoper could not tell"}'
+  [ "$again" = unsure ] && line=$(jq -c 'if .verdict == "unsure" then .verdict = "detail" else . end' <<<"$line")
+  jq --arg k "$key" --arg d "$dir" '. + {key: $k, dir: $d, at: now, model: (if .model == "opus" then "opus" else "sonnet" end)}' <<<"$line" > "$f.tmp" && mv "$f.tmp" "$f"
+  verdict=$(jq -r .verdict "$f")
+  case "$verdict" in
+    unsure) echo "$key unsure: scope it once more on opus"; return ;;
+    good) echo "$key good: cook $(jq -r .model "$f")"; return ;;
+  esac
+  echo "$key $verdict: $(jq -r .why "$f")"
+  [ "$(stage_of "$key")" = preflight ] && [ "$(dir_of "$key")" = "$dir" ] || return 0
+  finish "$key" <<<"SDLC-HANDOFF: $(jq -c '{key, pr: "", ci: "none", ticket: {moved: true, status: "not started"}, blockers: [{blocker: "\(.verdict): \(.why)",
+    fix: (if .verdict == "stale" then "close the ticket, or /sdlc retry \(.key) to run it anyway"
+      else "\((.questions // []) | join(" ") | if . == "" then "add the missing detail" else . end) Then /sdlc retry \(.key)" end)}]}' "$f")"
+}
+
+# Prints KEY<TAB>dir<TAB>scope for DIR's (default: every watched repo's) open tickets that still lack the factory label
+# and were never run: `-` when unscoped, else the stored verdict.
+backlog() {
+  local dirs=("$@") dir key s
+  if [ ${#dirs[@]} -eq 0 ]; then while read -r dir; do dirs+=("$dir"); done < <(cat "$H/watch" 2>/dev/null); fi
+  [ ${#dirs[@]} -gt 0 ] || dirs=("$PWD")
+  for dir in "${dirs[@]}"; do
+    dir=$(main_checkout "$dir")
+    for key in $(labelled "$dir" "-$LABEL"); do
+      seen "$key" "$dir" && continue
+      s=$(scope_of "$key" "$dir")
+      printf '%s\t%s\t%s\n' "$key" "$dir" "${s:--}"
+    done
+  done
+}
+
+# Puts the factory label on tickets the user picked.
+label() {
+  local arg key dir out rc=0
+  for arg in "$@"; do
+    key=${arg%%@*} dir=${arg#*@}
+    [ -d "$dir" ] || { echo "$key: no repo dir in $arg" >&2; rc=1; continue; }
+    case "$(bash "$PLUGIN_ROOT/skills/sdlc/tracker.sh" "$dir" "$key")" in
+      file) out=$(bash "$PLUGIN_ROOT/skills/sdlc/ticket-file.sh" "$dir" label "$key" "$LABEL" 2>&1) ;;
+      github)
+        gh label create "$LABEL" --repo "$(origin_repo "$dir")" --description "OK for the factory to run" >/dev/null 2>&1
+        out=$(gh issue edit "${key#GH-}" --repo "$(origin_repo "$dir")" --add-label "$LABEL" 2>&1) ;;
+      sous) out=$("$(sous_cli)" edit "$key" --add-label "$LABEL" 2>&1) ;;
+      *) out="add the $LABEL label with the tracker's MCP"; false ;;
+    esac && echo "labelled $key" || { echo "$key: $out" >&2; rc=1; }
+  done
+  return $rc
+}
+
+sous_cli() { command -v sous || ls "$HOME/Applications/Sous.app/Contents/Helpers/sous" /Applications/Sous.app/Contents/Helpers/sous 2>/dev/null | head -1; }
+
+# Prints the keys of DIR's open tickets carrying LABEL (`-LABEL`: not carrying it), most urgent first, then oldest.
 labelled() {
-  local dir=$1 tracker project sous_bin out
+  local dir=$1 want=$2 name=${2#-} without='' tracker project out search
+  [ "$want" = "$name" ] || without=1
   tracker=$(bash "$PLUGIN_ROOT/skills/sdlc/tracker.sh" "$dir")
   case "$tracker" in
-    file) bash "$PLUGIN_ROOT/skills/sdlc/ticket-file.sh" "$dir" labelled "$LABEL" ;;
+    file) bash "$PLUGIN_ROOT/skills/sdlc/ticket-file.sh" "$dir" labelled "$want" ;;
     github)
       if jq -e '.github.project' "$dir/.claude/sdlc.json" >/dev/null 2>&1; then
-        bash "$PLUGIN_ROOT/skills/sdlc/board.sh" "$dir" ready "$LABEL"
+        bash "$PLUGIN_ROOT/skills/sdlc/board.sh" "$dir" ready "$want"
         return
       fi
-      out=$(cd "$dir" && gh issue list --label "$LABEL" --state open --limit 100 --json number,createdAt --jq 'sort_by(.createdAt)[] | "GH-\(.number)"' 2>&1) \
+      if [ -n "$without" ]; then search=(--search "-label:\"$name\""); else search=(--label "$name"); fi
+      out=$(cd "$dir" && gh issue list "${search[@]}" --state open --limit 100 --json number,createdAt --jq 'sort_by(.createdAt)[] | "GH-\(.number)"' 2>&1) \
         && echo "$out" || { echo "skip $dir: $out" >&2; return 1; } ;;
     jira)
-      out=$(acli jira workitem search --jql "labels = \"$LABEL\" AND statusCategory = \"To Do\" AND assignee = currentUser() ORDER BY priority DESC, created ASC" --fields key,summary,description --json --paginate 2>&1) \
+      out=$(acli jira workitem search --jql "$([ -n "$without" ] && echo "(labels is EMPTY OR labels != \"$name\")" || echo "labels = \"$name\"") AND statusCategory = \"To Do\" AND assignee = currentUser() ORDER BY priority DESC, created ASC" --fields key,summary,description --json --paginate 2>&1) \
         && jq -e 'type == "array"' >/dev/null 2>&1 <<<"$out" || { echo "skip $dir: $out" >&2; return 1; }
       jq -r --arg repo "$(origin_repo "$dir")" '.[] | . as $t
         | [.fields.description | .. | objects | select(.type == "paragraph" or .type == "listItem") | [.. | .text? // empty] | join("")]
@@ -534,10 +613,10 @@ labelled() {
       project=$(jq -r '.sous.project // empty' "$dir/.claude/sdlc.json" 2>/dev/null)
       [ -n "$project" ] || project=$(sed -nE 's/^[-* ]*Sous project:[* ]*([A-Z0-9]+).*/\1/p' "$dir/AGENTS.md" "$dir/CLAUDE.md" 2>/dev/null | head -1)
       [ -n "$project" ] || { echo "skip $dir: no sous.project in .claude/sdlc.json" >&2; return 1; }
-      sous_bin=$(command -v sous || ls "$HOME/Applications/Sous.app/Contents/Helpers/sous" /Applications/Sous.app/Contents/Helpers/sous 2>/dev/null | head -1)
-      out=$("$sous_bin" tasks "$project" --label "$LABEL" 2>&1) || { echo "skip $dir: $out" >&2; return 1; }
+      if [ -n "$without" ]; then search=(); else search=(--label "$name"); fi
+      out=$("$(sous_cli)" tasks "$project" ${search[@]+"${search[@]}"} 2>&1) || { echo "skip $dir: $out" >&2; return 1; }
       jq -r '{"urgent": 0, "high": 1, "medium": 2, "low": 3} as $rank
-        | map(select(.status == "todo" or .status == "backlog")) | sort_by($rank[.priority] // 4, (.id | capture("(?<n>[0-9]+)$").n | tonumber))[] | .id' <<<"$out" ;;
+        | map(select((.status == "todo" or .status == "backlog") and ($without == "" or (.labels // [] | index($name) | not)))) | sort_by($rank[.priority] // 4, (.id | capture("(?<n>[0-9]+)$").n | tonumber))[] | .id' --arg name "$name" --arg without "$without" <<<"$out" ;;
     linear) echo "linear $dir: list it with the Linear MCP" >&2; return 1 ;;
   esac
 }
@@ -553,7 +632,7 @@ intake() {
   local found=("$@") fresh=() dir key arg
   if [ ${#found[@]} -eq 0 ]; then
     while read -r dir; do
-      for key in $(labelled "$dir"); do found+=("$key@$dir"); done
+      for key in $(labelled "$dir" "$LABEL"); do found+=("$key@$dir"); done
     done < "$H/watch"
   fi
   for arg in "${found[@]+"${found[@]}"}"; do seen "${arg%%@*}" "${arg#*@}" || fresh+=("$arg"); done
@@ -641,5 +720,8 @@ case "$cmd" in
   intake) intake "$@" ;;
   automerge) automerge "$@" ;;
   merge) merge ;;
-  *) echo "usage: run.sh enqueue KEY@DIR... | repo org/name | preflight DIR [KEY] | claim [--factory] [MAX] | pass KEY <cook-report | expo KEY <expo-report | expo-take KEY | finish KEY <report | dashboard | status | retry KEY | cancel KEY | clear | away [on|off] | on [MAX=n] [DIR...] | off [now] | settle | unwatch [DIR] | intake [KEY@DIR...] | automerge [on|off] | merge" >&2; exit 2 ;;
+  backlog) backlog "$@" ;;
+  scope) scope "$@" ;;
+  label) label "$@" ;;
+  *) echo "usage: run.sh enqueue KEY@DIR... | repo org/name | preflight DIR [KEY] | claim [--factory] [MAX] | pass KEY <cook-report | expo KEY <expo-report | expo-take KEY | finish KEY <report | dashboard | status | retry KEY | cancel KEY | clear | away [on|off] | on [MAX=n] [DIR...] | off [now] | settle | unwatch [DIR] | intake [KEY@DIR...] | automerge [on|off] | merge | backlog [DIR...] | scope KEY@DIR <scoper-report | label KEY@DIR..." >&2; exit 2 ;;
 esac

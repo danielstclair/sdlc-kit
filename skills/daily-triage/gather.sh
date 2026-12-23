@@ -61,7 +61,9 @@ else
   skip "github issues" "$out"
 fi
 
+mode=$(cat "$factory/mode" 2>/dev/null || echo off)
 section "sdlc-factory (key | stage | run | pr | pr state | first blocker)"
+echo "factory: $mode$([ "$mode" = draining ] && [ "$(wc -l < "$factory/strikes" 2>/dev/null || echo 0)" -ge 3 ] && echo " after 3 tickets in a row needed you: $(paste -sd' ' "$factory/strikes")")"
 if ls "$factory"/stage/* >/dev/null 2>&1; then
   for f in "$factory"/stage/*; do
     key=${f##*/}
@@ -75,8 +77,10 @@ if ls "$factory"/stage/* >/dev/null 2>&1; then
       [ -n "$state" ] || state=$(gh pr view "$pr" --json state,reviewDecision -q '"\(.state | ascii_downcase) review=\(.reviewDecision | ascii_downcase)"' 2>/dev/null)
       state=${state:-unknown}
     fi
-    jq -rn --arg key "$key" --arg stage "$stage" --arg pr "${pr:--}" --arg state "$state" --slurpfile r "$run" \
-      '($r[0] // {}) as $r | [$key, $stage, (if $r.ended then "ended \($r.ended | floor | todate | .[0:10])" else "live" end), $pr, $state, ((($r.blockers // [])[0].blocker // "-") | .[0:160])] | join(" | ")'
+    parked=
+    [ "$stage" = queued ] && [ "$mode" = off ] && awk -F'\t' -v k="$key" '$1 == k && $3 == "factory" { f = 1 } END { exit !f }' "$factory/queue" 2>/dev/null && parked=parked
+    jq -rn --arg parked "$parked" --arg key "$key" --arg stage "$stage" --arg pr "${pr:--}" --arg state "$state" --slurpfile r "$run" \
+      '($r[0] // {}) as $r | [$key, $stage, (if $r.ended then "ended \($r.ended | floor | todate | .[0:10])" elif $parked != "" then $parked else "live" end), $pr, $state, ((($r.blockers // [])[0].blocker // "-") | .[0:160])] | join(" | ")'
   done
 else
   skip "sdlc-factory" "no $factory/stage/*"

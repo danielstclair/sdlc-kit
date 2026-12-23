@@ -131,6 +131,7 @@ case "$tool" in
   Bash)
     grep -qE 'guards\.sh["'\'']? +(off|reset)' <<<"$cmd" && decide deny "switching guards off during a run" "Only the user does this, from their own terminal or a session with no run armed."
     grep -qE 'factory/run\.sh["'\'']? +(on|automerge +on)([[:space:]]|$)' <<<"$cmd" && decide deny "switching the factory or its merge setting on during a run" "Only the user does this, from their own terminal or a session with no run armed."
+    grep -qE '(factory/run\.sh["'\'']? +label([[:space:]]|$)|(add-label|ticket-file\.sh).*factory-ready)' <<<"$cmd" && decide deny "approving a ticket for the factory during a run" "Only the user puts factory-ready on a ticket."
     grep -qE 'gh +pr +merge' <<<"$cmd" && deny merge "merging a PR"
     grep -qE 'gh +api\b.*pulls/[0-9]+/merge' <<<"$cmd" && deny merge "merging a PR via the API"
     grep -qE "$GIT_OPTS +(rebase|pull +(.* )?(--rebase|-r)\b)" <<<"$cmd" && deny rebase "rebasing (factory runs sync with git merge origin/<base>)"

@@ -2,7 +2,7 @@
 set -uo pipefail
 . "$(dirname "$0")/lib.sh"
 
-usage() { echo "usage: ticket-file.sh <repo dir> new <src.md|-> | show <KEY> | labelled <label> | status <KEY> <todo|in-progress|in-review|done>" >&2; exit 2; }
+usage() { echo "usage: ticket-file.sh <repo dir> new <src.md|-> | show <KEY> | labelled [-]<label> | label <KEY> <label> | status <KEY> <todo|in-progress|in-review|done>" >&2; exit 2; }
 
 [ $# -ge 2 ] || usage
 repo=$(main_checkout "$1")
@@ -95,6 +95,8 @@ write_ticket() {
   fi
 }
 
+has_label() { frontmatter_value "$1" labels | tr -d '[]"' | tr ',' '\n' | sed -E 's/^ +| +$//g' | grep -qxF -- "$2"; }
+
 case "$action" in
   new)
     src=${3:-}
@@ -115,9 +117,23 @@ case "$action" in
     for number in $(ls "$dir" 2>/dev/null | sed -nE 's/^LOCAL-([0-9]+)\.md$/\1/p' | sort -n); do
       path="$dir/LOCAL-$number.md"
       has_frontmatter "$path" && [ "$(frontmatter_value "$path" status)" = todo ] || continue
-      frontmatter_value "$path" labels | tr -d '[]"' | tr ',' '\n' | sed -E 's/^ +| +$//g' | grep -qxF -- "$3" && echo "LOCAL-$number"
+      if has_label "$path" "${3#-}"; then [[ $3 != -* ]]; else [[ $3 == -* ]]; fi && echo "LOCAL-$number"
     done
     exit 0
+    ;;
+  label)
+    [ -n "${4:-}" ] || usage
+    path=$(existing_ticket "${3:-}") || exit $?
+    has_frontmatter "$path" || fail "$3 has no frontmatter"
+    has_label "$path" "$4" && exit 0
+    labels=$(frontmatter_value "$path" labels | tr -d '[]"')
+    staged="$dir/.${3}.tmp.$$"
+    trap 'rm -f "$staged"' EXIT
+    cp -p "$path" "$staged" || fail "cannot write in $dir"
+    awk -v labels="labels: ${labels:+$labels, }$4" 'NR == 1 { inside = 1; print; next }
+      inside && $0 == "---" { if (!done) print labels; inside = 0; print; next }
+      inside && /^labels:/ { print labels; done = 1; next }
+      { print }' "$path" > "$staged" && mv "$staged" "$path"
     ;;
   status)
     case "${4:-}" in
