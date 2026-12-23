@@ -124,6 +124,7 @@ echo '[]' > "$T/jira.json"
 
 echo "# scoping"
 scope() { local k=$1; shift; printf 'Looked.\nSCOPE: %s\n' "$*" | f scope "$k"; }
+brief() { printf 'Read it all.\n# Brief: %s t\n## Steps\ncopy a.ts:3\nSCOPE: %s\n' "${1%%@*}" "$2" | f scope "$1"; }
 check "backlog lists unlabelled open tickets that never ran" '[ "$(f backlog "$T/files" | cut -f1,3 | paste -sd" " -)" = "LOCAL-1	- LOCAL-5	-" ]'
 check "backlog asks GitHub and Jira for tickets without the label" 'f backlog "$T/hub" "$T/jira" >/dev/null 2>&1; grep -q -- "--search -label:.factory-ready." $T/gh.log && grep -q "labels != .factory-ready." $T/jql.log'
 echo '[{"id":"POT-20","status":"todo","priority":"none","labels":["factory-ready"]},{"id":"POT-21","status":"todo","priority":"none","labels":["chore"]}]' > "$T/sous.json"
@@ -131,7 +132,7 @@ check "backlog leaves out labelled Sous tasks" '[ "$(f backlog "$T/pots" | cut -
 out=$(scope "LOCAL-5@$T/files" '{"verdict":"stale","why":"done in a.ts:3"}')
 check "scoping an idle ticket stores the verdict and queues nothing" '[ "$out" = "LOCAL-5 stale: done in a.ts:3" ] && ! grep -q LOCAL-5 $H/queue && f backlog "$T/files" | grep "^LOCAL-5" | grep -q stale'
 check "an old verdict is not reused" 'jq ".at -= 300000" $H/scope/LOCAL-5.json > $T/s && mv $T/s $H/scope/LOCAL-5.json && f backlog "$T/files" | grep "^LOCAL-5" | grep -q -- "-$"'
-check "unsure asks for opus once, then needs detail" 'scope LOCAL-1@$T/files nonsense | grep -q "unsure: .*opus" && scope LOCAL-1@$T/files nonsense | grep -q "^LOCAL-1 detail:"'
+check "no readable verdict, or a good one without its brief, needs detail" 'scope LOCAL-1@$T/files nonsense | grep -q "^LOCAL-1 detail: .*no verdict" && scope LOCAL-1@$T/files "{\"verdict\":\"good\",\"why\":\"w\"}" | grep -q "^LOCAL-1 detail: .*no brief"'
 check "label marks a file ticket and keeps its other labels" 'f label "LOCAL-1@$T/files" | grep -q "labelled LOCAL-1" && grep -q "^labels: ready-for-agent, factory-ready$" $T/files/.sdlc/tickets/LOCAL-1.md'
 check "label marks a GitHub issue, and says when it cannot" 'f label "GH-9@$T/hub" >/dev/null && grep -q "issue edit 9 --repo org/hub --add-label factory-ready" $T/gh.log && touch $T/noedit && ! f label "GH-9@$T/hub" 2>$T/err >/dev/null && grep -q "no permission" $T/err'
 printf -- '---\ntitle: t\nstatus: done\n---\n' > "$T/files/.sdlc/tickets/LOCAL-1.md"
@@ -141,8 +142,8 @@ f enqueue "MAN-1@$T/hub" >/dev/null
 check "the factory takes its own tickets, two at a time" '[ "$(f claim --factory | claimed)" = "LOCAL-2 LOCAL-10" ] && [ -f $G/LOCAL-2.away ]'
 f on MAX=3 "$T/files" >/dev/null
 check "a claimed ticket nobody scoped says so" '[ "$(cat $H/stage/LOCAL-2)" = preflight ] && [ ! -f $H/scope/LOCAL-2.json ]'
-out=$(scope "LOCAL-2@$T/files" '{"verdict":"good","why":"w","model":"opus"}')
-check "a good verdict names the cook model" '[ "$out" = "LOCAL-2 good: cook opus" ] && [ "$(stage LOCAL-2)" = preflight ]'
+out=$(brief "LOCAL-2@$T/files" '{"verdict":"good","why":"w","size":"M","model":"sonnet"}')
+check "a good verdict names the brief, and sonnet only cooks small tickets" '[ "$out" = "LOCAL-2 good: cook opus	$H/scope/LOCAL-2.md" ] && [ "$(cat $H/scope/LOCAL-2.md)" = "$(printf "# Brief: LOCAL-2 t\n## Steps\ncopy a.ts:3")" ] && [ "$(stage LOCAL-2)" = preflight ]'
 check "a manual batch takes only its own" '[ "$(f claim | claimed)" = MAN-1 ]'
 f cancel MAN-1 >/dev/null
 check "away mode cannot be switched off under a running factory" 'f away off | grep -q "stays on" && [ -f $H/away ]'
@@ -171,7 +172,10 @@ echo "# a claimed ticket that is not worth cooking"
 f on MAX=1 "$T/files" >/dev/null; rm -f "$H/scope/"*
 check "claim says it needs scoping" '[ "$(f claim --factory | cut -f1,3)" = "POT-10	scope" ]'
 check "a stale one ends needs-you without a cook, disarmed" 'scope POT-10@$T/pots "{\"verdict\":\"stale\",\"why\":\"done in b.ts:9\"}" | grep -q "POT-10 needs-you" && [ ! -f $G/POT-10.unattended ] && jq -r ".blockers[0]|.blocker+.fix" $H/runs/POT-10.json | grep -q "done in b.ts:9.*retry POT-10"'
-check "retry is the user saying run it: not scoped again" 'f retry POT-10 >/dev/null && [ "$(f claim --factory | cut -f1,3)" = "POT-10	cook sonnet" ]'
+check "retry is the user saying run it: not scoped again" 'f retry POT-10 >/dev/null && [ "$(f claim --factory | cut -f1,3)" = "POT-10	cook opus" ]'
+f off now >/dev/null; f on MAX=1 "$T/files" >/dev/null
+brief "POT-10@$T/pots" '{"verdict":"good","why":"w","size":"S","model":"sonnet"}' >/dev/null
+check "a briefed ticket goes straight to its cook, also after a retry" '[ "$(f claim --factory | cut -f1,3,4)" = "POT-10	cook sonnet	$H/scope/POT-10.md" ] && f cancel POT-10 >/dev/null && f retry POT-10 >/dev/null && [ "$(f claim --factory | cut -f3,4)" = "cook sonnet	$H/scope/POT-10.md" ]'
 f off now >/dev/null
 
 echo "# off"

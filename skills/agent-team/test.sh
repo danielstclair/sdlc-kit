@@ -122,7 +122,7 @@ agent verifier sonnet xhigh "Read, Grep, Glob, Bash, WebSearch, WebFetch" "VERDI
 agent consultant opus high "Read, Grep, Glob, WebSearch, WebFetch" "DECISION:" pro
 agent scout haiku low "Read, Grep, Glob, Bash" "file:line" flash
 agent prover sonnet high "Read, Grep, Glob, Bash, Write, Edit, mcp__playwright__browser_navigate, mcp__playwright__browser_snapshot, mcp__playwright__browser_click, mcp__playwright__browser_type, mcp__playwright__browser_take_screenshot, mcp__playwright__browser_close" "PROVE-IT:" inherit
-agent scoper sonnet medium "Read, Bash" "SCOPE:" inherit
+agent scoper opus high "Read, Bash" "SCOPE:" pro
 for a in cook expo; do
   check "$a: Claude and Antigravity bodies match" 'diff -u <(body_in "$PLUGIN/.claude-plugin/agents/'"$a"'.md") <(body_in "$PLUGIN/agents/'"$a"'.md") >/dev/null'
 done

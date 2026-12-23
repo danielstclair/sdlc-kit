@@ -161,7 +161,7 @@ auto_clear() {
 }
 
 # Prints KEY<TAB>dir for each queued key this session may start now, up to MAX live runs machine-wide
-# (`--factory` adds <TAB>`cook sonnet`, `cook opus`, or `scope` for a ticket the scoper has not cleared yet).
+# (`--factory` adds <TAB>`cook sonnet|opus`<TAB>brief path, or `scope` for a ticket the scoper has not cleared yet).
 # Runs orphaned by a dead session (crash, reboot, closed terminal) go back to the queue first.
 # `claim --factory` is the factory chef's: it takes only tickets intake queued, and nothing unless the factory is on.
 # Any other claim leaves those alone.
@@ -514,38 +514,39 @@ factory_status() {
 
 origin_repo() { git -C "$1" remote get-url origin 2>/dev/null | sed -E 's#^.*[:/]([^/]+/[^/]+)$#\1#; s#\.git$##'; }
 
-# --- scoping: a `scoper` agent's verdict per ticket, kept in scope/<KEY>.json for $SCOPE_AGE seconds ---
+# --- scoping: a `scoper` agent's verdict (scope/<KEY>.json) and brief (scope/<KEY>.md), kept for $SCOPE_AGE seconds ---
 
 scope_of() {
-  jq -c --arg d "$2" --argjson age "$SCOPE_AGE" 'select(.dir == $d and now - .at < $age and .verdict != "unsure")' "$H/scope/$1.json" 2>/dev/null
+  jq -c --arg d "$2" --argjson age "$SCOPE_AGE" 'select(.dir == $d and now - .at < $age)' "$H/scope/$1.json" 2>/dev/null
 }
 
-scoped() { local s; s=$(scope_of "$1" "$(dir_of "$1")" | jq -r 'select(.verdict == "good") | "cook \(.model)"'); echo "${s:-scope}"; }
+cook_line() { jq -r --arg f "$H/scope/$1.md" --arg has "$([ -s "$H/scope/$1.md" ] && echo 1)" '"cook \(.model)" + (if $has == "" then "" else "\t\($f)" end)'; }
+
+scoped() { local s; s=$(scope_of "$1" "$(dir_of "$1")" | jq -c 'select(.verdict == "good")'); if [ -n "$s" ]; then cook_line "$1" <<<"$s"; else echo scope; fi; }
 
 # The user looked at the ticket and wants it run: the scoper is not asked again.
 clear_scope() {
-  local dir model
+  local dir f="$H/scope/$1.json" model
   dir=$(dir_of "$1")
-  model=$(jq -r --arg d "$dir" 'select(.dir == $d) | .model' "$H/scope/$1.json" 2>/dev/null)
-  jq -n --arg k "$1" --arg d "$dir" --arg m "${model:-sonnet}" '{key: $k, dir: $d, verdict: "good", model: $m, at: now}' > "$H/scope/$1.json"
+  model=$(jq -r --arg d "$dir" 'select(.dir == $d and .verdict == "good") | .model' "$f" 2>/dev/null)
+  [ -n "$model" ] || rm -f "$H/scope/$1.md"
+  jq -n --arg k "$1" --arg d "$dir" --arg m "${model:-opus}" '{key: $k, dir: $d, verdict: "good", model: $m, at: now}' > "$f"
 }
 
-# stdin: the scoper's final report. Stores its SCOPE line; a claimed ticket that is not good ends needs-you, uncooked.
+# stdin: the scoper's final report, brief first, SCOPE line last. A good verdict needs a brief; only a small ticket
+# goes to sonnet. A claimed ticket that is not good ends needs-you, uncooked.
 scope() {
-  local key=${1%%@*} dir=${1#*@} f line verdict again
+  local key=${1%%@*} dir=${1#*@} f report line
   f="$H/scope/$key.json"
-  again=$(jq -r --arg d "$dir" 'select(.dir == $d) | .verdict' "$f" 2>/dev/null)
-  line=$(sed -n 's/^SCOPE: *//p' | tail -1)
+  report=$(cat)
+  line=$(sed -n 's/^SCOPE: *//p' <<<"$report" | tail -1)
   jq -e '(.verdict | IN("good", "stale", "detail")) and (.why | type == "string")' >/dev/null 2>&1 <<<"$line" \
-    || line='{"verdict":"unsure","why":"the scoper could not tell"}'
-  [ "$again" = unsure ] && line=$(jq -c 'if .verdict == "unsure" then .verdict = "detail" else . end' <<<"$line")
-  jq --arg k "$key" --arg d "$dir" '. + {key: $k, dir: $d, at: now, model: (if .model == "opus" then "opus" else "sonnet" end)}' <<<"$line" > "$f.tmp" && mv "$f.tmp" "$f"
-  verdict=$(jq -r .verdict "$f")
-  case "$verdict" in
-    unsure) echo "$key unsure: scope it once more on opus"; return ;;
-    good) echo "$key good: cook $(jq -r .model "$f")"; return ;;
-  esac
-  echo "$key $verdict: $(jq -r .why "$f")"
+    || line='{"verdict":"detail","why":"the scoper gave no verdict"}'
+  sed -n '/^# Brief/,/^SCOPE:/p' <<<"$report" | sed '/^SCOPE:/d' > "$H/scope/$key.md"
+  [ -s "$H/scope/$key.md" ] || line=$(jq -c 'if .verdict == "good" then .verdict = "detail" | .why = "the scoper wrote no brief" else . end' <<<"$line")
+  jq --arg k "$key" --arg d "$dir" '. + {key: $k, dir: $d, at: now, model: (if .model == "sonnet" and .size == "S" then "sonnet" else "opus" end)}' <<<"$line" > "$f.tmp" && mv "$f.tmp" "$f"
+  if [ "$(jq -r .verdict "$f")" = good ]; then echo "$key good: $(cook_line "$key" < "$f")"; return; fi
+  echo "$key $(jq -r '"\(.verdict): \(.why)"' "$f")"
   [ "$(stage_of "$key")" = preflight ] && [ "$(dir_of "$key")" = "$dir" ] || return 0
   finish "$key" <<<"SDLC-HANDOFF: $(jq -c '{key, pr: "", ci: "none", ticket: {moved: true, status: "not started"}, blockers: [{blocker: "\(.verdict): \(.why)",
     fix: (if .verdict == "stale" then "close the ticket, or /sdlc retry \(.key) to run it anyway"

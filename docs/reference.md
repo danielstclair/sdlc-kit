@@ -22,8 +22,8 @@ sdlc-kit works with any stack. Test, lint and build commands are discovered from
 
 Agents (`agents/`, used by `sdlc` factory mode), a kitchen brigade:
 - **Chef**: the session running `/sdlc KEY KEY…`. Queue, throttle, gates, judgment calls.
-- `cook` (Sonnet): one per ticket (`cook-<KEY>`), runs `sdlc` end to end.
-- `scoper` (Sonnet, Opus when unsure; read-only): factory switch and `/sdlc pick`. Checks one ticket against the base branch before anyone cooks it: still needed, clear, one PR in size. Names the cook's model: Sonnet, or Opus for auth, payments, data migrations or deleting data.
+- `cook` (Opus; Sonnet when the scoper says so): one per ticket (`cook-<KEY>`), runs `sdlc` end to end.
+- `scoper` (Opus; read-only): factory switch and `/sdlc pick`. Checks one ticket against the base branch before anyone cooks it: still needed, clear, one PR in size. Writes the brief the cook works from (criteria, interface, steps, traps, proof), aiming for one a Sonnet cook could ship from. Names the cook's model: Opus, or Sonnet for small routine work with a quick check on every step.
 - `expo` (Opus; Read/Grep/Glob only): the expediter (`expo-<KEY>`). Once per run, after the first PR, checks the diff against the ticket with no view of the cook's reasoning; each finding carries a repro. A PR whose diff changes after that check is flagged `expo-stale`. Its findings reach the cook's `pr-feedback` as items to verify, never as orders, and are counted in the handoff's `expo` block.
 
 agent-team brigade (`agents/`, used by `/agent-team`; the session running it is the chef):

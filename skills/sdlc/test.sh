@@ -643,7 +643,7 @@ cat > "$T/fx.unattended" <<'EOF'
 Unattended = inside an
 Step 4.2 and W1.2: base branch = `origin/HEAD`
 W3: run the setup list as built
-Step 5: plan from the ticket's ACs, `T#`s and `## Interface`; derive `Seams:` from the ticket's `## Interface`; no ExitPlanMode, no clarifying questions
+Step 5: plan from the scoper's brief when the run has one, else from the ticket's ACs, `T#`s and `## Interface`; derive `Seams:` from the same `## Interface`; no ExitPlanMode, no clarifying questions
 Steps 5 and 8: resolve the skill for the step per
 a named skill missing from the session falls back to the builtin
 Step 6: use the resolved test command

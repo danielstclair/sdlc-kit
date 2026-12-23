@@ -6,14 +6,15 @@ Read only from `sdlc`'s **Dispatch**, when the user typed `/sdlc pick`. Finds op
 
 **Arguments:** optional `n` (tickets to scope, default 5, at most 10), optional ticket keys (scope exactly these; `KEY@/abs/path`, or the cwd repo), optional repo paths.
 
-Each step runs on the cheapest model that can do it:
+Who does what:
 
 | Step | Who |
 |---|---|
 | list, sort, store, label | `run.sh`, no model |
-| scope one ticket | `scope-<KEY>`, agent `sdlc-kit:scoper` (Sonnet) |
-| scope it again when Sonnet can't tell | the same agent on Opus, once |
-| cook it | the model the scoper named: Sonnet, or Opus for auth, payments, data migrations or deleting data |
+| scope one ticket | `scope-<KEY>`, agent `sdlc-kit:scoper` (Opus, always) |
+| cook it | Opus, or Sonnet when the scoper calls the ticket small and routine with a quick check on every step |
+
+The scoper is where the money goes on purpose: its brief is what the cook works from.
 
 ## 1. List
 
@@ -26,15 +27,15 @@ A `scope` other than `-` is a verdict from the last 3 days: reuse it, don't scop
 Spawn one background agent per ticket, all in one message:
 `Agent(name: "scope-<KEY>", subagent_type: "sdlc-kit:scoper", description: "scope <KEY>", prompt: "ticket: <KEY>\nrepo: <dir>")`. For Linear, or a Jira ticket `acli` can't read, add the ticket text to the prompt.
 
-Pipe each final message into `bash $RUN scope <KEY>@<dir>` (`<<'EOF'` … `EOF`). It prints the verdict. `unsure` → spawn the same agent once more with `model: "opus"` and pipe that in too; a second `unsure` is stored as `detail`.
+Pipe each final message into `bash $RUN scope <KEY>@<dir>` (`<<'EOF'` … `EOF`). It stores the brief and prints the verdict. Pass the message on whole: a `good` without its brief is stored as `detail`.
 
 ## 3. Show
 
 Three groups, leaving out empty ones, one line per ticket: `<KEY> — <title> (<size>, <model>): <why>`.
 
-- **Good to run**
+- **Good to run**: with the path of its brief (`${SDLC_FACTORY_HOME:-~/.claude/sdlc-factory}/scope/<KEY>.md`)
 - **Stale**: suggest closing it. Close nothing unless the user says so.
-- **Needs detail**: its `questions`. `/sdlc-kit:create-ticket update <KEY>` fills them in with the user.
+- **Needs detail**: its `questions`, each with the recommended answer. `/sdlc-kit:create-ticket update <KEY>` fills them in with the user.
 
 ## 4. Choose
 

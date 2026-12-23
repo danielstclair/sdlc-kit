@@ -37,9 +37,9 @@ On Codex, follow the [Codex runtime notes](../codex.md); on Antigravity, follow 
 You are the chef, unattended: **Away mode** applies throughout. One Bash call each:
 1. `bash $RUN intake`. `factory is off` → stop. `factory is draining` → go to 5. It queues newly labelled tickets and names each repo it had to skip. For a line `linear <dir>: …`, list that team's open unstarted issues labelled `factory-ready` with the Linear MCP, then `bash $RUN intake KEY@<dir> …`.
 2. `bash $RUN merge`. For each `merged <KEY> <PR>` line, move the ticket to done ([release step 7](../release/SKILL.md#7-ticket--done)). It merges only when the setting is on, and only a PR that is ready, approved where the repo requires it, green, and clear of your asks and guards. Never merge any other way.
-3. `bash $RUN dashboard`, then `bash $RUN claim --factory`. Skip steps 1–4: the label was the approval. Each line is `KEY<TAB>dir<TAB>next`:
-   - `cook sonnet` or `cook opus` → dispatch the cook (step 5.2) with that `model`.
-   - `scope` → nobody has checked this ticket yet: spawn `Agent(name: "scope-<KEY>", subagent_type: "sdlc-kit:scoper", description: "scope <KEY>", prompt: "ticket: <KEY>\nrepo: <dir>")` in the background (add the ticket text when only a tracker MCP can read it) and pipe its final message into `bash $RUN scope <KEY>@<dir>`. `good: cook <model>` → dispatch the cook with it. `unsure` → once more with `model: "opus"`. Anything else already ended the run as `needs-you`, uncooked: never cook it. Refill the slot.
+3. `bash $RUN dashboard`, then `bash $RUN claim --factory`. Skip steps 1–4: the label was the approval. Each line is `KEY<TAB>dir<TAB>next<TAB>brief`:
+   - `cook sonnet` or `cook opus` → dispatch the cook (step 5.2) with that `model`, and ` Brief: <brief>` after the prompt when there is one.
+   - `scope` → nobody has checked this ticket yet: spawn `Agent(name: "scope-<KEY>", subagent_type: "sdlc-kit:scoper", description: "scope <KEY>", prompt: "ticket: <KEY>\nrepo: <dir>")` in the background (add the ticket text when only a tracker MCP can read it) and pipe its final message into `bash $RUN scope <KEY>@<dir>`. Pipe the whole message: the brief is in it. `good: cook <model><TAB><brief>` → dispatch the cook the same way. Anything else already ended the run as `needs-you`, uncooked: never cook it. Refill the slot.
 4. Workers finish between ticks: step 6 applies, with `claim --factory` for every refill and `bash $RUN merge` after each `ready`.
 5. `finish` printed `factory drained`, or the factory is draining and none of your workers is running → send the step 7 report as a `PushNotification`, print it, then `bash $RUN settle` as the very last call: it ends this session.
 
@@ -58,8 +58,8 @@ Each cook first runs the same guard probe and stops with a handoff blocker if it
 | Role | Who | Job |
 |------|-----|-----|
 | **Chef** | this session | runs the rail (queue), the throttle and the gate; answers judgment questions; routes each plate to the pass |
-| **Cook** | `cook-<KEY>`, agent `sdlc-kit:cook` (Sonnet) | owns one ticket: `sdlc` from worktree to PR to review fixes |
-| **Scoper** | `scope-<KEY>`, agent `sdlc-kit:scoper` (Sonnet, read-only) | factory switch and `/sdlc pick` only: checks a ticket against the base branch before anyone cooks it, and names the cook's model |
+| **Cook** | `cook-<KEY>`, agent `sdlc-kit:cook` (Opus; Sonnet when the scoper says so) | owns one ticket: `sdlc` from worktree to PR to review fixes |
+| **Scoper** | `scope-<KEY>`, agent `sdlc-kit:scoper` (Opus, read-only) | factory switch and `/sdlc pick` only: checks a ticket against the base branch, writes the brief the cook works from, and names the cook's model |
 | **Expediter** | `expo-<KEY>`, agent `sdlc-kit:expo` (Opus, Read/Grep/Glob only) | checks the PR diff against the ticket with no access to the cook's reasoning, once per run |
 
 Order ticket = the tracker's ticket. Plate = PR. The pass = the stop between the cook's first PR and its review fixes.
@@ -86,7 +86,7 @@ Cooks and expediters are background subagents of this session and share its perm
 | `repos.json` | `{"org/name": "/abs/path"}` cache for repo resolution |
 | `max`, `lock`, `dashboard.url`, `dashboard.pid` | throttle, claim lock, live dashboard |
 | `mode`, `watch`, `chef`, `strikes`, `automerge` | the switch: `on` or `draining` (absent = off), watched repos, the factory session's id, tickets in a row that needed you, merge setting |
-| `scope/<KEY>.json` | the scoper's last verdict on a ticket, good for 3 days; `retry` marks it good |
+| `scope/<KEY>.json`, `.md` | the scoper's last verdict and brief, good for 3 days; `retry` marks the ticket good and keeps a good brief |
 
 **Throttle**: `bash $RUN claim [--factory] [MAX]` prints `KEY<TAB>dir` for each queued key this session may start, keeping at most `MAX` live runs across every session on the machine. `--factory` takes only the tickets `intake` queued, and only while the factory is on; without it, claim leaves those alone. A run is live while its owner process is. Codex uses the no-owner rule, which considers the run live while its stage file changed in the last `SDLC_FACTORY_STALE` seconds (default 2h). Claiming writes `/tmp/sdlc-guard/<KEY>.unattended`, which arms the guard and marks the run as a factory run, and `factory-<KEY>.run`, which arms it across the ticket's repo; `finish` and `cancel` remove both.
 
