@@ -406,9 +406,9 @@ chef_row() {
 chef_running() { chef_row | jq -e '.pid' >/dev/null 2>&1; }
 
 start_chef() {
-  local out id
-  # shellcheck disable=SC2046
-  out=$(cd "$(head -1 "$H/watch")" && claude --bg --name "$CHEF" "/loop 15m /sdlc-kit:sdlc tick" --add-dir "$H" $(cat "$H/watch") 2>&1) \
+  local out id dir others=()
+  while read -r dir; do others+=(--add-dir "$dir"); done < <(sed 1d "$H/watch")
+  out=$(cd "$(head -1 "$H/watch")" && claude --bg --name "$CHEF" "/loop 15m /sdlc-kit:sdlc tick" ${others[@]+"${others[@]}"} 2>&1) \
     && id=$(sed -nE 's/.*backgrounded[^0-9a-f]+([0-9a-f]{6,}).*/\1/p' <<<"$out" | head -1) && [ -n "$id" ] \
     || { echo "could not start the factory session: $out" >&2; return 1; }
   echo "$id" > "$H/chef"

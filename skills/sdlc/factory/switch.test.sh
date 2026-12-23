@@ -21,6 +21,7 @@ echo "$*" >> "$T/claude.log"
 case "$1" in
   --bg)
     [ ! -f "$T/untrusted" ] || { echo "Workspace not trusted" >&2; exit 1; }
+    case " $* " in *" $H "*) echo "Added folder not trusted: $H" >&2; exit 1 ;; esac
     echo '[{"id":"abc12345","sessionId":"chef-1","name":"sdlc-factory","kind":"background","pid":1}]' > "$T/agents.json"
     printf 'Starting background service…\nbackgrounded · abc12345 · sdlc-factory\n' ;;
   agents) cat "$T/agents.json" ;;
@@ -149,6 +150,9 @@ check "retry with the factory off hands the ticket to a manual claim" '[ "$(f cl
 f cancel GH-4 >/dev/null
 
 echo "# off"
+f on "$T/files" "$T/hub" >/dev/null
+check "the session asks for the other watched repos only" '[ "$(grep "^--bg" $T/claude.log | head -1 | grep -c add-dir)" = 0 ] && grep "^--bg" $T/claude.log | tail -1 | grep -q -- "--add-dir $T/hub" && ! grep "^--bg" $T/claude.log | grep -q -- "--add-dir $T/files\b"'
+f off now >/dev/null
 f on "$T/files" >/dev/null
 check "parked tickets resume" '[ "$(f claim --factory | claimed)" = "POT-10 POT-9" ]'
 check "off drains while runs are live, and settle waits" 'f off | grep -q "finishing POT-10 POT-9" && ! f settle >/dev/null && [ -f $G/POT-10.unattended ]'
