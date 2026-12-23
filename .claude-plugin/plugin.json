@@ -1,6 +1,6 @@
 {
   "name": "sdlc-kit",
-  "version": "0.30.0",
+  "version": "0.31.0",
   "description": "Ticket-to-reviewed-PR pipeline for Claude Code, Codex and Antigravity: sdlc, the one front door (single ticket, factory or chain mode), and the skills it drives (create-ticket, fetch-ticket, implement, deliver, check-pr, pr-feedback, release, prove-it), agent-team for ticketless work, daily-triage, review, pre-review, taste-test (user-journey and UX audits) and guards (switch any guard on or off).",
   "author": {
     "name": "danielstclair"
