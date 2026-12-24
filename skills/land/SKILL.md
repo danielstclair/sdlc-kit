@@ -29,9 +29,9 @@ One PR at a time:
 ### 3. Merge
 
 Per clean PR, in order:
-1. `bash $LAND sync <N>`, then `git -C <dir> push origin HEAD:<branch>`.
+1. Stacked on another PR of this run → first retarget it, rebase it, wait or leave it out as [`release`](../release/SKILL.md#unattended) says. Then `bash $LAND sync <N>`, then `git -C <dir> push origin HEAD:<branch>`.
 2. `bash $LAND gate <N>` in the background: it runs the repo's own checks on that commit and waits for GitHub's.
-3. `ready <head>` → load `sdlc-kit:release` with this PR ([one at a time](../release/SKILL.md#unattended)). Merged → `bash $LAND finish <N>`. A PR stacked on it is retargeted by `release`; if it conflicts, `release` step 3 says how to rebase it.
+3. `ready <head>` → load `sdlc-kit:release` with this PR ([one at a time](../release/SKILL.md#unattended)). Merged → `bash $LAND finish <N>`.
 
 Anything else `sync` or `gate` print:
 
@@ -43,7 +43,7 @@ Anything else `sync` or `gate` print:
 | `checks: …` | fix the failure as `implement` review mode does, commit, push, back to step 2 |
 | `ci: …` | `sdlc-kit:check-pr <N>` once, then step 2. No new commit from it → leave the PR out |
 
-After the last merge, `release` steps 3b to 8 run once for all of them.
+After the last merge, the rest of `release` (steps 3b to 8) runs once for all of them.
 
 ### 4. Report
 
