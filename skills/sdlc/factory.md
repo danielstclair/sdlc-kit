@@ -88,7 +88,7 @@ Cooks and expediters are background subagents of this session and share its perm
 | `mode`, `watch`, `chef`, `strikes`, `automerge` | the switch: `on` or `draining` (absent = off), watched repos, the factory session's id, tickets in a row that needed you, merge setting |
 | `scope/<KEY>.json`, `.md` | the scoper's last verdict and brief, good for 3 days (`GH-<n>` files also carry a checksum of the repo dir). `retry` keeps a good verdict, runs a stale ticket anyway, and has any other scoped again |
 
-**Throttle**: `bash $RUN claim [--factory] [MAX]` prints `KEY<TAB>dir` for each queued key this session may start, keeping at most `MAX` live runs across every session on the machine. `--factory` takes only the tickets `intake` queued, and only while the factory is on; without it, claim leaves those alone. A run is live while its owner process is. Codex uses the no-owner rule, which considers the run live while its stage file changed in the last `SDLC_FACTORY_STALE` seconds (default 2h). Claiming writes `/tmp/sdlc-guard/<KEY>.unattended`, which arms the guard and marks the run as a factory run, and `factory-<KEY>.run`, which arms it across the ticket's repo; `finish` and `cancel` remove both.
+**Throttle**: `bash $RUN claim [--factory] [MAX]` prints `KEY<TAB>dir` for each queued key this session may start, keeping at most `MAX` live runs across every session on the machine. `--factory` takes only the tickets `intake` queued, and only while the factory is on; without it, claim leaves those alone. Factory tickets, and those retried while it is off, get a third column: what to do next. A run is live while its owner process is. Codex uses the no-owner rule, which considers the run live while its stage file changed in the last `SDLC_FACTORY_STALE` seconds (default 2h). Claiming writes `/tmp/sdlc-guard/<KEY>.unattended`, which arms the guard and marks the run as a factory run, and `factory-<KEY>.run`, which arms it across the ticket's repo; `finish` and `cancel` remove both.
 
 **Dashboard**: `$H/www/` (the page and a link to `state.json`, nothing else) served on `127.0.0.1:${SDLC_FACTORY_PORT:-7433}` (random port if taken), polling `state.json`. `bash $RUN dashboard` starts it once and prints its URL; a live one is reused and never reopened. Every `run.sh` command moves `ready` and `cancelled` runs that ended more than a day ago off the dashboard into its History section.
 
@@ -126,7 +126,7 @@ Then `bash $RUN away on` when the arguments had `--away`, else `bash $RUN away o
 
 1. `bash $RUN dashboard`.
 2. `bash $RUN claim <MAX>` (omit `MAX` to keep the current one). For each printed `KEY<TAB>dir`, spawn one background cook in the same message:
-   `Agent(name: "cook-<KEY>", subagent_type: "sdlc-kit:cook", description: "cook <KEY>", prompt: "Factory run. Cook <KEY> in repo <dir>.")`. The agent definition carries the rest.
+   `Agent(name: "cook-<KEY>", subagent_type: "sdlc-kit:cook", description: "cook <KEY>", prompt: "Factory run. Cook <KEY> in repo <dir>.")`. The agent definition carries the rest. A line with a third column is a factory ticket retried while the factory is off: do what the column says, as in [Tick](#tick) step 3.
 
 3. Nothing claimed while keys are still queued → every slot is busy (maybe in another session); say so and stop.
 

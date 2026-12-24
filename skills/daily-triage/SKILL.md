@@ -56,7 +56,7 @@ What the sections don't say:
 
 Remove before ranking:
 
-- **In flight**: work already owned by a live session, a `live` factory run, or a fresh agent-team brief. While the factory is `on`, so is every ticket labelled `factory-ready` that a `watching` line covers: a GitHub issue in that `<org/repo>`, a task of that Sous project, a Jira task when a watched repo's tracker is `jira`. The same label anywhere else changes nothing. A live session owns an item when its key, branch or `repo#N` appears in the session's name or cwd. Keep the item only if it is also waiting on me (tier 1).
+- **In flight**: work already owned by a live session, a `live` factory run, or a fresh agent-team brief. While the factory is `on`, so is every ticket labelled `factory-ready` that a `watching` line covers: a GitHub issue in that `<org/repo>`, a task of that Sous project, a Jira task when a watched repo's tracker is `jira` (about to pick one, check `sous show <KEY>`: a `Repo:` line naming no watched repo means the factory won't take it). The same label anywhere else changes nothing. A live session owns an item when its key, branch or `repo#N` appears in the session's name or cwd. Keep the item only if it is also waiting on me (tier 1).
 - **Finished**: factory runs whose PR is merged or closed, whatever their stage; `cancelled` runs; plan items marked `✅`.
 - **Not mine to act on**: drafts; review requests already `review=approved`; bot PRs (dependabot, renovate) with `ci=failure`.
 

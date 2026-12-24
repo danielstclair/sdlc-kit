@@ -98,6 +98,7 @@ write_ticket() {
 ticket_labels() {
   frontmatter_lines "$1" | awk '/^labels:/ { sub(/^labels:/, ""); inside = 1; print; next }
     inside && /^[[:space:]]*-[[:space:]]/ { sub(/^[[:space:]]*-/, ""); print; next }
+    /^[[:space:]]*(#.*)?$/ { next }
     { inside = 0 }' | tr -d "[]\"'" | tr ',' '\n' | sed -E 's/^[[:space:]]+//; s/[[:space:]]+$//' | grep .
 }
 
@@ -105,10 +106,12 @@ has_label() { ticket_labels "$1" | grep -qxF -- "$2"; }
 
 with_frontmatter() {
   awk -v key="$2:" -v line="$2: $3" 'NR == 1 && $0 == "---" { inside = 1; print; next }
+    inside && replaced && /^[[:space:]]*-[[:space:]]/ { held = ""; next }
+    inside && replaced && /^[[:space:]]*(#.*)?$/ { held = held $0 "\n"; next }
+    { printf "%s", held; held = ""; replaced = 0 }
     inside && $0 == "---" { if (!done) print line; inside = 0; print; next }
     inside && index($0, key) == 1 { print line; done = 1; replaced = 1; next }
-    inside && replaced && /^[[:space:]]*-[[:space:]]/ { next }
-    { replaced = 0; print }' "$1"
+    { print }' "$1"
 }
 
 set_frontmatter() {

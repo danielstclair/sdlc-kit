@@ -127,15 +127,26 @@ if [ ! -f "$mark.unattended" ]; then
   fi
 fi
 
+command_parts() {
+  local mark=$'\x01' text
+  text=$(tr '\n' ' ' <<<"$1" | sed "s/factory-ready/$mark/g")
+  sed -E "s/\"[^\"$mark]*[;&|][^\"$mark]*\"/Q/g; s/'[^'$mark]*[;&|][^'$mark]*'/Q/g; s/$mark/factory-ready/g" <<<"$text" | tr ';&|' '\n\n\n'
+}
+
 approves_for_factory() {
-  local label_flag="(--(add-)?labels?|-l)[ =]+(\"[^\"]*|'[^']*|[^ \"']*)factory-ready"
-  local label_write='(gh +(issue|pr) +(create|edit)|sous["'\'']? +(add|edit)|acli +jira +workitem +(create|edit))([[:space:]]|$)'
-  grep -qE "(factory/run\.sh[\"']? +label([[:space:]]|\$)|[[:space:]]label +[\"']?[A-Z]+-[0-9]+@)" <<<"$1" && return
+  local flags='( +-[^ ]+( +[^- ][^ ]*)?)*' part
+  local label_flag="(--(add-)?labels?[ =]+| -l *=?)(\"[^\"]*|'[^']*|[^ \"']*)factory-ready"
+  local label_write="(gh$flags +(issue|pr)$flags +(create|edit)|sous[\"']? +(add|edit)|acli +jira +workitem +(create|edit))( |\$)"
+  grep -qE "((run\.sh|\\\$\{?RUN\}?)[\"']? +label([[:space:]]|\$)|[[:space:]]label +[\"']?[^ \"']+@)" <<<"$1" && return
   grep -q 'factory-ready' <<<"$1" || return 1
-  grep -qE "$label_write" <<<"$1" && grep -qE -- "$label_flag" <<<"$1" && return
-  grep -qE 'ticket-file\.sh["'\'']? .*[[:space:]]label[[:space:]]' <<<"$1" && return
   grep -qE 'ticket-file\.sh["'\'']? .*[[:space:]]new[[:space:]]' <<<"$1" && grep -qE '^labels:.*factory-ready' <<<"$1" && return
-  grep -qE 'gh +api\b.*labels' <<<"$1" && grep -qE -- '(-f|-F|--field|--raw-field|--input|-X|--method)[ =]' <<<"$1" && ! grep -q DELETE <<<"$1"
+  while IFS= read -r part; do
+    grep -qE "$label_write" <<<"$part" && grep -qE -- "$label_flag" <<<"$part" && return
+    grep -qE 'ticket-file\.sh["'\'']? .* label .*factory-ready' <<<"$part" && return
+    grep -qE 'gh +api .*labels' <<<"$part" && grep -qE -- ' (-f|-F|--(raw-)?field|--input|-X|--method)' <<<"$part" \
+      && ! grep -qE -- '(-X|--method)[ =]*["'\'']?(GET|DELETE)' <<<"$part" && return
+  done < <(command_parts "$1")
+  return 1
 }
 
 case "$tool" in

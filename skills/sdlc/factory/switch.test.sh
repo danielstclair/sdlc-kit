@@ -188,6 +188,21 @@ check "queued tickets stay parked, and a manual claim leaves them" 'grep -q "^PO
 f retry GH-4 >/dev/null
 check "retry with the factory off hands the ticket to a manual claim" '[ "$(f claim | claimed)" = GH-4 ]'
 f cancel GH-4 >/dev/null
+ticket 30 todo factory-ready; ticket 31 todo factory-ready
+f on MAX=1 "$T/files" >/dev/null; rm -f "$H/scope/"*
+for k in $(cut -f1 "$H/queue"); do f cancel "$k" >/dev/null; done
+f intake "LOCAL-30@$T/files" "LOCAL-31@$T/files" >/dev/null; f claim --factory >/dev/null
+scope "LOCAL-30@$T/files" '{"verdict":"detail","why":"open choice"}' >/dev/null
+f off now >/dev/null; f retry LOCAL-30 >/dev/null
+check "a detail ticket retried with the factory off is scoped before it is cooked" '[ "$(f claim | cut -f1,3)" = "LOCAL-30	scope" ] && brief "LOCAL-30@$T/files" "{\"verdict\":\"good\",\"why\":\"w\"}" | grep -q "good: cook opus	$H/scope/LOCAL-30.md"'
+f cancel LOCAL-30 >/dev/null; f retry LOCAL-30 >/dev/null
+check "a good one retried with the factory off keeps its brief" '[ "$(f claim | cut -f1,3,4)" = "LOCAL-30	cook opus	$H/scope/LOCAL-30.md" ]'
+f cancel LOCAL-30 >/dev/null; f cancel LOCAL-31 >/dev/null
+f enqueue "MAN-2@$T/hub" >/dev/null; f claim >/dev/null
+check "scoping a ticket a manual run holds leaves that run alone" 'scope "MAN-2@$T/hub" "{\"verdict\":\"stale\",\"why\":\"done\"}" >/dev/null; [ "$(stage MAN-2)" = preflight ] && [ -f $G/MAN-2.unattended ]'
+f cancel MAN-2 >/dev/null
+for k in POT-10 POT-9; do f retry "$k" >/dev/null; done
+sed -i.bak -E "s/^(POT-(10|9)	.*	)retry$/\1factory/" "$H/queue"
 
 echo "# a claimed ticket that is not worth cooking"
 f on MAX=1 "$T/files" >/dev/null; rm -f "$H/scope/"*
@@ -260,6 +275,14 @@ bash $RUN label GH-1@/x
 RUN=$RUN; bash \$RUN label GH-1@/x
 gh issue edit 1 --add-label factory-ready
 gh issue edit 1 --add-label "bug,factory-ready"
+gh issue -R org/pots edit 1 --add-label factory-ready
+gh -R org/pots issue edit 1 --add-label factory-ready
+gh issue create --title "a; b" --label factory-ready
+gh issue create -t t -lfactory-ready
+gh api repos/org/pots/issues/1/labels -flabels[]=factory-ready
+echo '{"labels":["factory-ready"]}' | gh api repos/org/pots/issues/1/labels --input -
+bash \$RUN label "\$k@/x"
+bash "\$RUN" label \$picked
 gh issue create --title t --label factory-ready
 gh issue create --title t -l factory-ready
 gh api repos/org/pots/issues/1/labels -f labels[]=factory-ready
@@ -273,6 +296,8 @@ cat > "$T/harmless" <<EOF
 gh issue edit 1 --add-label bug
 bash $RUN scope GH-1@/x
 gh issue list --label factory-ready
+gh issue list --label factory-ready && gh issue edit 9 --add-label bug
+gh api --method GET repos/org/pots/issues -f labels=factory-ready
 gh issue edit 1 --remove-label factory-ready
 gh api -X DELETE repos/org/pots/issues/1/labels/factory-ready
 gh issue create --title "explain factory-ready" --label docs

@@ -13,6 +13,7 @@ CLEAR_AFTER="${SDLC_FACTORY_CLEAR_AFTER:-86400}"
 TERMINAL=" ready needs-you failed cancelled "
 AUTO_CLEARED=" ready cancelled "
 FACTORY=factory
+RETRIED=retry
 CHEF=sdlc-factory
 LABEL=factory-ready
 STRIKES=3
@@ -161,7 +162,8 @@ auto_clear() {
 }
 
 # Prints KEY<TAB>dir for each queued key this session may start now, up to MAX live runs machine-wide
-# (`--factory` adds <TAB>`cook sonnet|opus`<TAB>brief path, or `scope` for a ticket the scoper has not cleared yet).
+# (a factory ticket, also one retried while the factory is off, adds <TAB>`cook sonnet|opus`<TAB>brief path, or `scope`
+# when the scoper has not cleared it yet).
 # Runs orphaned by a dead session (crash, reboot, closed terminal) go back to the queue first.
 # `claim --factory` is the factory chef's: it takes only tickets intake queued, and nothing unless the factory is on.
 # Any other claim leaves those alone.
@@ -196,7 +198,7 @@ claim() {
     arm_marker "factory-$key.run" "$(dir_of "$key")" >/dev/null || echo "warning: $key guard armed by branch only" >&2
     is_away && touch "$G/$key.away"
     echo preflight > "$H/stage/$key"
-    printf '%s\t%s%s\n' "$key" "$(dir_of "$key")" "${chef:+$'\t'$(scoped "$key")}"
+    printf '%s\t%s%s\n' "$key" "$(dir_of "$key")" "$(! needs_scoping "$key" || printf '\t%s' "$(scoped "$key")")"
     running=$((running + 1))
   done
   unlock
@@ -364,7 +366,7 @@ retry() {
   rm -f "$H/runs/$key.json" "$H/expo/$key".*
   if [ "$(batch_of "$key")" = "$FACTORY" ] && [ "$(mode)" = off ]; then
     lock
-    awk -F'\t' -v OFS='\t' -v k="$key" '$1 == k { $3 = "retry" } 1' "$H/queue" > "$H/queue.tmp" && mv "$H/queue.tmp" "$H/queue"
+    awk -F'\t' -v OFS='\t' -v k="$key" -v b="$RETRIED" '$1 == k { $3 = b } 1' "$H/queue" > "$H/queue.tmp" && mv "$H/queue.tmp" "$H/queue"
     unlock
   fi
   settle_scope_for_retry "$key"
@@ -551,7 +553,9 @@ read_verdict() {
     || echo '{"verdict":"detail","why":"the scoper gave no verdict","questions":[]}'
 }
 
-claimed_from() { in_queue "$1" && [ "$(stage_of "$1")" = preflight ] && [ "$(dir_of "$1")" = "$2" ]; }
+needs_scoping() { case "$(batch_of "$1")" in "$FACTORY"|"$RETRIED") return 0 ;; *) return 1 ;; esac; }
+
+claimed_from() { in_queue "$1" && needs_scoping "$1" && [ "$(stage_of "$1")" = preflight ] && [ "$(dir_of "$1")" = "$2" ]; }
 
 scope() {
   local key=${1%%@*} dir=${1#*@} path report verdict
