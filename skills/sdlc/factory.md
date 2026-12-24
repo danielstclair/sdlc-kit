@@ -64,7 +64,7 @@ Anyone can write to a run or to you from any client or terminal: `bash $RUN send
 |---|---|
 | `live` | the cook is at work: `SendMessage(to: "cook-<KEY>")` with the text, then `bash $RUN say <KEY> "Passed on to the cook."` |
 | `ended`, and it answers a blocker or asks for more work | `bash $RUN resume <KEY>`, then claim (step 5) |
-| `ended`, and it asks for a review | run `sdlc-kit:review` on `pr` in a subagent (`standard`, unattended, no `--comment`, no `--fix`). High findings → `bash $RUN resume <KEY> "<the findings>"`. None → what the message says next: release, or `say` the result |
+| `ended`, and it asks for a review | run `sdlc-kit:review` on `pr` in a subagent (`model: "opus"`, `effort: "medium"`, since this session runs at low; `standard`, unattended, no `--comment`, no `--fix`). High findings → `bash $RUN resume <KEY> "<the findings>"`. None → what the message says next: release, or `say` the result |
 | `ended`, `release` | **Release** below, after the review when it asked for one. Said while the run was still at work → do this when `finish` prints `<KEY> ready, release asked for` |
 | any, `hold` or `cancel` | recording it stopped the release, and took the PR out of the merge queue if it was in one: `bash $RUN say <KEY> "Not releasing <KEY>."` It printed `STILL IN THE MERGE QUEUE` → say that instead, with the PR |
 | any, and it is a question | look it up, `bash $RUN say <KEY> "<answer>"` |
@@ -75,7 +75,7 @@ Anyone can write to a run or to you from any client or terminal: `bash $RUN send
 - **Release.** `bash $RUN release <KEY>` posts `Releasing <KEY> (<PR>) at <time>. Say stop to cancel.` and prints `announced …`. Keep `run.sh wait` listening: it exits when the two minutes are over (`release due for <KEY>`) or a message comes. Sort any message first, then run `release <KEY>` again: that call merges.
   - The newest word on a run wins, wherever it was sent. `release` goes ahead only while that word is a release, every newer message is sorted, and the PR passes every check `merge` makes. Other talk leaves a release standing; a hold, a cancel or something unclear ends it. So does the run stopping on a blocker, being cancelled or started over: after that the user has to say it again, and an answer to the blocker is not that.
   - `recheck …` → as in [Tick](#tick) step 2, then `release <KEY>` again.
-  - `waiting …` → a check blocks the merge: `say` the reason. The factory tries again at every tick, with a new announcement; in a batch session run `release <KEY>` again once the check has changed. `not released …` → `say` why.
+  - `waiting …` → a check blocks the merge: `say` the reason. The factory tries again at every tick, with a new announcement; in a batch session run `release <KEY>` again once the check has changed, or ten minutes after `GitHub's checks have not started`. `not released …` → `say` why.
   - `merged …` → move the ticket to done ([release step 7](../release/SKILL.md#7-ticket--done)). `queued …` → the PR is in the repo's merge queue: the run stays open and ends `done` once GitHub has merged it. When GitHub takes it out of the queue, the script says so on the run, puts it back once, and after that asks the user.
   - Never pass `--now`: only the user skips the wait. It cuts no version; that stays with `/sdlc-kit:release`.
 - A factory that is draining or off claims nothing: say that the run goes on at the next `/sdlc on`.

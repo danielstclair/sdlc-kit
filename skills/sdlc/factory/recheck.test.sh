@@ -130,6 +130,8 @@ check "it is sent to its checks" 'grep -q "^recheck LOCAL-14" <<<"$(f release LO
 check "and merges once they pass" 'grep -q "LOCAL-14 rechecked" <<<"$(f recheck LOCAL-14)" && grep -q "^merged LOCAL-14" <<<"$(f release LOCAL-14 --now)"'
 
 echo "# a repo with CI"
+printf '#!/bin/sh\n[ "$1" = -c ] || { echo "  File: fs"; exit 1; }\nexec /usr/bin/stat -f %%m "$3"\n' > "$T/bin/gnu-stat"
+[ "$(uname)" != Darwin ] || cp "$T/bin/gnu-stat" "$T/bin/stat"; chmod +x "$T/bin/"*
 fresh; ready 16; main_moves
 echo '[{"bucket":"pass"}]' > "$T/ci"
 f recheck LOCAL-16 >/dev/null
@@ -144,6 +146,8 @@ rm "$T/ci"
 fresh; ready 22; main_moves
 echo '[{"bucket":"pass"}]' > "$T/ci"
 f recheck LOCAL-22 >/dev/null
+echo '[{"bucket":"skipping"}]' > "$T/ci"
+check "a skipped one that starts first does not end the wait" 'grep -q "^waiting LOCAL-22 .*have not started" <<<"$(f merge)"'
 rm "$T/ci"
 check "but not for ever: then its own checks decide" 'grep -q "^merged LOCAL-22" <<<"$(SDLC_FACTORY_CI_WAIT=0 f merge)"'
 fresh; ready 20; main_moves

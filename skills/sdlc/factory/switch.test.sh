@@ -109,7 +109,7 @@ rm "$T/untrusted" "$T/claude.log"
 git -C "$T/files" worktree add -q "$T/files-wt" -b side
 out=$(cd "$T/files-wt" && bash "$RUN" on)
 check "on from a worktree watches the main checkout" '[ "$(cat $H/watch)" = "$T/files" ]'
-check "on starts one named session on a loop, 2 slots, away" 'grep -q "^--bg --name sdlc-factory /loop 15m /sdlc-kit:sdlc tick" $T/claude.log && [ "$(cat $H/max)" = 2 ] && [ -f $H/away ] && [ "$(cat $H/mode)" = on ] && [ "$(jq -r .mode $H/state.json)" = on ]'
+check "on starts one named session on a loop, 2 slots, away" 'grep -q "^--bg --name sdlc-factory --model fable --effort low /loop 15m /sdlc-kit:sdlc tick" $T/claude.log && [ "$(cat $H/max)" = 2 ] && [ -f $H/away ] && [ "$(cat $H/mode)" = on ] && [ "$(jq -r .mode $H/state.json)" = on ]'
 f on "$T/hub" "$T/hub2" "$T/jira" "$T/pots" >/dev/null
 check "a second on adds repos and starts no second session" '[ "$(wc -l < $H/watch | tr -d " ")" = 5 ] && [ "$(grep -c "^--bg" $T/claude.log)" = 1 ]'
 check "unwatch drops one" 'f unwatch "$T/hub2" >/dev/null && ! grep -q hub2 $H/watch'

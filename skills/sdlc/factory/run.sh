@@ -31,7 +31,7 @@ max() { cat "$H/max" 2>/dev/null || echo 2; }
 is_away() { [ -f "$H/away" ]; }
 mode() { cat "$H/mode" 2>/dev/null || echo off; }
 batch_of() { awk -F'\t' -v k="$1" '$1 == k { b = $3 } END { print b }' "$H/queue"; }
-mtime() { stat -f %m "$1" 2>/dev/null || stat -c %Y "$1" 2>/dev/null || echo 0; }
+mtime() { stat -c %Y "$1" 2>/dev/null || stat -f %m "$1" 2>/dev/null || echo 0; }
 
 # The Claude Code process running the calling session: its workers die with it.
 claude_pid() {
@@ -611,7 +611,7 @@ chef_running() { chef_row | jq -e '.pid' >/dev/null 2>&1; }
 start_chef() {
   local out id dir others=()
   while read -r dir; do others+=(--add-dir "$dir"); done < <(sed 1d "$H/watch")
-  out=$(cd "$(head -1 "$H/watch")" && claude --bg --name "$CHEF" "/loop 15m /sdlc-kit:sdlc tick" ${others[@]+"${others[@]}"} 2>&1) \
+  out=$(cd "$(head -1 "$H/watch")" && claude --bg --name "$CHEF" --model fable --effort low "/loop 15m /sdlc-kit:sdlc tick" ${others[@]+"${others[@]}"} 2>&1) \
     && id=$(sed -nE 's/.*backgrounded[^0-9a-f]+([0-9a-f]{6,}).*/\1/p' <<<"$out" | head -1) && [ -n "$id" ] \
     || { echo "could not start the factory session: $out" >&2; return 1; }
   echo "$id" > "$H/chef"
@@ -942,7 +942,7 @@ mergeable_head() {
   case "$blocked" in
     pass|"pass skipping") ;;
     ""|skipping|*"no checks reported"*)
-      [ "$blocked" = skipping ] || ! awaits_github "$head" || { echo "GitHub's checks have not started on ${head:0:7}"; return 1; }
+      ! awaits_github "$head" || { echo "GitHub's checks have not started on ${head:0:7}"; return 1; }
       blocked=$(local_checks "$repo" "$head" "$(jq -r .baseRefName <<<"$view")") || { code=$?; echo "$blocked"; return $code; } ;;
     *) echo "checks: $blocked"; return 1 ;;
   esac
