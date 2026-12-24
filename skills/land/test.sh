@@ -1,0 +1,121 @@
+#!/usr/bin/env bash
+# shellcheck disable=SC2016,SC2034,SC2329
+set -uo pipefail
+
+PLUGIN="$(cd "$(dirname "$0")/../.." && pwd)"
+T="$(cd "$(mktemp -d)" && pwd -P)"
+export T SDLC_KIT_HOME="$T/kit" SDLC_CONFIG_HOME="$T/userconfig" SDLC_FACTORY_HOME="$T/factory" SDLC_GUARD_DIR="$T/guard" PATH="$T/bin:$PATH"
+export CI_REGISTER_TRIES=1 CI_REGISTER_WAIT=0 GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t
+unset CLAUDE_CODE_SESSION_ID SDLC_TRACKER SDLC_ASKS_LEDGER SDLC_MERGE_GATE
+trap 'rm -rf "${T:?}"' EXIT
+fails=0
+check() { if eval "$2"; then echo "ok    $1"; else echo "FAIL  $1"; fails=$((fails + 1)); fi; }
+
+mkdir -p "$T/bin" "$T/userconfig" "$T/factory" "$T/guard" "$T/pr"
+cat > "$T/bin/gh" <<'EOF'
+#!/usr/bin/env bash
+filter=. prev=
+for a in "$@"; do [ "$prev" != --jq ] || filter=$a; prev=$a; done
+origin() { git --git-dir "$T/remotes/org/app.git" "$@"; }
+case "$*" in
+  "pr view "*) jq --arg h "$(origin rev-parse "b$3" 2>/dev/null)" --arg b "b$3" '{state: "OPEN", headRefName: $b, baseRefName: "main", headRefOid: $h, isCrossRepository: false} + .' "$T/pr/$3" | jq -r "$filter" ;;
+  "pr diff "*) origin diff "main...b$3" ;;
+  "pr checks"*) echo "no checks reported" >&2; exit 1 ;;
+  "api repos/org/app --jq"*) echo main ;;
+  "api repos/org/app/branches/"*) echo '{"protected": false}' | jq -r "$filter" ;;
+  "api repos/org/app/actions/permissions"*) echo false ;;
+  "api repos/org/app/actions/workflows"*) echo "0 0" ;;
+  "api repos/org/app/pulls/"*) echo main ;;
+esac
+EOF
+printf '#!/bin/sh\nexit 0\n' > "$T/bin/sleep"
+chmod +x "$T/bin/"*
+git init -q --bare -b main "$T/remotes/org/app.git"
+git clone -q "$T/remotes/org/app.git" "$T/app" 2>/dev/null
+app() { git -C "$T/app" "$@"; }
+app checkout -q -b main; mkdir -p "$T/app/.claude"
+echo '{"tracker":"file","commands":{"test":"! test -f broken"}}' > "$T/app/.claude/sdlc.json"
+echo base > "$T/app/shared"; app add -A; app commit -qm init; app push -q origin main
+
+land() { local cmd=$1; shift; bash "$PLUGIN/skills/land/land.sh" "$cmd" "$@" --dir "$T/app" 2>"$T/err"; }
+start() { bash "$PLUGIN/skills/land/land.sh" start "$T/app" "$1" "review, fix and merge" 2>"$T/err"; }
+asks() { bash "$PLUGIN/skills/sdlc/asks.sh" "$@"; }
+pr() {
+  local at; at=$(app rev-parse HEAD)
+  app checkout -q -b "b$1" origin/main; echo "$1" > "$T/app/f$1"; app add -A; app commit -qm "pr $1"; app push -q origin "b$1"
+  app checkout -q main; app branch -q -D "b$1"; echo '{}' > "$T/pr/$1"
+}
+wt() { echo "$T/app/.claude/worktrees/b$1"; }
+fix() { echo "$RANDOM$RANDOM" >> "$(wt "$1")/f$1"; git -C "$(wt "$1")" commit -qam fix; git -C "$(wt "$1")" push -q origin "HEAD:b$1"; }
+reviewed() { bash "$PLUGIN/skills/review/reviewed.sh" mark org/app "$1" standard "$(git -C "$(wt "$1")" rev-parse HEAD)" "$(git -C "$(wt "$1")" merge-base HEAD origin/main)" 0 >/dev/null; }
+bug() { jq -cn --arg i "$1" --arg s "${2:-medium}" '{file: "a.ts", line: 1, severity: $s, issue: $i, fix: "x"}'; }
+found() { jq -cs '{earlier: [], findings: .}'; }
+verdict() { jq -cn --arg id "$1" --arg v "$2" '{earlier: [{id: $id, verdict: $v, evidence: "a.ts:1"}], findings: []}'; }
+main_moves() { echo "$RANDOM" > "$T/app/${1:-other}"; app add -A; app commit -qm moved; app push -q origin main; }
+
+echo "# start"
+pr 1
+out=$(start 1)
+check "it makes a checkout of the PR's branch and leaves the main one clean" '[ "$(jq -r .dir <<<"$out")" = "$(wt 1)" ] && [ "$(jq .new <<<"$out")" = true ] && [ -z "$(app status --porcelain)" ]'
+check "the ask holds the merge until a round is clean" '! asks check merge org/app#1 --dir $T/app >/dev/null'
+for case in '{"state":"MERGED"}' '{"isCrossRepository":true}' '{"headRefName":"main"}'; do
+  echo "$case" > "$T/pr/2"
+  check "it refuses $case" 'grep -q "^stop: " <<<"$(start 2)" && [ ! -e $SDLC_KIT_HOME/land/org_app_2.json ]'
+done
+pr 3; rule=$(jq -cn '{words: "never push b3", kind: "prohibition", actions: ["push"], targets: ["org/app@b3"]}' | asks add --dir "$T/app")
+check "it refuses a branch the asks forbid pushing" 'grep -q "do not allow a push" <<<"$(start 3)"'
+
+echo "# rounds"
+round() { land round "$1"; }
+check "a round without a recorded review is refused" 'found </dev/null | round 1; [ $? = 2 ]'
+reviewed 1
+check "low findings alone are clean" '[ "$(bug typo low | found | round 1)" = clean ]'
+pr 4; start 4 >/dev/null; reviewed 4
+out=$(bug "loses data" | found | round 4); code=$?
+check "a medium one has to be fixed, and gets an id" '[ $code = 1 ] && grep -q "^fix$" <<<"$out" && grep -q "\"id\":\"F1\"" <<<"$out"'
+fix 4; reviewed 4
+check "leaving it out of the next round is not a fix" 'found </dev/null | round 4; [ $? = 2 ] && grep -q "no verdict for F1" $T/err'
+check "starting again goes on with the same count" '[ "$(start 4 | jq -c "[.round, (.open | length)]")" = "[1,1]" ]'
+verdict F1 open | round 4 >/dev/null
+fix 4; reviewed 4
+check "after two fixes it stops" 'grep -q "^stop: still there after 2 fixes: loses data" <<<"$(verdict F1 open | round 4)"'
+fix 4; reviewed 4
+check "and stays stopped" 'grep -q "^stop: still there" <<<"$(verdict F1 resolved | round 4)"'
+check "the report says how to merge it anyway" 'grep -q "asks.sh withdraw A[0-9]* " <<<"$(land report)"'
+check "a new start counts from zero" '[ "$(start 4 | jq .round)" = 0 ]'
+bug x | found | round 4 >/dev/null
+check "a round without a new commit stops" 'grep -q "^stop: no fix was committed" <<<"$(verdict F1 resolved | round 4)"'
+pr 5; start 5 >/dev/null
+for n in 1 2 3 4; do reviewed 5; jq -cn --argjson f "$(bug "new $n")" --argjson n $n '{earlier: (if $n > 1 then [{id: "F\($n - 1)", verdict: "resolved", evidence: "x"}] else [] end), findings: [$f]}' | round 5 >/dev/null; fix 5; done
+reviewed 5
+check "five rounds with something new each time stop" 'grep -q "^stop: findings are still open after 5" <<<"$(jq -cn --argjson f "$(bug "new 5")" "{earlier: [{id: \"F4\", verdict: \"resolved\", evidence: \"x\"}], findings: [\$f]}" | round 5)"'
+
+echo "# before the merge"
+check "a clean PR is ready once its own checks pass, and the ask is met there" 'grep -q "^ready $(git -C $(wt 1) rev-parse HEAD)$" <<<"$(land gate 1)" && asks check merge org/app#1 --sha "$(git -C $(wt 1) rev-parse HEAD)" --dir $T/app >/dev/null'
+main_moves
+check "a base that moved has to come in first" 'grep -q "^sync: main has moved" <<<"$(land gate 1)"'
+check "sync brings it in" 'grep -q "^synced " <<<"$(land sync 1)"'
+check "and it has to be pushed" 'grep -q "^push: .*not on the PR" <<<"$(land gate 1)"'
+check "a session that died before the push goes on" '[ "$(start 1 | jq .round)" = 1 ] && grep -q "^synced " <<<"$(land sync 1)"'
+git -C "$(wt 1)" push -q origin HEAD:b1
+check "an unchanged diff keeps its clean round" 'grep -q "^ready " <<<"$(land gate 1)"'
+fix 1
+check "any other commit needs a new round" 'grep -q "^review: " <<<"$(land gate 1)" && ! asks check merge org/app#1 --sha "$(git -C $(wt 1) rev-parse HEAD)" --dir $T/app >/dev/null'
+reviewed 1; found </dev/null | round 1 >/dev/null
+main_moves broken; land sync 1 >/dev/null; git -C "$(wt 1)" push -q origin HEAD:b1
+check "failing checks send it back" 'grep -q "^checks: .*test" <<<"$(land gate 1)"'
+app rm -q broken; app commit -qm unbreak; app push -q origin main
+pr 6; start 6 >/dev/null; reviewed 6; found </dev/null | round 6 >/dev/null
+echo theirs > "$T/app/f6"; app add -A; app commit -qm clash; app push -q origin main
+check "a conflict names the files and stays open to be resolved" 'grep -q "^conflict: f6" <<<"$(land sync 6)" && grep -q "^conflict: f6" <<<"$(land sync 6)"'
+for _ in 1 2 3 4 5 6; do git -C "$(wt 6)" merge --abort 2>/dev/null; land sync 6 >"$T/last"; done
+check "sent back too often, it stops" 'grep -q "^stop: it was sent back more than 5 times" $T/last'
+
+echo "# after the merge"
+check "an open PR is not finished" '! land finish 1 >/dev/null'
+echo '{"state":"MERGED"}' > "$T/pr/1"; git -C "$(wt 1)" stash -q 2>/dev/null
+check "a merged one closes its ask and removes the checkout" 'land finish 1 >/dev/null && [ ! -d $(wt 1) ] && ! grep -q "org/app#1$" <<<"$(asks list --dir $T/app)" && ! grep -q "^#1 " <<<"$(land report)"'
+
+echo
+[ "$fails" -eq 0 ] && echo "all passed" || echo "$fails failed"
+exit "$fails"
