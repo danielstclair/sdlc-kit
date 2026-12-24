@@ -25,14 +25,20 @@ function end_command() {
 
 function reset() { modes = "N"; word = command = last = heredoc = ""; in_word = 0 }
 
-function open_heredoc(rest) {
+function runs_shell(words) {
+  if (!match(words, /(^|\037)([^\037]*\/)?(ba|z)?sh\037/)) return 0
+  return substr(words, RSTART + RLENGTH) ~ /^(([-+][^\037]*|pipefail|errexit|nounset|[0-9]*[<>][^\037]*)\037)*(-[a-z]*s\037.*)?$/
+}
+
+function open_heredoc(rest,  size) {
   if (!match(rest, /^<<-?[ \t]*("[^"]+"|'[^']+'|[^ \t;&|<>()"']+)/)) return 0
-  heredoc = substr(rest, 1, RLENGTH)
+  size = RLENGTH
+  heredoc = substr(rest, 1, size)
   sub(/^<<-?[ \t]*/, "", heredoc)
   gsub(/["'\\]/, "", heredoc)
   dropped_count = 0
-  for_shell = (command word (in_word ? "\037" : "")) ~ /^([A-Za-z_0-9]+=[^\037]*\037)*([^\037]*\/)?(ba|z)?sh\037(-[a-z]*\037)*$/
-  return RLENGTH
+  for_shell = runs_shell(command word (in_word ? "\037" : "")) || substr(rest, size + 1) ~ /\|[ \t]*([^ \t|]*\/)?(ba|z)?sh([ \t]+-[^|]*)?[ \t]*$/
+  return size
 }
 
 function close_heredoc(  k) {

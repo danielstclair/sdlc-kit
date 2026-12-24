@@ -98,7 +98,7 @@ Spawn a subagent (`subagent_type: "general-purpose"`, `model: "sonnet"`, descrip
   > 2. Review bodies and states: `gh api repos/<OWNER>/<REPO>/pulls/<PR>/reviews --jq '.[] | select(.body != "" or .state == "CHANGES_REQUESTED") | {id, state, body, user: .user.login, type: .user.type}'`
   > 3. General conversation comments: `gh pr view <PR> --repo <OWNER>/<REPO> --comments`
   > 3b. Bot inline comments, which can land after CI goes green or sit in a resolved thread (e.g. `unblocked[bot]`): `gh api repos/<OWNER>/<REPO>/pulls/<PR>/comments --paginate --jq '.[] | {id, in_reply_to_id, path, line, body, user: .user.login, type: .user.type}'`. Include each top-level `Bot` comment that no reply from `gh api user --jq .login` answers, unless step 1 already has it.
-  > 4. **Include bot authors.** Skip `check-pr` summary reports, replies already posted by this workflow, and pure status noise (coverage tables, deploy previews).
+  > 4. **Include bot authors.** Skip `check-pr` summary reports, replies already posted by this workflow, the "Left over from the review" comment (already judged), and pure status noise (coverage tables, deploy previews).
   > 5. For each item read the referenced file at the flagged location.
   > 6. Return a structured list. Per item:
   >    - **id**: inline comment `databaseId` (for in-thread replies), or `review:<id>` / `general`

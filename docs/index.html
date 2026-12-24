@@ -545,7 +545,7 @@ footer .wrap { display: flex; justify-content: space-between; gap: 16px; flex-wr
       </div>
       <div class="card">
         <button class="card-toggle" aria-expanded="false"><span class="q">Green, approved PRs</span><span class="cmd">/release</span><span class="blurb">Merge, then watch prod.</span><span class="plus" aria-hidden="true">+</span></button>
-        <div class="more"><div><p>Takes one PR, several, or <code>--ready</code> for all of yours that are ready. It first reviews only the commits that haven't been reviewed yet; high-severity findings block, the rest go to a follow-up issue. <code>--no-review</code> skips that when you ask for it. Then it merges through the merge queue or a squash, stacked PRs in order, and watches post-merge CI/CD and the app's Grafana signals. If everything holds, it moves the tickets to done. On a regression it reports what it saw and offers an investigation or a Slack draft. Only runs when you ask for a release or merge.</p></div></div>
+        <div class="more"><div><p>Takes one PR, several, or <code>--ready</code> for all of yours that are ready. It first reviews only the commits that haven't been reviewed yet; high-severity findings block; of the rest, the ones worth doing become small tickets. <code>--no-review</code> skips that when you ask for it. Then it merges through the merge queue or a squash, stacked PRs in order, and watches post-merge CI/CD and the app's Grafana signals. If everything holds, it moves the tickets to done. On a regression it reports what it saw and offers an investigation or a Slack draft. Only runs when you ask for a release or merge.</p></div></div>
       </div>
       <h4 class="group">No ticket needed</h4>
       <div class="card">

@@ -4,7 +4,7 @@ Read only from `sdlc`'s **Dispatch**, when the user typed `/sdlc pick`. Finds op
 
 `RUN=${CLAUDE_PLUGIN_ROOT}/skills/sdlc/factory/run.sh`
 
-**Arguments:** optional `n` (tickets to scope, default 5, at most 10), optional ticket keys (scope exactly these; `KEY@/abs/path`, or the cwd repo), optional repo paths.
+**Arguments:** optional `n` (tickets to scope, default 5, at most 10), optional ticket keys (scope exactly these; `KEY@/abs/path`, or the cwd repo), optional repo paths. `follow-ups [KEY…]` does only [Old follow-up issues](#old-follow-up-issues).
 
 Who does what:
 
@@ -44,3 +44,12 @@ No good ticket → stop here. Else ask (AskUserQuestion, multiSelect: "Which tic
 `bash $RUN label <KEY>@<dir> …` with exactly those. A line that says to use the tracker's MCP → add `factory-ready` to that ticket's labels there, keeping the others.
 
 End with what was labelled and whether it will run: `bash $RUN status` first line. On → the next check, within 15 minutes, takes them. Off, or the ticket's repo isn't listed as watched → `/sdlc on` in that repo starts them.
+
+## Old follow-up issues
+
+For `/sdlc pick follow-ups`: issues that bundle everything one review left over. `FU=${CLAUDE_PLUGIN_ROOT}/skills/deliver/follow-ups.sh`.
+
+1. `bash $FU list <org/name>` for the cwd repo, or the keys given. None → say so and stop.
+2. One background `sdlc-kit:verifier` per issue, all in one message (description `follow-ups <n>`): `mode: follow-ups`, the issue's URL and text, and the repo dir. Items already ticked are done: leave them out.
+3. Pipe each final message into `bash $FU split <org/name> <n>`. It opens a small issue per item worth doing, comments the rest with reasons, and closes the old one. Typing the command is the approval for that. It refuses when an item has no verdict: spawn that verifier once more, then report it.
+4. End with one line per old issue: tickets opened, notes, dropped. Label nothing.

@@ -7,19 +7,32 @@ U=$'\x1f'
 WORD="[^$U]*"
 FLAGS="(-[^$U]*$U([^-$U]$WORD$U)?)*"
 GH="$U($WORD/)?gh$U$FLAGS"
-GIT="$U($WORD/)?git$U(-[Cc]$U$WORD$U|-[^$U]*$U)*"
+GIT="$U($WORD/)?git$U((-[Cc]|--git-dir|--work-tree|--namespace|--exec-path)$U$WORD$U|-[^$U]*$U)*"
 PUSH="${GIT}push$U"
-WRITES="$U(-X|--method|-f|-F|--field|--raw-field|--input)(=$WORD)?$U"
-MERGES="${GH}pr$U${FLAGS}merge$U|$U$WORD/merge\.sh$U.*$U--head$U|${GH}repo$U${FLAGS}sync$U|${GH}api$U.*(/pulls/[0-9]+/merge|/merges$U|(merge|enqueue)PullRequest|enablePullRequestAutoMerge|mergeBranch|updateRef|createCommitOnBranch)|${GH}api$U.*(${WRITES}.*/(git/refs|contents/)|/(git/refs|contents/).*$WRITES)"
-CI="${GH}workflow$U$FLAGS(enable|run)$U|${GH}run$U${FLAGS}rerun$U|${GH}api$U.*/actions/((runs|jobs)/[^$U]*/rerun|workflows/[^$U]*/(enable|dispatches))|${GH}api$U.*(${WRITES}.*/actions/permissions|/actions/permissions.*$WRITES)"
+WRITES="$U(-[XfF]$WORD|(--method|--field|--raw-field|--input)(=$WORD)?)$U"
+READS="$U(-X|--method)(=|$U)?GET$U"
+REPO="$U/?repos/[^/$U]+/[^/$U]+"
+GRAPHQL_MERGES="(merge|enqueue)PullRequest|enablePullRequestAutoMerge|mergeBranch|updateRef|createCommitOnBranch"
+MERGES="${GH}pr$U${FLAGS}merge$U|$U$WORD/merge\.sh$U.*$U--head$U|${GH}repo$U${FLAGS}sync$U|$REPO/(pulls/[0-9]+/merge|merges)$U"
+CI="${GH}workflow$U$FLAGS(enable|run)$U|${GH}run$U${FLAGS}rerun$U|$REPO/actions/((runs|jobs)/[^$U]*/rerun|workflows/[^$U]*/(enable|dispatches))"
+CHANGED_BY_WRITES="$REPO/(git/refs|contents/|actions/permissions)"
 ASKS_CHANGE="$U$WORD(asks\.sh|\\\$\{?ASKS\}?)$U(allow|except-factory|satisfy|withdraw)$U"
 MOVES_HEAD="${GIT}(checkout|switch|symbolic-ref)$U|${GIT}branch$U(.*$U)?(-m|-M|--move)$U|${GH}pr$U${FLAGS}checkout$U"
+ELSEWHERE="$U(--git-dir|--work-tree|GIT_DIR=|GIT_WORK_TREE=)|push\.default|remote\.$WORD\.push"
 MOVES_DIR="$U(cd|pushd|popd)$U"
 
 matches() { LC_ALL=C grep -qE -- "$1" <<<"$2"; }
 branch_of() { git -C "$1" rev-parse --abbrev-ref "$2" 2>/dev/null; }
 repo_of() { origin_repo "$1" | tr '[:upper:]' '[:lower:]'; }
 home_of() { head -1 "$G/factory-$1.run"; }
+
+merges_or_starts_ci() {
+  local calls
+  matches "$MERGES|$CI" "$words" && return
+  calls=$(LC_ALL=C grep -E "${GH}api$U" <<<"$words") || return 1
+  matches "${GH}api$U(.*$U)?graphql$U" "$calls" && matches "$GRAPHQL_MERGES" "$cmd" && return
+  LC_ALL=C grep -E "$CHANGED_BY_WRITES" <<<"$calls" | LC_ALL=C grep -vE "$READS" | LC_ALL=C grep -qE "$WRITES"
+}
 
 session_runs() {
   local marker run
@@ -78,7 +91,7 @@ pushes_to() {
   [ "$(branch_of "$3" HEAD)" = "$2" ] && ! matches "$MOVES_HEAD" "$words" || return 1
   case "$1" in
     "origin HEAD"|"origin HEAD:$2"|"origin HEAD:refs/heads/$2") return 0 ;;
-    origin|"") [ "$(branch_of "$3" '@{push}')" = "origin/$2" ] ;;
+    origin|"") [ "$(git -C "$3" config push.default)" != matching ] && [ -z "$(git -C "$3" config --get-all remote.origin.push)" ] && [ "$(branch_of "$3" '@{push}')" = "origin/$2" ] ;;
     *) return 1 ;;
   esac
 }
@@ -98,7 +111,7 @@ pushed_from() {
 judge_push() {
   local from args repo run here=''
   from=$(pushed_from "$1") args=$(push_args "$1")
-  [ -d "$from" ] || refuse_form
+  [ -d "$from" ] && ! matches "$ELSEWHERE" "$words" || refuse_form
   repo=$(repo_of "$from")
   for run in $runs; do
     [ "$(repo_of "$(home_of "$run")")" = "$repo" ] || continue
@@ -128,18 +141,19 @@ hold_evidence() {
 }
 
 hold_to_asks() {
-  local runs lone='' words verdict bound line acts
+  local runs lone='' merging='' words verdict bound line acts
   runs=$(session_runs)
   [ -n "$runs" ] || return 0
   [ "$(wc -l <<<"$runs")" -gt 1 ] || lone=$runs
   words=$(LC_ALL=C awk -f "$HOLD_DIR/command-words.awk" <<<"$cmd" 2>/dev/null) || words="$U${cmd//[[:space:]]/$U}$U"
   LC_ALL=C grep -E "$ASKS_CHANGE" <<<"$words" | LC_ALL=C grep -qvE "$U--ledger${U}sdlc-" \
     && stop_run "$lone" "changing the user's asks during an unattended run" "Only the user's own session does this. Name the ask under 'Needs you' in the report."
-  acts="$MERGES|$CI|$PUSH|${GH}pr$U${FLAGS}create$U|$U$WORD/pr-evidence\.sh$U"
-  matches "$acts" "$words" || return 0
+  acts="$PUSH|${GH}pr$U${FLAGS}create$U|$U$WORD/pr-evidence\.sh$U"
+  ! merges_or_starts_ci || merging=1
+  [ -n "$merging" ] || matches "$acts" "$words" || return 0
   bound=$(bound_runs)
   [ -n "$bound" ] || return 0
-  ! matches "$MERGES|$CI" "$words" || stop_run "$lone" "merging by hand, or switching CI on or running it" "The user's asks leave this to the user. Name it under 'Needs you' in the report."
+  [ -z "$merging" ] || stop_run "$lone" "merging by hand, or switching CI on or running it" "The user's asks leave this to the user. Name it under 'Needs you' in the report."
   ! matches "$U$WORD/pr-evidence\.sh$U" "$words" || hold_evidence
   while IFS= read -r line; do
     ! matches "$PUSH" "$line" || judge_push "$line"
