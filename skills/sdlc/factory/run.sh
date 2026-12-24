@@ -170,6 +170,10 @@ archive() {
     key=$(basename "$dir")
     [ "$key" = chef ] || in_queue "$key" || forget_messages "$key"
   done
+  for dir in "$H/release"/*; do
+    key=$(basename "$dir")
+    [ ! -e "$dir" ] || in_queue "$key" || forget_release "$key"
+  done
 }
 
 # Ready and cancelled runs that ended more than $CLEAR_AFTER seconds ago move to history.
@@ -326,7 +330,8 @@ settle_run() {
   fi
   strike "$key"
   write_state
-  echo "$key $(stage_of "$key")"
+  if [ "$(stage_of "$key")" = ready ] && asked_to_release "$key"; then echo "$key ready, release asked for"
+  else echo "$key $(stage_of "$key")"; fi
   drained && echo "factory drained: report, then run settle"
   return 0
 }
@@ -337,6 +342,7 @@ close_run() {
   echo "$2" > "$H/stage/$1"
   disarm "$1"
   answered "$1"
+  forget_release "$1"
   unstrike "$1"
 }
 
@@ -512,6 +518,7 @@ enqueue_as() {
     printf '%s\t%s\t%s\n' "$key" "$dir" "$batch" >> "$H/queue"
     rm -f "$H/runs/$key.json" "$H/expo/$key".*
     forget_messages "$key"
+    forget_release "$key"
     echo queued > "$H/stage/$key"
     echo "queued $key → $dir"
   done
@@ -545,6 +552,7 @@ retry() {
   local stage; stage=$(stage_of "$key")
   [ "$stage" != queued ] && ! is_terminal "$stage" && live "$key" && { echo "$key is running; cancel it first"; exit 1; }
   rm -f "$H/runs/$key.json" "$H/expo/$key".*
+  forget_release "$key"
   if [ "$(batch_of "$key")" = "$FACTORY" ] && [ "$(mode)" = off ]; then
     set_batch "$key" "$RETRIED"
   fi
@@ -561,6 +569,7 @@ cancel() {
   echo cancelled > "$H/stage/$key"
   disarm "$key"
   forget_messages "$key"
+  forget_release "$key"
   write_state
   echo "cancelled $key (stop its scope-$key, cook-$key and expo-$key workers)"
 }
@@ -891,7 +900,7 @@ merge() {
   local key pr why
   for key in $(factory_keys); do
     [ "$(stage_of "$key")" = ready ] || continue
-    pr=$(jq -r 'select(.merged == null) | .handoff.pr // empty' "$H/runs/$key.json")
+    pr=$(jq -r 'select(.enqueued == null) | .handoff.pr // empty' "$H/runs/$key.json")
     [ -n "$pr" ] || continue
     if why=$(merge_pr "$pr" 2>&1); then
       merged "$key" "$pr" "$why"
@@ -903,6 +912,13 @@ merge() {
 }
 
 merged() {
+  if grep -q '^MODE=queue' <<<"$3"; then
+    merge_run "$1" '.enqueued = now'
+    forget_release "$1"
+    log_message "$1" factory false "in the merge queue: $2" >/dev/null
+    echo "queued $1 $2 ($3)"
+    return
+  fi
   close_run "$1" "done" "PR merged"
   log_message "$1" factory false "merged $2" >/dev/null
   echo "merged $1 $2 ($3)"
@@ -914,7 +930,8 @@ release_run() {
   is_terminal "$(stage_of "$key")" || { echo "$key is still $(stage_of "$key")"; return 1; }
   pr=$(pr_of "$key")
   [ -n "$pr" ] || { echo "$key has no PR"; return 1; }
-  [ -f "$H/automerge" ] || asked_to_release "$key" || { echo "not released: no unanswered message from the user says to release $key, and the merge setting is off"; return 1; }
+  { [ -f "$H/automerge" ] && [ "$(stage_of "$key")" = ready ]; } || asked_to_release "$key" \
+    || { echo "not released: the user has not said to release $key$([ "$(stage_of "$key")" = ready ] || echo " since it ended $(stage_of "$key")")"; return 1; }
   why=$(merge_pr "$pr" 2>&1) || { echo "waiting $key $pr: $why"; return 1; }
   merged "$key" "$pr" "$why"
   write_state

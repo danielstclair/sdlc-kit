@@ -65,7 +65,7 @@ Autonomous runs (`/sdlc` after its gate, `/sdlc chain` after its gate, and every
 
 - The factory wakes within seconds of a message; an unlucky one, sent while it is between listeners, waits for the next 15-minute tick. The reply shows in `/sdlc status`, on the dashboard and in `run.sh messages GH-136`.
 - A finished or blocked run goes on where it was, with its worktree, branch, PR and the conversation, even when the agent that worked on it is gone. It waits for a free slot like any other run.
-- "Release it" merges that PR when its checks, required approvals, recorded asks and guards allow it, without turning `/sdlc merge on`. It cuts no version.
+- "Release it" merges that PR when its checks, required approvals, recorded asks and guards allow it, without turning `/sdlc merge on`. You can say it while the run is still at work; "wait" or "don't merge" takes it back, and a run that ends with a question needs it said again. In a repo with a merge queue the PR is queued and the run ends `done` once GitHub has merged it. It cuts no version.
 - With no factory and no session running it, a message is kept, and you are told so: `/sdlc on`, or `/sdlc resume` in a session, delivers it.
 - `needs-you` always names what it needs, and posts it as a question. A repo with no CI is not a blocker, only a warning.
 - An answer given to a Sous question inside the Sous app does not reach the run yet: use `/sdlc tell`.

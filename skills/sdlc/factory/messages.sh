@@ -2,8 +2,10 @@
 # Two-way messages for the factory, sourced by run.sh. Every message is a line in $H/messages.jsonl. One for a run or
 # the chef also waits as $H/inbox/<KEY|chef>/<id>.new, becomes <id>.json once a chef has read it, and goes away when it
 # is answered (`say`, `release`) or handed to a cook (`claim` after `resume`), so a chef that dies in between loses nothing.
+# $H/release/<KEY> holds when the user last said to release that run; it stands until the run is merged, cancelled or started
+# over, or the user takes it back.
 POLL="${SDLC_FACTORY_POLL:-2}"
-mkdir -p "$H/inbox" "$H/listen" "$H/resume"
+mkdir -p "$H/inbox" "$H/listen" "$H/resume" "$H/release"
 touch "$H/messages.jsonl"
 
 log_message() {
@@ -67,6 +69,7 @@ send() {
   mkdir -p "$H/inbox/$key"
   log_message "$key" user false "$text" > "$H/inbox/$key/.tmp.$$"
   mv "$H/inbox/$key/.tmp.$$" "$H/inbox/$key/$(jq -r .id "$H/inbox/$key/.tmp.$$").new"
+  note_release_word "$key" "$text"
   write_state
   name=factory
   if [ "$key" != chef ] && attended "$key" && [ "$(batch_of "$key")" != "$FACTORY" ]; then name=$(run_field "$key" session); fi
@@ -141,12 +144,21 @@ messages() {
   jq -r '"\(.at | floor | todate) \(.key) \(.from)\(if .question then " asks" else "" end): \(.text)"' "$H/messages.jsonl" | tail -20
 }
 
+note_release_word() {
+  local to=$1 text=$2 key
+  for key in $(cut -f1 "$H/queue"); do
+    [ "$to" = chef ] || [ "$to" = "$key" ] || continue
+    case "$(jq -rRs --arg to "$to" --arg key "$key" -f "$PLUGIN_ROOT/skills/sdlc/factory/release-word.jq" <<<"$text")" in
+      yes) date +%s > "$H/release/$key" ;;
+      no) forget_release "$key" ;;
+    esac
+  done
+}
+
+forget_release() { rm -f "${H:?}/release/${1:?}"; }
+
 asked_to_release() {
-  local key=$1 f
-  for f in "$H/inbox/$key"/* "$H/inbox/chef"/*; do
-    [ ! -e "$f" ] || cat "$f"
-  done | jq -se --arg k "$key" 'any(.[]; .from == "user"
-    and (.key == $k or (.text | test("(^|[^A-Za-z0-9-])\($k)([^0-9]|$)|\\b(all|both|them|everything)\\b"; "i")))
-    and (.text | test("\\b(release|merge|ship|land)\\b"; "i"))
-    and (.text | test("(\\b(not|never|without|before|hold|dont)\\b|n[\u0027\u2019]t\\b)[^.;,!\\n]*\\b(releas|merg|ship|land)|\\b(releas|merg|ship|land)[^.!\\n]*\\?"; "i") | not))' >/dev/null
+  local asked
+  asked=$(cat "$H/release/$1" 2>/dev/null) || return 1
+  [ "$(stage_of "$1")" = ready ] || jq -e --argjson asked "$asked" '$asked >= ((.ended // 0) | floor)' "$H/runs/$1.json" >/dev/null 2>&1
 }

@@ -100,7 +100,7 @@ deny() {
 relaxed() { [ -f "$mark.unattended" ] && [ -f "$mark.away" ] && [ "$(guard_profile)" = relaxed ] && [ "$(cat "$(guard_switches)/$1" 2>/dev/null)" != on ]; }
 on_base_branch() { case "$(git -C "$dir" rev-parse --abbrev-ref HEAD 2>/dev/null)" in main|master|dev) return 0 ;; esac; return 1; }
 stages_env_file() {
-  grep -E "$GIT_OPTS +add([[:space:]]|\$)" <<<"$cmd" | grep -oE "(^|[[:space:]/\"'])\.env[^[:space:]\"';&|]*" | grep -qvE '\.(example|sample|template|dist)$'
+  grep -oE "$GIT_OPTS +add[[:space:]][^;&|]*" <<<"$cmd" | grep -oE "(^|[[:space:]/\"'])\.env[^[:space:]\"';&|]*" | grep -qvE '\.(example|sample|template|dist)$'
 }
 
 if [ ! -f "$mark.unattended" ]; then
