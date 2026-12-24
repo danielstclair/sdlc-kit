@@ -155,11 +155,22 @@ approves_for_factory() {
   LC_ALL=C grep -q -- "$u--input" <<<"$api" && grep -qE '"labels"[[:space:]]*:' <<<"$1"
 }
 
+feeds_auto_triage() {
+  local u=$'\x1f' words gh issues
+  [ -f "$mark.unattended" ] && grep -qxF "$(main_checkout "$dir")" "${SDLC_FACTORY_HOME:-$HOME/.claude/sdlc-factory}/triage" 2>/dev/null || return 1
+  words=$(LC_ALL=C awk -f "$HOLD_DIR/command-words.awk" <<<"$1" 2>/dev/null) || return 1
+  gh="$u([^$u]*/)?gh$u(-[^$u]*$u([^-$u][^$u]*$u)?)*"
+  LC_ALL=C grep -qE "${gh}issue$u(.*$u)?(create|new|transfer)$u|${gh}issue$u(.*$u)?edit$u.*$u--remove-label(=|$u)[^$u]*follow-up" <<<"$words" && return
+  issues=$(LC_ALL=C grep -E "${gh}api$u.*(repos/[^$u]+/issues([?][^$u]*)?$u|repos/[^$u]+/issues/[^/$u]+/labels)|createIssue|removeLabels" <<<"$words") || return 1
+  LC_ALL=C grep -vE "$u(-X|--method)(=|$u)?GET$u" <<<"$issues" | LC_ALL=C grep -qE "$u(-[XfF]|--method|--(raw-)?field|--input)|createIssue|removeLabels"
+}
+
 case "$tool" in
   Bash)
     grep -qE 'guards\.sh["'\'']? +(off|reset|relaxed)' <<<"$cmd" && decide deny "switching guards off during a run" "Only the user does this, from their own terminal or a session with no run armed."
-    grep -qE 'factory/run\.sh["'\'']? +(on|automerge +on)([[:space:]]|$)' <<<"$cmd" && decide deny "switching the factory or its merge setting on during a run" "Only the user does this, from their own terminal or a session with no run armed."
+    grep -qE '(factory/run\.sh|\$\{?RUN\}?)["'\'']? +(on|automerge +on|triage +on)([[:space:]]|$)' <<<"$cmd" && decide deny "switching the factory, its merge setting or auto-triage on during a run" "Only the user does this, from their own terminal or a session with no run armed."
     approves_for_factory "$cmd" && decide deny "approving a ticket for the factory during a run" "Only the user puts factory-ready on a ticket."
+    feeds_auto_triage "$cmd" && decide deny "opening an issue, or taking a follow-up label off one, where the factory picks issues by itself" "It would be giving itself work. Leave it as a note on the PR."
     grep -qE '(run\.sh|\$\{?RUN\}?)["'\'']? +send([[:space:]]|$)' <<<"$cmd" && decide deny "messaging the factory as the user during a run" "Only the user sends messages, from a terminal or a session with no run armed. A run answers with run.sh say."
     grep -qE '(run\.sh|\$\{?RUN\}?)["'\'']? +release[[:space:]][^;&|]*--now' <<<"$cmd" && decide deny "releasing without the wait during a run" "Only the user skips the wait, by typing /sdlc release <KEY> in a session with no run armed. A run is released with run.sh release <KEY>."
     stages_env_file && deny files "staging an .env file"

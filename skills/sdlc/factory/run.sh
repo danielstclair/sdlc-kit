@@ -205,7 +205,7 @@ claim() {
     local m=$1; [ "$m" -gt 3 ] && m=3; [ "$m" -lt 1 ] && m=1
     echo "$m" > "$H/max"
   fi
-  [ -z "$chef" ] || find_blockers
+  [ -z "$chef" ] || { find_blockers; pick_backlog; }
   lock
   local key stage owner running next
   for key in $(cut -f1 "$H/queue"); do
@@ -397,6 +397,7 @@ resume_run() {
   stage=$(stage_of "$key")
   [ "$stage" != "done" ] || { echo "$key is done ($(run_field "$key" closed_by)): a new ticket carries further work"; return 1; }
   [ "$stage" = queued ] || is_terminal "$stage" || ! live "$key" || { echo "$key is running: message its cook"; return 1; }
+  ! stopped_for_the_user "$key" || { echo "$key stopped at something only the user decides; it goes on once they answer: /sdlc tell $key \"<their answer>\""; return 1; }
   [ $# -eq 0 ] || log_message "$key" chef false "$*" >/dev/null
   if [ "$(mode)" = off ]; then [ "$(batch_of "$key")" != "$FACTORY" ] || set_batch "$key" "$RETRIED"
   elif ! attended "$key"; then set_batch "$key" "$FACTORY"; fi
@@ -469,7 +470,7 @@ expo() {
   line=$(sed -n 's/^EXPO: *//p' | tail -1)
   printf '%s' "$line" | jq -e '.findings | type == "array"' >/dev/null 2>&1 || line='{"findings":[],"error":"expediter ended without an EXPO line"}'
   jq -c .findings <<<"$line" > "$H/expo/$key.json"
-  merge_run "$key" '. + {expo: {findings: ($e.findings | length), error: $e.error, at: now}}' --argjson e "$line"
+  merge_run "$key" '. + {expo: {findings: ($e.findings | length), sensitive: $e.sensitive, error: $e.error, at: now}}' --argjson e "$line"
   if [ "$(run_field "$key" second_look)" = true ] && [ "$(jq '.findings | length' <<<"$line")" = 0 ]; then
     merge_run "$key" '.ended = now | if .expo.error then . else .warnings |= map(select(startswith("expo-stale") | not)) end'
     disarm "$key"
@@ -519,6 +520,7 @@ enqueue_as() {
     main=$(main_checkout "$dir")
     [ "$dir" -ef "$main" ] || dir=$main
     in_queue "$key" && { echo "skip $key: already queued (use retry)"; continue; }
+    mark_auto "$key" "$dir"
     printf '%s\t%s\t%s\n' "$key" "$dir" "$batch" >> "$H/queue"
     rm -f "$H/runs/$key.json" "$H/expo/$key".*
     forget_messages "$key"
@@ -548,6 +550,7 @@ status() {
   local dir waiting=
   for dir in "$H/inbox"/*/; do ! unanswered "$(basename "$dir")" || waiting+=" $(basename "$dir")"; done
   [ -z "$waiting" ] || echo "unanswered:$waiting"
+  print_questions
 }
 
 retry() {
@@ -704,6 +707,7 @@ unwatch() {
   grep -qxF "$dir" "$H/watch" 2>/dev/null || { echo "not watching $dir"; return 1; }
   grep -vxF "$dir" "$H/watch" > "$H/watch.tmp"
   mv "$H/watch.tmp" "$H/watch"
+  ! triages "$dir" || triage off "$dir"
   echo "stopped watching $dir"
 }
 
@@ -711,7 +715,7 @@ factory_status() {
   [ "$(mode)" != off ] || { echo "factory: off"; return; }
   local dir
   echo "factory: $(mode) · session $(chef_running && echo running || echo "not running (/sdlc on restarts it)") · merge $([ -f "$H/automerge" ] && echo on || echo off)"
-  while read -r dir; do echo "  watching $dir ($(bash "$PLUGIN_ROOT/skills/sdlc/tracker.sh" "$dir"))"; done < "$H/watch"
+  while read -r dir; do echo "  watching $dir ($(bash "$PLUGIN_ROOT/skills/sdlc/tracker.sh" "$dir"))$(! triages "$dir" || echo " · auto-triage")"; done < "$H/watch"
 }
 
 scope_path() {
@@ -758,7 +762,7 @@ needs_scoping() { case "$(batch_of "$1")" in "$FACTORY"|"$RETRIED") return 0 ;; 
 claimed_from() { in_queue "$1" && needs_scoping "$1" && [ "$(stage_of "$1")" = preflight ] && [ "$(dir_of "$1")" = "$2" ]; }
 
 scope() {
-  local key=${1%%@*} dir=${1#*@} path report verdict
+  local key=${1%%@*} dir=${1#*@} path report verdict why
   path=$(scope_path "$key" "$dir")
   report=$(cat)
   verdict=$(read_verdict <<<"$report")
@@ -770,6 +774,12 @@ scope() {
   jq --arg k "$key" --arg d "$dir" --arg brief "$path.md" '. + {key: $k, dir: $d, at: now,
       model: (if .model == "sonnet" and .size == "S" then "sonnet" else "opus" end),
       brief: (if .verdict == "good" then $brief else null end)}' <<<"$verdict" > "$path.json.tmp" && mv "$path.json.tmp" "$path.json"
+  if is_auto "$key" && claimed_from "$key" "$dir"; then
+    if ! triages "$dir"; then drop_auto "$key"; write_state; echo "$key not taken: auto-triage is off"; return; fi
+    why=$(only_the_user "$path.json")
+    [ -z "$why" ] || { ask_user "$key" "$dir" "$why"; return; }
+    printf '\n## Not approved by hand\nNobody read this ticket before you. If the work turns out to touch auth, payments, data migrations, deleting data or CI workflows, that is a hard stop: its blocker starts with `sensitive:`.\n' >> "$path.md"
+  fi
   if [ "$(jq -r .verdict "$path.json")" != good ]; then
     echo "$key $(jq -r '"\(.verdict): \(.why)"' "$path.json")"
     ! claimed_from "$key" "$dir" || end_uncooked "$key" "$path.json"
@@ -914,6 +924,7 @@ merge() {
     if why=$(held "$key"); then echo "waiting $key $pr: $why"
     elif [ -e "$H/release/$key" ]; then continue
     elif asked_to_release "$key"; then echo "waiting $key $pr: the user asked for this release: run release $key"
+    elif why=$(needs_the_users_word "$key"); then echo "waiting $key $pr: nobody approved this ticket by hand and $why: the user releases it"
     elif unanswered "$key" || unanswered chef || [ -n "$(unsorted_message "$key" "$(lapsed_at "$key")")" ]; then echo "waiting $key $pr: a message is not answered yet"
     else
       head=$(mergeable_head "$key" "$pr"); code=$?
@@ -983,6 +994,7 @@ clear_done() {
 . "$PLUGIN_ROOT/skills/sdlc/factory/recheck.sh"
 . "$PLUGIN_ROOT/skills/sdlc/factory/exception.sh"
 . "$PLUGIN_ROOT/skills/sdlc/factory/order.sh"
+. "$PLUGIN_ROOT/skills/sdlc/factory/triage.sh"
 
 cmd=${1:-status}
 shift || true
@@ -1008,6 +1020,7 @@ case "$cmd" in
   unwatch) unwatch "$@" ;;
   intake) intake "$@" ;;
   automerge) automerge "$@" ;;
+  triage) triage "$@" ;;
   merge) merge ;;
   recheck) recheck "$@" ;;
   covers) covers "$@" ;;
@@ -1022,5 +1035,5 @@ case "$cmd" in
   backlog) backlog "$@" ;;
   scope) scope "$@" ;;
   label) label "$@" ;;
-  *) echo "usage: run.sh enqueue KEY@DIR... | repo org/name | preflight DIR [KEY] | claim [--factory] [MAX] | pass KEY <cook-report | expo KEY <expo-report | expo-take KEY | finish KEY <report | dashboard | status | retry KEY | cancel KEY | clear | away [on|off] | on [MAX=n] [DIR...] | off [now] | settle | unwatch [DIR] | intake [KEY@DIR...] | automerge [on|off] | merge | recheck KEY | covers KEY ACTION TARGET | release KEY [--now] | intent KEY|chef release|hold|cancel|answer|unclear QUOTE | send KEY|chef TEXT | inbox [--factory] | wait [--factory] | say [--question] KEY|chef TEXT | messages [KEY] | resume KEY [TEXT] | backlog [DIR...] | scope KEY@DIR <scoper-report | label KEY@DIR..." >&2; exit 2 ;;
+  *) echo "usage: run.sh enqueue KEY@DIR... | repo org/name | preflight DIR [KEY] | claim [--factory] [MAX] | pass KEY <cook-report | expo KEY <expo-report | expo-take KEY | finish KEY <report | dashboard | status | retry KEY | cancel KEY | clear | away [on|off] | on [MAX=n] [DIR...] | off [now] | settle | unwatch [DIR] | intake [KEY@DIR...] | automerge [on|off] | triage on|off [DIR] | merge | recheck KEY | covers KEY ACTION TARGET | release KEY [--now] | intent KEY|chef release|hold|cancel|answer|unclear QUOTE | send KEY|chef TEXT | inbox [--factory] | wait [--factory] | say [--question] KEY|chef TEXT | messages [KEY] | resume KEY [TEXT] | backlog [DIR...] | scope KEY@DIR <scoper-report | label KEY@DIR..." >&2; exit 2 ;;
 esac

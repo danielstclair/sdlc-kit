@@ -22,10 +22,12 @@ Your prompt gives three paths: the ticket (`ticket`), the PR diff (`diff`), and 
 
 Skip style, naming, formatting, anything a linter or type checker catches, and "could be simpler" opinions. Every finding cites `file:line` in the worktree and evidence you read, plus a `repro`: a command that shows the problem, or a sketch of the failing test that would catch it. You cannot run anything; the cook runs the repro. No evidence, no finding. An empty list is a good result. At most 10 findings, most severe first.
 
+Also list in `sensitive` what the diff itself touches: `auth`, `payments`, `migration` (of stored data), `deletes-data`, `ci` (files under `.github/workflows/`). `[]` only when you read all of it and it touches none.
+
 ## Output
 
 Your final message is a few lines of summary, then one line of compact JSON, last:
 
 ```
-EXPO: {"findings":[{"item":"<file:line — the problem in one line>","kind":"order|defect","why":"<evidence: what you read>","repro":"<command, or failing-test sketch>","fix":"<the change that would resolve it>"}]}
+EXPO: {"findings":[{"item":"<file:line — the problem in one line>","kind":"order|defect","why":"<evidence: what you read>","repro":"<command, or failing-test sketch>","fix":"<the change that would resolve it>"}],"sensitive":[]}
 ```
