@@ -29,8 +29,11 @@ check "a failing lint fails it too" '! run >/dev/null && grep -qx "failed: lint"
 commands '{"lint":"true"}'
 check "no test command is not a pass" '! run >/dev/null && grep -q "no test command" <<<"$(status)"'
 commands '{"test":"echo changed > a"}'
-check "a check that rewrites committed files fails" '! run >/dev/null && grep -q "unchanged files" <<<"$(status)"'
+check "a check that rewrites committed files fails" '! run >/dev/null && grep -q "clean checkout" <<<"$(status)"'
 g checkout -q a
+commands '{"test":"echo x > left-behind"}'
+check "one that leaves files behind fails and names them" 'out=$(run); [ $? = 1 ] && grep -q left-behind <<<"$out"'
+rm "$T/app/left-behind"
 commands '{"test":"true"}'
 echo c > "$T/app/forgotten"
 check "uncommitted files are refused by name" 'out=$(run 2>&1); [ $? = 2 ] && grep -q forgotten <<<"$out"'

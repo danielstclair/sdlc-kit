@@ -111,7 +111,7 @@ announce() {
 }
 
 release_run() {
-  local key=${1:-} pr id head due newer
+  local key=${1:-} pr id head code due newer
   in_queue "$key" || { echo "$key is not queued"; return 1; }
   is_terminal "$(stage_of "$key")" || { echo "$key is still $(stage_of "$key")"; return 1; }
   pr=$(pr_of "$key")
@@ -122,7 +122,12 @@ release_run() {
   fi
   asked_to_release "$key" || { stop_countdown "$key"; echo "not released: $(held "$key" || echo "the user has not said to release $key since it last stopped")"; return 1; }
   id=$(last_word "$key" | jq .id)
-  head=$(mergeable_head "$pr") || { countdown "$key" "$id" null; echo "waiting $key $pr: $head"; return 1; }
+  head=$(mergeable_head "$pr"); code=$?
+  if [ $code != 0 ]; then
+    countdown "$key" "$id" null
+    if [ $code = 2 ] && ! rechecking; then echo "recheck $key $pr: $head"; else echo "waiting $key $pr: $head"; fi
+    return 1
+  fi
   newer=$(unsorted_message "$key" "$id")
   [ -z "$newer" ] || { echo "not released: a newer message is not sorted yet: $newer. Run inbox, then intent"; return 1; }
   if [ "${2:-}" != --now ]; then

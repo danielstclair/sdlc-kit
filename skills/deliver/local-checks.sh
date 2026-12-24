@@ -12,10 +12,12 @@ store="${SDLC_KIT_HOME:-$HOME/.claude/sdlc-kit}/checks"
 usage() { echo "usage: local-checks.sh run <dir> <base> | status <owner/repo> <sha> <base sha>" >&2; exit 2; }
 record_of() { echo "$store/$(tr '/A-Z' '_a-z' <<<"$1")/$2"; }
 
+uncommitted() { git -C "$1" status --porcelain -- ':(top,exclude).sdlc' ':(top,exclude).prove-it' ':(top,exclude)node_modules.relink'; }
+
 run() {
   local dir=$1 base=$2 repo head included record commands name command code results='[]' stray
   dir=$(git -C "$dir" rev-parse --show-toplevel) || exit 2
-  stray=$(git -C "$dir" status --porcelain -- ':(top,exclude).sdlc' ':(top,exclude).prove-it' ':(top,exclude)node_modules.relink')
+  stray=$(uncommitted "$dir")
   [ -z "$stray" ] || { printf 'uncommitted files in %s:\n%s\n' "$dir" "$stray" >&2; exit 2; }
   repo=$(origin_repo "$dir") head=$(git -C "$dir" rev-parse HEAD)
   included=$(git -C "$dir" merge-base HEAD "origin/$base") || exit 2
@@ -32,9 +34,10 @@ run() {
     echo "$name: $([ $code = 0 ] && echo pass || echo "FAIL ($code)") · $command"
     results=$(jq -c --arg n "$name" --arg c "$command" --argjson e $code '. + [{name: $n, command: $c, exit: $e}]' <<<"$results")
   done
-  if [ "$(git -C "$dir" rev-parse HEAD)" != "$head" ] || ! git -C "$dir" diff --quiet HEAD; then
-    echo "a check changed committed files" | tee -a "$record.log"
-    results=$(jq -c '. + [{name: "unchanged files", command: "git diff", exit: 1}]' <<<"$results")
+  stray=$(uncommitted "$dir")
+  if [ -n "$stray" ] || [ "$(git -C "$dir" rev-parse HEAD)" != "$head" ]; then
+    printf 'the checks changed the checkout (commit or ignore these files):\n%s\n' "$stray" | tee -a "$record.log"
+    results=$(jq -c '. + [{name: "clean checkout", command: "git status", exit: 1}]' <<<"$results")
   fi
   jq -n --arg base "$included" --argjson results "$results" '{base: $base, at: now, results: $results}' > "$record.json"
   echo "log: $record.log"

@@ -903,7 +903,7 @@ automerge() {
 merge() {
   continue_releases
   [ -f "$H/automerge" ] || { automerge; return; }
-  local key pr why head turn=
+  local key pr why head code turn=
   ! rechecking || turn=taken
   for key in $(factory_keys); do
     [ "$(stage_of "$key")" = ready ] || continue
@@ -913,26 +913,33 @@ merge() {
     elif [ -e "$H/release/$key" ]; then continue
     elif asked_to_release "$key"; then echo "waiting $key $pr: the user asked for this release: run release $key"
     elif unanswered "$key" || unanswered chef || [ -n "$(unsorted_message "$key" "$(lapsed_at "$key")")" ]; then echo "waiting $key $pr: a message is not answered yet"
-    elif head=$(mergeable_head "$pr"); then merge_head "$key" "$pr" "$head"
-    elif [[ $head == "local checks: "* ]] && [ -z "$turn" ]; then echo "recheck $key $pr: ${head#local checks: }"; turn=taken
-    else echo "waiting $key $pr: $head"; fi
+    else
+      head=$(mergeable_head "$pr"); code=$?
+      case "$code$turn" in
+        0*) merge_head "$key" "$pr" "$head" ;;
+        2) echo "recheck $key $pr: $head"; turn=taken ;;
+        *) echo "waiting $key $pr: $head" ;;
+      esac
+    fi
   done
   write_state
 }
 
+# Prints the head to merge, or why not. Exit 2: `recheck` settles it.
 mergeable_head() {
-  local pr=$1 repo n view head blocked
+  local pr=$1 repo n view head blocked code
   [[ $pr =~ github\.com/([^/]+/[^/]+)/pull/([0-9]+) ]] || { echo "not a GitHub PR"; return 1; }
   repo=${BASH_REMATCH[1]} n=${BASH_REMATCH[2]}
   view=$(gh pr view "$pr" --json headRefOid,state,isDraft,mergeable,reviewDecision,baseRefName --jq .) && [ -n "$view" ] || { echo "PR unreadable"; return 1; }
   blocked=$(jq -r 'if .state != "OPEN" then "PR is \(.state)" elif .isDraft then "PR is a draft" elif .mergeable != "MERGEABLE" then "GitHub says \(.mergeable)"
     elif (.reviewDecision // "" | IN("", "APPROVED") | not) then "review: \(.reviewDecision)" else empty end' <<<"$view")
+  [ "$blocked" != "GitHub says CONFLICTING" ] || { echo "$blocked"; return 2; }
   [ -z "$blocked" ] || { echo "$blocked"; return 1; }
   head=$(jq -r .headRefOid <<<"$view")
   blocked=$(gh pr checks "$pr" --json bucket --jq 'map(.bucket) | unique | join(" ")' 2>&1)
   case "$blocked" in
     pass|"pass skipping") ;;
-    ""|skipping|*"no checks reported"*) blocked=$(local_checks "$repo" "$head" "$(jq -r .baseRefName <<<"$view")") || { echo "$blocked"; return 1; } ;;
+    ""|skipping|*"no checks reported"*) blocked=$(local_checks "$repo" "$head" "$(jq -r .baseRefName <<<"$view")") || { code=$?; echo "$blocked"; return $code; } ;;
     *) echo "checks: $blocked"; return 1 ;;
   esac
   blocked=$(bash "$PLUGIN_ROOT/skills/sdlc/asks.sh" check merge "$repo#$n" --sha "$head") || { echo "$blocked"; return 1; }

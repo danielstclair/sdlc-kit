@@ -25,7 +25,7 @@ done
 remote() { git --git-dir "$T/remotes/org/app.git" rev-parse "$1"; }
 case "$*" in
   "pr view "*"id,baseRefName"*) echo "PR main" ;;
-  "pr view"*) jq -n --arg b "LOCAL-$n" --arg h "$(remote "LOCAL-$n")" '{headRefName: $b, baseRefName: "main", headRefOid: $h, state: "OPEN", isDraft: false, mergeable: "MERGEABLE", reviewDecision: ""}' | jq -r "$filter" ;;
+  "pr view"*) jq -n --arg b "LOCAL-$n" --arg h "$(remote "LOCAL-$n")" '{headRefName: $b, baseRefName: "main", headRefOid: $h, state: "OPEN", isDraft: false, mergeable: (env.MERGEABLE // "MERGEABLE"), reviewDecision: ""}' | jq -r "$filter" ;;
   "pr checks"*) if [ -f "$T/ci" ]; then jq -r "$filter" "$T/ci"; else echo "no checks reported on the 'x' branch" >&2; exit 1; fi ;;
   "pr merge"*) echo "$*" >> "$T/merges" ;;
   "api graphql"*) ;;
@@ -77,6 +77,7 @@ f recheck LOCAL-3 >/dev/null
 check "a failure with the latest base needs you, and is not pushed" '[ "$(stage LOCAL-3)" = needs-you ] && jq -r ".blockers[0].blocker" $H/runs/LOCAL-3.json | grep -q "local checks fail.*test: FAIL" && [ "$(git --git-dir $T/remotes/org/app.git rev-parse LOCAL-3)" = "$before" ]'
 app rm -q broken; app commit -qm fixed; app push -q origin main
 ready 4 shared; main_moves shared
+check "a PR GitHub calls conflicting is sent to a recheck" 'grep -q "^recheck LOCAL-4 .*CONFLICTING" <<<"$(MERGEABLE=CONFLICTING f merge)"'
 f recheck LOCAL-4 >/dev/null
 check "a conflict needs you and leaves the worktree clean" '[ "$(stage LOCAL-4)" = needs-you ] && jq -r ".blockers[0].blocker" $H/runs/LOCAL-4.json | grep -q "conflicts with main" && [ -z "$(git -C "$(wt 4)" status --porcelain)" ]'
 echo on > "$H/mode"; rm -f "$H/strikes"
@@ -85,6 +86,55 @@ echo '{"words":"never push","kind":"prohibition","actions":["push"],"targets":["
 f recheck LOCAL-5 >/dev/null
 check "a recorded prohibition on pushing holds" '[ "$(stage LOCAL-5)" = needs-you ] && jq -r ".blockers[0].blocker" $H/runs/LOCAL-5.json | grep -q "never push"'
 rm -rf "$SDLC_KIT_HOME/asks"
+
+echo "# one at a time, and nothing newer is overwritten"
+fresh() { echo on > "$H/mode"; rm -f "$H/strikes"; }
+remote() { git --git-dir "$T/remotes/org/app.git" rev-parse "$1"; }
+fresh; ready 10
+sleep 60 & echo $! > "$H/recheck.pid"
+check "a second recheck is refused, and merge offers none" 'grep -q "another recheck" <<<"$(f recheck LOCAL-10)" && grep -q "^waiting LOCAL-10" <<<"$(f merge)"'
+kill %1; wait 2>/dev/null
+app checkout -q main; app pull -q
+slow() { jq --arg c "$1" '.commands.test = $c' "$T/app/.claude/sdlc.json" > "$T/c" && cp "$T/c" "$T/app/.claude/sdlc.json"; app add -A; app commit -qm "$2"; app push -q origin main; }
+slow 'touch "$T/started"; while [ ! -e "$T/go" ]; do sleep 0.1; done' slow
+before=$(remote LOCAL-10)
+f recheck LOCAL-10 > "$T/out" & job=$!
+for _ in $(seq 100); do [ ! -e "$T/started" ] || break; sleep 0.1; done
+f cancel LOCAL-10 >/dev/null; touch "$T/go"; wait $job
+check "a run cancelled during its checks stays cancelled and is not pushed" '[ "$(stage LOCAL-10)" = cancelled ] && [ "$(remote LOCAL-10)" = "$before" ] && grep -q "changed meanwhile" $T/out'
+
+echo "# a recheck that died before its push"
+rm "$T/go" "$T/started"; ready 11; main_moves
+before=$(remote LOCAL-11)
+f recheck LOCAL-11 >/dev/null 2>&1 & job=$!
+for _ in $(seq 100); do [ ! -e "$T/started" ] || break; sleep 0.1; done
+kill -9 "$(cat "$H/recheck.pid")"; wait $job 2>/dev/null; touch "$T/go"
+check "left an unpushed merge" '[ "$(git -C "$(wt 11)" rev-parse HEAD)" != "$before" ] && [ "$(remote LOCAL-11)" = "$before" ]'
+main_moves
+check "the next one goes on from it" 'grep -q "LOCAL-11 rechecked" <<<"$(f recheck LOCAL-11)" && grep -q "^merged LOCAL-11" <<<"$(f merge)"'
+slow '! test -f broken' normal
+
+echo "# worktrees"
+fresh; ready 12; ready 13
+git -C "$(wt 12)" commit -q --allow-empty -m unpushed
+f recheck LOCAL-12 >/dev/null
+check "unpushed work of a cook is never merged over" '[ "$(stage LOCAL-12)" = needs-you ] && jq -r ".blockers[0].blocker" $H/runs/LOCAL-12.json | grep -q "not at the PR"'
+app worktree remove --force "$(wt 13)"
+f recheck LOCAL-13 >/dev/null
+check "a missing worktree says so" 'jq -r ".blockers[0].blocker" $H/runs/LOCAL-13.json | grep -q "worktree is gone"'
+
+echo "# a release asked for after a stop"
+fresh; ready 14; main_moves broken; f recheck LOCAL-14 >/dev/null
+app rm -q broken; app commit -qm fixed; app push -q origin main
+check "it is sent to its checks" 'grep -q "^recheck LOCAL-14" <<<"$(f release LOCAL-14 --now)"'
+check "and merges once they pass" 'grep -q "LOCAL-14 rechecked" <<<"$(f recheck LOCAL-14)" && grep -q "^merged LOCAL-14" <<<"$(f release LOCAL-14 --now)"'
+
+echo "# dependencies"
+fresh; ready 15
+printf '#!/bin/sh\necho "$*" >> "%s/deps"\n' "$T" > "$T/bin/go"; chmod +x "$T/bin/go"
+echo 'module app' > "$T/app/go.mod"; app add -A; app commit -qm lock; app push -q origin main
+f recheck LOCAL-15 >/dev/null
+check "a lockfile the base changed is installed before the checks" 'grep -q "mod download" $T/deps && [ "$(stage LOCAL-15)" = ready ]'
 
 echo "# CI ran"
 echo on > "$H/mode"; rm -f "$H/strikes"
