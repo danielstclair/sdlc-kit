@@ -29,7 +29,7 @@ One PR at a time. Uncommitted changes in `dir` at `fix` are an earlier session's
 ### 3. Merge
 
 Per clean PR, in order:
-1. Stacked on another PR of this run → first retarget it, rebase it, wait or leave it out as [`release`](../release/SKILL.md#unattended) says. Then `bash $LAND sync <N>`, then `git -C <dir> push origin HEAD:<branch>`.
+1. Stacked on another PR of this run → first wait for that one, then retarget this one or leave it out as [`release`](../release/SKILL.md#unattended) says; a conflict is `sync`'s to find. Then `bash $LAND sync <N>`, then `git -C <dir> push origin HEAD:<branch>`.
 2. `bash $LAND gate <N>` in the background: it runs the repo's own checks on that commit and waits for GitHub's.
 3. `ready <head>` → load `sdlc-kit:release` with this PR ([one at a time](../release/SKILL.md#unattended)). Merged → `bash $LAND finish <N>`.
 
