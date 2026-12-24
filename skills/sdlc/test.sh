@@ -672,13 +672,13 @@ a short fix plan covering each diagnosed failure
 Skip step 10: return to `/deliver` once the suite is green
 EOF
 cat > "$T/fx.review" <<'EOF'
-Entered when `pr-feedback` hands over review items the user already approved
+Entered when a caller hands over review items that passed its gate
 No plan gate
 Step 8 per item
 `deliver` step 3's local checks (test + lint + typecheck)
 `[KEY] address PR review feedback`
 patch-id.sh <DIR> <base> refresh <KEY>
-Skip the `/deliver` offer; return to `pr-feedback`
+Skip the `/deliver` offer; return to the caller
 EOF
 cat > "$T/fx.worktree" <<'EOF'
 `--worktree` runs ticket mode in an isolated worktree at `<MAIN>/.claude/worktrees/<KEY>`

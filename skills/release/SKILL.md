@@ -193,3 +193,14 @@ AskUserQuestion, **multiSelect**: Investigate · Slack draft. Run the picked one
 Rollback and incidents stay with the squad's own process; say so in the report.
 
 End: terminal report of what was detected and done.
+
+## Unattended
+
+Unattended = inside an [unattended run](../sdlc/autonomous.md#unattended-runs) whose request named these PRs and asked for the merge. That request is the confirmation in step 3; nothing here asks.
+- **One PR at a time.** A caller that settles each PR's conditions just before its merge (`land`) hands the PRs over one by one: run steps 2 and 3 for each as it comes, and steps 3b to 8 once, after the last merge.
+- Step 0: Grafana unavailable → go on with CI only, and say so.
+- Step 2: a PR that fails its precheck is left out with the reason, and so is every PR stacked on it. Never `--no-review`, never `asks.sh allow`: only the user's own message counts.
+- Step 4, `mq_failed`: report it, no re-enqueue.
+- Step 5, no `grafana` config: skip steps 5 and 6 with a note.
+- Step 7, a transition it would ask about: leave the ticket where it is and name it.
+- Step 8: report the regression with its suspects and links; no investigation, no Slack draft, the ticket stays. Send it as a `PushNotification` when that tool exists.
