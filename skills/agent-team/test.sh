@@ -6,8 +6,9 @@ PLUGIN="$(cd "$(dirname "$0")/../.." && pwd)"
 AWAY="$PLUGIN/skills/agent-team/away.sh"
 GUARD="$PLUGIN/skills/sdlc/guard.sh"
 T="$(mktemp -d)"
-export PLUGIN AWAY GUARD SDLC_GUARD_DIR="$T/guard"
+export PLUGIN AWAY GUARD SDLC_GUARD_DIR="$T/guard" SDLC_KIT_HOME="$T/kit"
 G="$SDLC_GUARD_DIR"
+unset CLAUDE_CODE_SESSION_ID
 fails=0
 check() { if eval "$2"; then echo "ok    $1"; else echo "FAIL  $1"; fails=$((fails + 1)); fi; }
 trap 'rm -rf "$T"' EXIT
@@ -79,24 +80,52 @@ bash "$AWAY" on fix-login "$A" --allow-branch-push >/dev/null
 check "re-arming without the flag drops the exemption" 'bash $AWAY on fix-login $A >/dev/null && [ ! -f $G/team-fix-login.allow-push ] && g "git push origin team/fix-login" | grep -q "\"deny\""'
 bash "$AWAY" off fix-login >/dev/null
 
+echo "# guard away, per session"
+gs() { jq -cn --arg c "$2" --arg d "${3:-$A}" --arg s "$1" '{session_id: $s, tool_name: "Bash", tool_input: {command: $c}, cwd: $d}' | bash "$GUARD" ${4:+"$4"}; }
+CLAUDE_CODE_SESSION_ID=away-1 bash "$AWAY" on fix-login "$A" >/dev/null
+check "marker records the arming session" '[ "$(sed -n 2p $G/team-fix-login.away)" = away-1 ]'
+for c in "git push -u origin HEAD" "gh pr create --title t" "gh pr merge 1"; do
+  check "arming session denied: $c" 'gs away-1 "'"$c"'" | grep -q "\"deny\""'
+  check "other session allowed: $c" '[ -z "$(gs other "'"$c"'")" ]'
+done
+check "arming session denied from a worktree" 'gs away-1 "git push" "$WT" | grep -q "\"deny\""'
+check "a call without a session id is denied" 'g "git push" | grep -q "\"deny\""'
+check "Codex ignores the recorded session and denies" 'gs other "git push" "$A" codex | grep -q "\"deny\""'
+CLAUDE_CODE_SESSION_ID=away-2 bash "$AWAY" on other-task "$A" >/dev/null
+check "two away sessions in one repo each get their own run" 'gs away-1 "git push" | grep -q "off fix-login" && gs away-2 "git push" | grep -q "off other-task"'
+bash "$AWAY" off fix-login >/dev/null
+check "disarming one run leaves the other session guarded" '[ -z "$(gs away-1 "git push")" ] && gs away-2 "git push" | grep -q "\"deny\""'
+bash "$AWAY" off other-task >/dev/null
+bash "$AWAY" on fix-login "$A" >/dev/null
+check "a marker armed without a session guards every session" 'gs other "git push" | grep -q "\"deny\""'
+bash "$AWAY" off fix-login >/dev/null
+
 echo "# agents"
-fm() { awk '/^---$/{n++; next} n==1' "$PLUGIN/agents/$1.md" | grep -E "^$2:" | sed -E "s/^$2: *//"; }
-body() { awk '/^---$/{n++; next} n>=2' "$PLUGIN/agents/$1.md"; }
+fm_in() { awk '/^---$/{n++; next} n==1' "$1" | grep -E "^$2:" | sed -E "s/^$2: *//"; }
+body_in() { awk '/^---$/{n++; next} n>=2' "$1"; }
+body() { body_in "$PLUGIN/agents/$1.md"; }
 agent() {
-  local a=$1 model=$2 effort=$3 tools=$4 tag=$5
-  check "$a: file exists" '[ -f $PLUGIN/agents/'"$a"'.md ]'
-  check "$a: name matches file" '[ "$(fm '"$a"' name)" = '"$a"' ]'
-  check "$a: model $model" '[ "$(fm '"$a"' model)" = '"$model"' ]'
-  check "$a: effort $effort" '[ "$(fm '"$a"' effort)" = '"$effort"' ]'
-  check "$a: tools ${tools:-all}" '[ "$(fm '"$a"' tools)" = "'"$tools"'" ]'
-  check "$a: body has $tag" 'body '"$a"' | grep -qF "'"$tag"'"'
+  local a=$1 model=$2 effort=$3 tools=$4 tag=$5 agy_model=$6
+  local cf="$PLUGIN/.claude-plugin/agents/$a.md" af="$PLUGIN/agents/$a.md"
+  check "$a: Claude and Antigravity files exist" '[ -f "'"$cf"'" ] && [ -f "'"$af"'" ]'
+  check "$a: name matches file" '[ "$(fm_in "'"$cf"'" name)" = "'"$a"'" ] && [ "$(fm_in "'"$af"'" name)" = "'"$a"'" ]'
+  check "$a: Claude model $model" '[ "$(fm_in "'"$cf"'" model)" = "'"$model"'" ]'
+  check "$a: Claude effort $effort" '[ "$(fm_in "'"$cf"'" effort)" = "'"$effort"'" ]'
+  check "$a: Claude tools ${tools:-all}" '[ "$(fm_in "'"$cf"'" tools)" = "'"$tools"'" ]'
+  check "$a: Antigravity model $agy_model, subagent-only" '[ "$(fm_in "'"$af"'" model)" = "'"$agy_model"'" ] && [ "$(fm_in "'"$af"'" subagent)" = true ] && [ "$(fm_in "'"$af"'" mainAgent)" = false ]'
+  check "$a: Claude and Antigravity bodies match" 'diff -u <(body_in "'"$cf"'") <(body_in "'"$af"'") >/dev/null'
+  check "$a: body has $tag" 'body "'"$a"'" | grep -qF "'"$tag"'"'
 }
-agent implementer sonnet high "" "IMPLEMENTED:"
-agent tester sonnet high "Read, Grep, Glob, Edit, Write, Bash" "TESTS:"
-agent verifier sonnet xhigh "Read, Grep, Glob, Bash, WebSearch, WebFetch" "VERDICT:"
-agent consultant opus high "Read, Grep, Glob, WebSearch, WebFetch" "DECISION:"
-agent scout haiku low "Read, Grep, Glob, Bash" "file:line"
-agent prover sonnet high "Read, Grep, Glob, Bash, Write, Edit, mcp__playwright__browser_navigate, mcp__playwright__browser_snapshot, mcp__playwright__browser_click, mcp__playwright__browser_type, mcp__playwright__browser_take_screenshot, mcp__playwright__browser_close" "PROVE-IT:"
+agent implementer sonnet high "" "IMPLEMENTED:" inherit
+agent tester sonnet high "Read, Grep, Glob, Edit, Write, Bash" "TESTS:" inherit
+agent verifier sonnet xhigh "Read, Grep, Glob, Bash, WebSearch, WebFetch" "VERDICT:" inherit
+agent consultant opus high "Read, Grep, Glob, WebSearch, WebFetch" "DECISION:" pro
+agent scout haiku low "Read, Grep, Glob, Bash" "file:line" flash
+agent prover sonnet high "Read, Grep, Glob, Bash, Write, Edit, mcp__playwright__browser_navigate, mcp__playwright__browser_snapshot, mcp__playwright__browser_click, mcp__playwright__browser_type, mcp__playwright__browser_take_screenshot, mcp__playwright__browser_close" "PROVE-IT:" inherit
+agent scoper opus high "Read, Bash" "SCOPE:" pro
+for a in cook expo; do
+  check "$a: Claude and Antigravity bodies match" 'diff -u <(body_in "$PLUGIN/.claude-plugin/agents/'"$a"'.md") <(body_in "$PLUGIN/agents/'"$a"'.md") >/dev/null'
+done
 check "prover: never production" 'body prover | grep -qF "Production, never"'
 check "prover: sets DIR up with setup-deps.sh" 'body prover | grep -qF "implement/setup-deps.sh"'
 check "prover: never prints env files" 'body prover | grep -qF "use them, never show them"'

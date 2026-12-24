@@ -1,6 +1,6 @@
 # sdlc-kit
 
-**Enforced, not advised.** A ticket-to-reviewed-PR pipeline for Claude Code and Codex whose rules are code, not prose: hooks block unsafe git, a merge gate stops unreviewed merges, an asks ledger remembers what you said, every gated skill an unattended run drives has a fixed Unattended answer, and a fresh agent proves each change black-box before the PR opens.
+**Enforced, not advised.** A ticket-to-reviewed-PR pipeline for Claude Code, Codex and Antigravity whose rules are code, not prose: hooks block unsafe git in unattended runs, a merge gate you can switch on stops unreviewed merges, an asks ledger remembers what you said, every gated skill an unattended run drives has a fixed Unattended answer, and a fresh agent proves each change black-box before the PR opens.
 
 It needs no tracker account (tickets are markdown files in your repo, or Jira, Linear, GitHub or Sous) and works on any stack: test, lint and build commands are pinned in `.sdlc/config.json` or discovered from `AGENTS.md`/`CLAUDE.md`, CI workflows, then manifests.
 
@@ -22,7 +22,13 @@ codex plugin add sdlc-kit@sdlc-kit
 
 From a local clone instead: `codex plugin marketplace add /absolute/path/to/sdlc-kit`.
 
-Needs `gh` (authed), `jq` and `node`. Loose copies of these skills in `~/.claude/skills`, or the guard hooks in `~/.claude/settings.json`, make the hooks fire twice: remove them first. Codex details, other trackers and every prerequisite are in [docs/reference.md](docs/reference.md).
+Antigravity (`agy`):
+
+```sh
+agy plugin install /absolute/path/to/sdlc-kit
+```
+
+Needs `gh` (authed), `jq` and `node`. Loose copies of these skills in `~/.claude/skills`, or the guard hooks in `~/.claude/settings.json`, make the hooks fire twice: remove them first. Codex and Antigravity details, other trackers and every prerequisite are in [docs/reference.md](docs/reference.md).
 
 ## First win: a cold repo, no tracker
 
@@ -33,7 +39,7 @@ In any git repo with a GitHub remote, with no config and no ticket account:
 3. `sdlc` imports the file as `LOCAL-<n>` under `.sdlc/tickets`, checks it against the template. A ticket that passes goes straight to the build: typing the command is your approval. One that fails gets a checklist of what is missing, then one preview to approve. That preview is the only gate, and a plain description (no file) goes through it too.
 4. It then branches a worktree, writes the failing test first, implements, reviews its own diff against your acceptance criteria, proves the change black-box with [`prove-it`](skills/prove-it/SKILL.md), opens the PR, and fixes CI and review feedback without asking.
 
-Merging stays yours: the merge gate refuses an unreviewed merge, and `/sdlc-kit:release` only runs when you type it.
+Merging stays yours: `/sdlc-kit:release` only runs when you ask for a release or merge. Want unreviewed merges refused too? `/sdlc-kit:guards on review`.
 
 ## Demo
 
@@ -45,6 +51,7 @@ Demo: coming soon. Until then, see what the black-box proof step produces in [`p
 |---|---|
 | a ticket, a description or an `@file`, and you want a PR | `/sdlc-kit:sdlc <KEY \| "description" \| @file>` |
 | several tickets, maybe across repos | `/sdlc-kit:sdlc KEY KEY…` (factory mode) |
+| a backlog to work through in the background | `/sdlc-kit:sdlc pick` to choose tickets, then `/sdlc-kit:sdlc on` to run them until `/sdlc-kit:sdlc off` (Claude Code only) |
 | a task in plain words, and you don't want to pick the skill | `/sdlc-kit:sdlc chain <task>` |
 | research, a spike, or work that needs no ticket or PR | `/sdlc-kit:sdlc <task>` hands it to `agent-team`, or call `/sdlc-kit:agent-team` directly |
 | a ticket to write up for someone else | `/sdlc-kit:create-ticket` |
@@ -86,20 +93,26 @@ The front door (`sdlc` and its modes) first, then parts you can call directly:
 | Skill | What it does |
 |---|---|
 | `sdlc [KEY \| @file \| "description"]` | create/check ticket → implement in worktree → PR → CI + review fixes → ticket In Review; say pause to stop with a handoff note, and `/sdlc KEY` again resumes at the next stage |
-| `sdlc [--away] [MAX=n] KEY KEY[@path]…` / `status` / `retry` / `cancel` / `clear` / `resume` / `away off` (factory mode) | one machine-wide queue of `ready-for-agent` tickets across repos, `sdlc` as N background cooks in your session, an expediter check per PR, live stage dashboard (ready and cancelled runs move to History after a day); `--away` runs it without waiting on you; a lone Jira epic key asks whether to run its open children this way. Typed only: the model never starts it on its own |
+| `sdlc [--away] [MAX=n] KEY KEY[@path]…` / `status` / `retry` / `cancel` / `clear` / `resume` / `away off` / `tell KEY "…"` (factory mode) | one machine-wide queue of `ready-for-agent` tickets across repos, `sdlc` as N background cooks in your session, an expediter check per PR, live stage dashboard (ready and cancelled runs move to History after a day); `--away` runs it without waiting on you, `tell` answers or redirects a run from any session; a lone Jira epic key asks whether to run its open children this way. Typed only: the model never starts it on its own |
+| `sdlc on [MAX=n] [paths]` / `off` / `off now` / `merge on\|off` (the software factory) | a switch, per machine, for any repo and tracker, [GitHub Projects boards](docs/reference.md#github-projects) included: while on, a background session looks every 15 minutes for tickets you labelled `factory-ready` in the repos you turned it on in, runs two at a time to ready PRs, and drains itself after three in a row need you. `tell KEY\|chef "…"` reaches it from any session in seconds, "release it" included. `off` finishes what is running and leaves nothing armed. It merges only with `merge on` or when you tell it to. Claude Code only ([details](skills/sdlc/factory.md#the-switch)) |
+| `sdlc pick [n\|KEY…]` | fills the factory's queue: a read-only scoper (Opus) checks up to 5 open tickets against the base branch, sorts them into good to run, stale and needs detail, and writes the brief the cook works from; the ones you choose get `factory-ready` ([details](skills/sdlc/pick.md)) |
 | `create-ticket`, `fetch-ticket` | write / read agent-ready local file, Jira, Linear, GitHub issue or Sous tickets (file keys are `LOCAL-<n>`, GitHub keys are `GH-<n>`); readiness pre-checks (already built? rejected before? bug reproduces?) label each `ready-for-agent` or `ready-for-human`. The description follows [`template.md`](skills/create-ticket/template.md) |
 | `implement [KEY] [--worktree] [--no-prove]` | TDD implementation of a ticket, optionally in a fresh worktree with deps and env files set up: tests at seams agreed in the plan, then an evidence-backed Spec + Standards self-review pinned to the diff's patch-id, then a black-box `prove-it` run |
 | `deliver`, `check-pr`, `pr-feedback` | local checks → PR (with a Proof section from `prove-it`) → CI watchdog (any GitHub repo, stack, or CI provider; CI fixes climb Sonnet → Sonnet → Opus, skipping tiers for failure signatures already seen) → review-comment fixes |
 | `sdlc chain <task>` (chain mode) | Skip The Chatter: one task in plain words. Hands off to `sdlc`, `agent-team` or `create-ticket` when one fits whole; otherwise chains skills, forks leaf skills to the cheapest capable model ([`routing.md`](skills/sdlc/chain/routing.md)), asks once, then runs unattended under the guard. Each step's tokens are measured from the session transcript into `~/.claude/sdlc-kit/stc-mode-runs.jsonl`: `skills/sdlc/chain/run.sh report` totals runs, `run.sh usage <transcript.jsonl>` totals any session (e.g. an `/sdlc` run) to compare. Typed only. `/stc-mode <task>` is a deprecated alias for one release |
-| `agent-team [--away] <task>` | research, a spike, or work that needs no ticket or PR (`sdlc` hands it these; call it directly too): you're the chef; implementer, tester, verifier, consultant and scout cook; check-ins at findings/plan/scope/done, or unattended in away mode |
+| `agent-team [--away] <task>` | research, a spike, or work that needs no ticket or PR (`sdlc` hands it these; call it directly too): you're the chef; implementer, tester, verifier, prover, consultant and scout cook; check-ins at findings/plan/scope/done, or unattended in away mode, whose guard (no push, PR or merge) covers only the session that started it |
 | `daily-triage` | what to work on now: at most 3 picks from review requests, your PRs, assigned issues, factory-mode runs, Sous tasks and an optional planning dir; read-only and unattended, ending in a `DAILY-TRIAGE:` JSON line the Sous app parses |
 | `pre-review` | headless first pass over a pull request for Sous: reads it through Sous MCP only (no local reads, since it runs unattended on others' code), drafts line comments, and writes a review brief (summary, risk, Focus / Skim / Skip per file), ending in a `PRE-REVIEW:` JSON line; never submits; suggests `review deep` on high risk. The Sous app bundles an identical copy, kept in sync by Sous's `tools/sync-pre-review.sh` and CI |
 | `review [quick\|standard\|deep] [target] [--focus X]… [--comment] [--fix]` | code review in three levels: quick (correctness), standard (+ standards and spec, verified), deep (+ security, blast radius, up to 2 auto lenses); `--focus` adds a lens (`accessibility`, `performance`, `design`, or free text) at any level; axes reported separately; `--comment` drafts a pending GitHub review (Sous can't submit its own drafts on that PR until you submit or discard it), `--fix` hands findings to `implement`; `deliver` runs `standard` before opening a PR and records it on the PR for `release`; ends in a `REVIEW:` JSON line |
-| `release [PR…] [--ready]` | one or many PRs: precheck (a missing review runs then; only high findings block, medium and low go to a follow-up issue) → one confirmation, or none when your request named the PRs → merge (queue or squash) in stack order → cut the version from the changelog fragments (`changes/*.md`) → watch post-merge CI/CD → watch the app in Grafana → ticket (file, Jira, Linear, GitHub issue or Sous) to its done status; per-repo settings in the target repo's `.claude/release.json`. Runs only when you ask for a release or merge; the model never merges on its own initiative |
+| `release [PR…] [--ready] [--no-review]` | one or many PRs: precheck (commits not reviewed yet are reviewed then; only high findings block, medium and low go to a follow-up issue) → one confirmation, or none when your request named the PRs → merge (queue or squash) in stack order → cut the version from the changelog fragments (`changes/*.md`) → watch post-merge CI/CD → watch the app in Grafana → ticket (file, Jira, Linear, GitHub issue or Sous) to its done status; per-repo settings in the target repo's `.claude/release.json`. Runs only when you ask for a release or merge; the model never merges on its own initiative |
 | `prove-it [KEY \| "ACs"] [--base ref] [--allow-qa-deploy] [--post]` | black-box proof that a change works as used: a fresh `prover` finds how the repo verifies changes (its verification skill, then its docs, scripts, CI and recent PR test plans, then [`strategies.md`](skills/prove-it/strategies.md)) and drives it: Playwright spec with video for UI, dry runs for workflows, a local server or an authorized QA deploy for APIs. Evidence lands in `~/.claude/sdlc-kit/proofs/<KEY>/`; ends in a `PROVE-IT:` JSON line. `implement` runs it as step 9.6 (`--no-prove` skips), `deliver` puts a Proof section in the PR, agent-team runs it at its `prove` station. Visual changes are screenshotted on base and branch with a pixel diff; `--post` (and `deliver`'s Proof section) pushes the screenshots, GIFs and videos to a `proof-assets/<KEY>` branch and embeds them in the PR side by side. QA deploys need the repo's explicit permission or yours; production never |
+| `taste-test [map\|audit\|deep\|ux\|regression\|full\|verify\|fix] [scope]` | audit a feature or a whole app the way a user meets it: maps every journey and branch, checks function, UX and accessibility, keeps the graph, findings and coverage in the project's `.audits/`, compares runs to catch regressions, and writes a self-contained `report.html` with an ordered action plan; read-only unless you ask for `fix` |
+| `guards [on\|off <guard…\|all>] [relaxed\|strict] [reset]` | show the guards or switch them, one by one or all at once; `relaxed` (default) or `strict` sets what away factory runs may do; by default none of them touches an attended session |
 | `commit-messages` | the commit format the above use (planning, TDD and the PR body use the [skills map](docs/reference.md#skills-map): your skill, a default plugin skill when installed, else the kit's builtin) |
 
 ## More
+
+- [User guide](https://danielstclair.github.io/sdlc-kit/guide/): install, open your first PR, use individual skills, and operate the factory and its guards.
 
 - [docs/reference.md](docs/reference.md): agents, hooks and guards, Codex, prerequisites, trackers, skills map, every env var and config key, tests and eval coverage.
 - [docs/comparison.md](docs/comparison.md): how sdlc-kit differs from other skill kits, and when not to use it.

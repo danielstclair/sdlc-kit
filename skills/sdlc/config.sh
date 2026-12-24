@@ -2,7 +2,8 @@
 # sdlc-kit config, merged from up to three files (later wins, objects merge deeply):
 #   user  ${SDLC_CONFIG_HOME:-${XDG_CONFIG_HOME:-~/.config}/sdlc-kit}/config.json
 #   repo  <repo>/.claude/sdlc.json            (legacy location, still read)
-#   repo  <repo>/.sdlc/config.json            (the main checkout's when the worktree has none)
+#   repo  <repo>/.sdlc/config.json
+# A worktree without one of the repo files reads the main checkout's.
 #
 #   config.sh <dir> [--repo|--user] [<jq filter>]   → merged JSON, or the filter's value (strings raw, objects compact, null → nothing)
 #   config.sh files <dir> [--repo|--user]          → the files that exist, lowest precedence first
@@ -13,15 +14,13 @@ set -uo pipefail
 user_file() { echo "${SDLC_CONFIG_HOME:-${XDG_CONFIG_HOME:-$HOME/.config}/sdlc-kit}/config.json"; }
 
 repo_files() {
-  local top main
+  local top main file
   top=$(git -C "$1" rev-parse --show-toplevel 2>/dev/null || echo "$1")
-  [ -f "$top/.claude/sdlc.json" ] && echo "$top/.claude/sdlc.json"
-  if [ -f "$top/.sdlc/config.json" ]; then
-    echo "$top/.sdlc/config.json"
-  else
-    main=$(main_checkout "$top")
-    [ -f "$main/.sdlc/config.json" ] && echo "$main/.sdlc/config.json"
-  fi
+  main=$(main_checkout "$top")
+  for file in .claude/sdlc.json .sdlc/config.json; do
+    if [ -f "$top/$file" ]; then echo "$top/$file"
+    elif [ -f "$main/$file" ]; then echo "$main/$file"; fi
+  done
 }
 
 files() {

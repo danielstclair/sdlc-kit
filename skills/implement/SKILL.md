@@ -12,7 +12,7 @@ when_to_use:
 
 # Implement a Ticket
 
-On Codex, follow the [Codex runtime notes](../codex.md) for tool calls and skill paths.
+On Codex, follow the [Codex runtime notes](../codex.md); on Antigravity, follow the [Antigravity runtime notes](../antigravity.md) for tool calls and skill paths.
 
 End-to-end workflow: a local `LOCAL-<n>` file ticket or a Jira, Linear, GitHub or Sous ticket → branch → plan → TDD implementation → local commit → offer `/deliver`.
 

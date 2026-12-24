@@ -8,6 +8,7 @@ PRE="$PLUGIN/skills/sdlc/preflight.sh"
 T="$(mktemp -d)"
 export PLUGIN SDLC_KIT_HOME="$T/kit" SDLC_FACTORY_HOME="$T/factory" SDLC_GUARD_DIR="$T/guard" SDLC_FACTORY_NO_OPEN=1 CI_RUN_ID_POLL=0
 export SDLC_FACTORY_PORT=$((20000 + RANDOM % 20000)) PATH="$T/bin:$PATH"
+unset CLAUDE_CODE_SESSION_ID
 fails=0
 check() { if eval "$2"; then echo "ok    $1"; else echo "FAIL  $1"; fails=$((fails + 1)); fi; }
 stage() { cat "$SDLC_FACTORY_HOME/stage/$1" 2>/dev/null; }
@@ -125,7 +126,16 @@ check "repo deny rule honored" 'g "rm -rf $WT/x" "$WT" | grep -q "\"deny\".*Bash
 check "repo ask rule matches git -C x commit" 'g "git -C $WT commit -F -" | grep -q "\"ask\".*git commit"'
 check "(cd <wt> && …) resolves the worktree and its rules" 'g "(cd $WT && git commit -F -)" "$A" | grep -q "\"ask\".*git commit"'
 touch "$SDLC_GUARD_DIR/A-1.away"
-check "away mode: repo ask rule denies instead of prompting" 'g "git -C $WT commit -F -" | grep -q "\"deny\".*away mode" && grep -q "away mode" $SDLC_GUARD_DIR/A-1.denied'
+profile() { bash "$PLUGIN/skills/guards/guards.sh" "$1" >/dev/null; }
+check "away mode goes on past a repo ask rule, a workflow edit and a rebase" '[ -z "$(g "git -C $WT commit -F -")" ] && [ -z "$(e "$WT/.github/workflows/ci.yml")" ] && [ -z "$(g "git -C $WT rebase origin/main")" ]'
+check "away mode keeps the hard lines" 'g "git -C $WT push --force" | grep -q force && g "git -C $WT push origin HEAD:main" | grep -q "base branch" && g "git -C $WT rm x && rm -rf y" | grep -q "Bash(rm" && g "gh pr merge 1" "$WT" | grep -q merging && e "$WT/.env" | grep -q deny'
+check "staging an .env file is denied, its example is not" 'g "git -C $WT add -f app/.env.local" | grep -q "staging an .env" && g "git -C $WT add x .env" | grep -q "staging an .env" && [ -z "$(g "git -C $WT add .env.example src/a.env.ts")" ]'
+check "an .env elsewhere on the line is not staged" '[ -z "$(g "git -C $WT add src/a.ts && git -C $WT log --grep \"Load .env first\"")" ] && [ -z "$(g "git -C $WT add src/a.ts && ls .env")" ] && g "git -C $WT status && git -C $WT add .env" | grep -q "staging an .env"'
+check "a rebase with main checked out stays denied" 'g "git -C $A rebase origin/x && git -C $WT status" "$A" >/dev/null; touch $SDLC_GUARD_DIR/factory-A-1.run; git -C $A rev-parse --path-format=absolute --git-common-dir > $SDLC_GUARD_DIR/factory-A-1.run; g "git -C $A rebase origin/x" | grep -q rebasing; rc=$?; rm $SDLC_GUARD_DIR/factory-A-1.run; [ $rc = 0 ]'
+bash "$PLUGIN/skills/guards/guards.sh" on rules >/dev/null
+check "a guard switched on by name beats the relaxed profile" 'g "git -C $WT commit -F -" | grep -q "\"deny\".*away mode"'
+profile strict
+check "strict profile: away mode denies a repo ask rule instead of prompting" 'g "git -C $WT commit -F -" | grep -q "\"deny\".*away mode" && grep -q "away mode" $SDLC_GUARD_DIR/A-1.denied'
 rm -f "$SDLC_GUARD_DIR/A-1.away"
 check "go -C <wt> resolves the worktree; later segments checked" 'g "go -C $WT vet ./... && rm -rf $WT/x" "$A" | grep -q "\"deny\".*Bash(rm \*)"'
 check "cargo --manifest-path resolves the worktree" 'g "cargo test --manifest-path $WT/Cargo.toml && rm -rf $WT/x" "$A" | grep -q "\"deny\""'
@@ -162,7 +172,25 @@ check "Codex allows approved workflow changes" '[ -z "$(codex_guard apply_patch 
 rm -f "$SDLC_GUARD_DIR/A-1.allow-workflows"
 check "Codex checks every file in a patch" 'codex_guard apply_patch "$patch" | grep -q "\"deny\".*\.github/workflows/build.yml"'
 rm "$T/bin/python3"
+agy_guard() {
+  jq -cn --arg c "$1" --arg d "${2:-$A}" '{toolCall:{name:"run_command",args:{CommandLine:$c}},cwd:$d}' \
+    | bash "$PLUGIN/skills/sdlc/guard.sh" agy
+}
+agy_edit() {
+  jq -cn --arg p "$1" --arg t "${2:-edit_file}" --arg d "$A" '{toolCall:{name:$t,args:{Path:$p}},cwd:$d}' \
+    | bash "$PLUGIN/skills/sdlc/guard.sh" agy
+}
+check "Antigravity guard allows safe command with {}" '[ "$(agy_guard "git -C $WT merge --no-edit origin/main")" = "{}" ]'
+check "Antigravity guard denies rebase with protojson" 'agy_guard "git -C $WT rebase main" | jq -e ".decision == \"deny\" and (.reason | contains(\"rebasing\")) and (has(\"hookSpecificOutput\") | not)" >/dev/null'
+check "Antigravity guard prompts natively on repo ask rule" 'agy_guard "git -C $WT commit -F -" | jq -e ".decision == \"ask\" and (.reason | contains(\"git commit\"))" >/dev/null'
+touch "$SDLC_GUARD_DIR/A-1.away"
+check "Antigravity away mode, strict: denies repo ask rule" 'agy_guard "git -C $WT commit -F -" | jq -e ".decision == \"deny\" and (.reason | contains(\"away mode\"))" >/dev/null'
+rm -f "$SDLC_GUARD_DIR/A-1.away"
+check "Antigravity edit_file denies .env*" 'agy_edit "$WT/app/.env.local" edit_file | jq -e ".decision == \"deny\"" >/dev/null'
+check "Antigravity write_file denies workflow edit without marker" 'agy_edit "$WT/.github/workflows/ci.yml" write_file | jq -e ".decision == \"deny\"" >/dev/null'
 rm -f "$SDLC_GUARD_DIR"/A-1.*
+
+profile relaxed
 
 echo "# on-pr-create"
 p() { jq -cn --arg c "$1" --arg d "$A" '{tool_input: {command: $c}, tool_response: "https://github.com/org/a/pull/9", cwd: $d}' | bash "$PLUGIN/skills/check-pr/on-pr-create.sh"; }
@@ -182,6 +210,18 @@ check "Codex ignores URLs in the command" '[ -z "$(codex_pr_hook "gh pr create -
 check "Codex ignores failed shell calls" '[ -z "$(codex_pr_hook "gh pr create" "${pr_response/\"exit_code\":0/\"exit_code\":1}")" ]'
 touch "$SDLC_GUARD_DIR/A-1.unattended"
 check "Codex stays silent in a factory worktree" '[ -z "$(codex_pr_hook "gh pr create" "$pr_response")" ]'
+rm -f "$SDLC_GUARD_DIR/A-1.unattended"
+agy_pr_hook() {
+  jq -cn --arg c "$1" --arg r "$2" --arg e "${3:-}" --arg d "$WT" \
+    '{toolCall:{name:"run_command",args:{CommandLine:$c}},result:$r,error:$e,cwd:$d}' \
+    | bash "$PLUGIN/skills/check-pr/on-pr-create.sh" agy
+}
+check "Antigravity appends check-pr hint via overwriteResult" 'agy_pr_hook "gh pr create" "https://github.com/org/a/pull/9" | jq -e '\''(.overwriteResult | startswith("https://github.com/org/a/pull/9\n\n")) and (.overwriteResult | contains("/check-pr https://github.com/org/a/pull/9"))'\'' >/dev/null'
+check "Antigravity ignores unrelated commands with {}" '[ "$(agy_pr_hook "gh pr view" "https://github.com/org/a/pull/9")" = "{}" ]'
+check "Antigravity ignores errored commands with {}" '[ "$(agy_pr_hook "gh pr create" "https://github.com/org/a/pull/9" "exit status 1")" = "{}" ]'
+check "Antigravity ignores empty result with {}" '[ "$(agy_pr_hook "gh pr create" "")" = "{}" ]'
+touch "$SDLC_GUARD_DIR/A-1.unattended"
+check "Antigravity stays silent in a factory worktree" '[ "$(agy_pr_hook "gh pr create" "https://github.com/org/a/pull/9")" = "{}" ]'
 rm -f "$SDLC_GUARD_DIR/A-1.unattended"
 
 echo "# adf.jq"
@@ -249,6 +289,12 @@ check "machine-wide cap: another session gets nothing" '[ -z "$(SDLC_FACTORY_OWN
 check "claim arms a repo-wide factory marker" '[ "$(cat $SDLC_GUARD_DIR/factory-A-1.run)" = "$(git -C $A rev-parse --path-format=absolute --git-common-dir)" ]'
 check "gh pr merge --repo from the parent checkout denied" 'g "gh pr merge 7 --repo org/a --squash" "$A" | grep -q "\"deny\".*merging"'
 check "push to main from the parent checkout denied" 'g "git push origin HEAD:refs/heads/main" "$A" | grep -q "\"deny\""'
+arm_as() { CLAUDE_CODE_SESSION_ID=$1 bash -c '. "$PLUGIN/skills/sdlc/lib.sh"; arm_marker factory-A-1.run "$0"' "$A" >/dev/null; }
+merge_as() { jq -cn --arg s "$1" --arg d "$2" '{session_id: $s, tool_name: "Bash", tool_input: {command: "gh pr merge 7"}, cwd: $d}' | bash "$PLUGIN/skills/sdlc/guard.sh"; }
+rm -f "$SDLC_GUARD_DIR/factory-A-2.run"
+arm_as factory-1
+check "repo-wide factory marker covers only its own session" 'merge_as factory-1 "$A" | grep -q "\"deny\"" && [ -z "$(merge_as other "$A")" ]'
+check "a factory run's own branch stays guarded for every session" 'merge_as other "$WT" | grep -q "\"deny\""'
 check "unrelated dir stays silent" '[ -z "$(g "gh pr merge 7 --repo org/a" "$T")" ]'
 rm -f "$SDLC_GUARD_DIR"/A-*.denied
 bash "$RUN" away on >/dev/null
@@ -273,7 +319,8 @@ pr_is OPEN true
 check "draft PR → needs-you" '[ "$(fin "")" = "A-1 needs-you" ] && [ "$(run A-1 blockers[0].blocker)" = "PR is draft" ]'
 check "needs-you keeps CI signatures and patch-id" '[ -s $SDLC_KIT_HOME/ci-sig/org_a-7 ] && [ -s $SDLC_KIT_HOME/patch-id/A-1 ]'
 pr_is CLOSED
-check "closed PR → needs-you" '[ "$(fin "")" = "A-1 needs-you" ] && [ "$(run A-1 blockers[0].blocker)" = "PR is closed" ]'
+check "closed PR → cancelled" '[ "$(fin "")" = "A-1 cancelled" ] && [ "$(run A-1 closed_by)" = "PR closed" ]'
+echo reporting > "$SDLC_FACTORY_HOME/stage/A-1"
 pr_is OPEN false fail
 check "failing check → needs-you" '[ "$(fin "")" = "A-1 needs-you" ] && [ "$(run A-1 blockers[0].blocker)" = "CI failing on the PR head" ]'
 pr_is OPEN false pending
@@ -357,6 +404,11 @@ echo needs-you > "$H2/stage/A-11"; echo '{}' > "$H2/runs/A-11.json"; age A-11
 SDLC_FACTORY_HOME=$H2 bash "$RUN" status >/dev/null
 check "ready/cancelled runs older than a day leave the dashboard for history" \
   '[ "$(jq -r "[.tickets[].key] | join(\" \")" $H2/state.json)" = "GH-7 A-10 A-11" ] && [ "$(jq -r ".history[].key" $H2/state.json)" = A-9 ]'
+SDLC_FACTORY_HOME=$H2 bash "$RUN" enqueue "A-12@$A" "A-13@$A" >/dev/null
+for k in A-12 A-13; do SDLC_FACTORY_HOME=$H2 bash "$RUN" cancel $k >/dev/null; done
+age A-12; age A-13
+SDLC_FACTORY_HOME=$H2 bash "$RUN" status >/dev/null 2>&1; SDLC_FACTORY_HOME=$H2 bash "$RUN" status >/dev/null 2>&1
+check "several expired runs leave the queue together, once" '! grep -qE "^A-1[23]" $H2/queue && [ "$(grep -cE "\"A-1[23]\"" $H2/history.jsonl)" = 2 ]'
 check "an old needs-you run stays queued and retryable" 'SDLC_FACTORY_HOME=$H2 bash $RUN retry A-11 | grep -q "requeued A-11"'
 
 echo

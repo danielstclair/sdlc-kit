@@ -1,0 +1,4 @@
+interface:
+  display_name: "Taste Test"
+  short_description: "Map user journeys, explore decision trees, and surface broken branches, UX friction, and regressions."
+  default_prompt: "Use $taste-test to audit user journeys, map decision trees, identify broken branches and UX issues, and write reproducible findings to .audits/."

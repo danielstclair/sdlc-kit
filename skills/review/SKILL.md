@@ -14,7 +14,7 @@ when_to_use:
 
 # review — three levels, separate axes, verified findings
 
-On Codex, follow the [Codex runtime notes](../codex.md) for tool calls and skill paths.
+On Codex, follow the [Codex runtime notes](../codex.md); on Antigravity, follow the [Antigravity runtime notes](../antigravity.md) for tool calls and skill paths.
 
 **Arguments:** `$ARGUMENTS` = `[quick|standard|deep] [target] [--focus <lens or text>]... [--comment] [--fix]`. Level defaults to `standard`. Nothing here asks a question except the `--fix` gate.
 
@@ -37,9 +37,13 @@ Resolve the target, first match wins:
 - A ref (`git rev-parse --verify <arg>` succeeds) → diff `git diff <ref>...HEAD`; commits `git log <ref>..HEAD --oneline`; source tree = the repo root.
 - Nothing → base = `git symbolic-ref refs/remotes/origin/HEAD` (short name); diff = `git diff $(git merge-base origin/<base> HEAD)` (includes uncommitted changes); commits `git log origin/<base>..HEAD --oneline`; source tree = the repo root. When the branch has an open PR (`gh pr view --json number,url`), record it as `PR`.
 
-An **integration PR** (one long-lived branch into another, such as a release PR) is reviewed over the whole range since the merge base, which `gh pr diff` already is; never narrow it to the commits that look new. In the commit list, mark each commit already reviewed in its own PR with that PR and sha; every other commit counts as unreviewed, and "mostly reviewed" is unreviewed.
+An **integration PR** (one long-lived branch into another, such as a release PR) is reviewed over the whole range since the merge base, which `gh pr diff` already is; never narrow it to the commits that look new (a recorded review of an earlier head, below, is the one exception). In the commit list, mark each commit already reviewed in its own PR with that PR and sha; every other commit counts as unreviewed, and "mostly reviewed" is unreviewed.
 
-Changed files = `git diff --name-only` of the same range (for a PR, the `+++ b/` paths in the diff); step 2 picks auto lenses from it. Empty diff or unresolvable ref → print the reason and end with the report line, all counts `0`.
+**Re-review: only the commits not reviewed yet.** With a `PR` and its current head as the reviewed diff (a PR target, or the branch target with a clean tree and `HEAD` = the PR's `headRefOid`), unless the user asked for a full review: `bash ${CLAUDE_PLUGIN_ROOT}/skills/review/reviewed.sh since <owner/repo> <N> <headRefOid> <merge base sha> <level> <source tree>` (merge base: `gh api repos/<owner/repo>/compare/<base>...<headRefOid> --jq .merge_base_commit.sha`).
+- Exit 0 prints `{"from","tree","highs"}` → this is a re-review. Diff: `git -C <source tree> diff <tree> <headRefOid>`; commits: `git -C <source tree> log --oneline <headRefOid> ^<from> ^<merge base sha>`. `<tree>` is the reviewed head with the base branch merged in, so merges of the base add nothing but their conflict resolutions. The source tree stays the whole repo. `highs` are the earlier review's open high findings; step 4 checks each one. An empty diff skips step 3, never that check.
+- Exit 1 prints `full: <why>` → review the whole diff and put the reason in the report's `Scope:` line.
+
+Changed files = `git diff --name-only` of the same range (for a PR, the `+++ b/` paths in the diff); step 2 picks auto lenses from it. Empty diff (other than a re-review's) or unresolvable ref → print the reason and end with the report line, all counts `0`.
 
 Save the diff once to `<TMP>/review-<short head sha>.diff` and hand subagents that path, so every axis reads the same bytes.
 
@@ -56,7 +60,7 @@ Save the diff once to `<TMP>/review-<short head sha>.diff` and hand subagents th
 
 ### 3. Run the axes
 
-Spawn every axis as a parallel subagent in one message (`subagent_type: "general-purpose"`, model per the level table, description `review:<axis>` in lowercase, e.g. `review:blast-radius`, `review:lens-performance`). Each prompt carries exactly: the diff path, the source tree path (read-only), the PR title and description when there is a `PR`, the commit list, the axis brief below, and the shared rules; no hints about where to look, so the axis forms its own view; Standards also gets the standards file list and the full text of `${CLAUDE_PLUGIN_ROOT}/skills/review/smells.md`, Spec the distilled spec, and each lens the full text of its checklist. Axes never see each other's output.
+Spawn every axis as a parallel subagent in one message (`subagent_type: "general-purpose"`, model per the level table, description `review:<axis>` in lowercase, e.g. `review:blast-radius`, `review:lens-performance`). Each prompt carries exactly: the diff path, the source tree path (read-only), the PR title and description when there is a `PR`, the commit list, the axis brief below, and the shared rules; no hints about where to look, so the axis forms its own view; Standards also gets the standards file list and the full text of `${CLAUDE_PLUGIN_ROOT}/skills/review/smells.md`, Spec the distilled spec, and each lens the full text of its checklist. Axes never see each other's output. On a re-review, also tell each axis: "This diff holds only the changes since the PR's last review at `<from>`; the rest of the PR is already reviewed. Report defects these changes introduce or leave half-fixed, not requirements or tests that are merely absent from this diff."
 
 **Shared rules** (paste into every axis prompt):
 
@@ -79,13 +83,19 @@ Spawn the verifier (`subagent_type: "general-purpose"`, `model: "opus"`, descrip
 
 Keep `confirmed` and `downgraded` findings. Count `dropped` for the report.
 
+**Earlier highs** (a re-review with `highs`, at every level, `quick` too): spawn one more verifier (description `review:earlier-highs`) with the re-review diff path, the source tree path and the `highs`:
+
+> An earlier review of this PR left these high-severity findings open. Assume each is still open until the code proves otherwise. Lines may have moved: find the code each one describes in the source tree, read its callers and tests, and decide `resolved` (cite the `file:line` that fixes it) or `open`. When unsure, `open`. Return one line: `EARLIER: [{"i":0,"verdict":"","file":"","line":0,"why":""}]`.
+
+Every one without a `resolved` verdict stays a high finding of this review: it goes in the report, the counts, the marker and step 7's table.
+
 ### 5. Report
 
-Print one section per axis that ran, in this order: Correctness, Standards, Spec, Security, Blast radius, then lenses. Each finding: `` `file:line` · severity · confidence · issue → fix ``; an axis with none prints `No findings.` Keep axes separate: never merge, dedupe across axes, or rank across them. Skipped axes say why (`Spec: no spec found`). Deep lists its auto-lens picks with their reasons.
+Start with `Scope:` — `changes since <from> (reviewed earlier)` on a re-review, else `whole diff`, with the `full:` reason when there is one. On a re-review with `highs`, then an `Earlier highs` section: each one, `resolved` or `open`, with its evidence. Then print one section per axis that ran, in this order: Correctness, Standards, Spec, Security, Blast radius, then lenses. Each finding: `` `file:line` · severity · confidence · issue → fix ``; an axis with none prints `No findings.` Keep axes separate: never merge, dedupe across axes, or rank across them. Skipped axes say why (`Spec: no spec found`). Deep lists its auto-lens picks with their reasons.
 
 Close with one sentence per axis naming its worst finding, or "clean".
 
-**Review marker.** When there is a `PR` and the reviewed diff is its current head (a PR target, or the branch target with a clean tree and `HEAD` = the PR's `headRefOid`): `bash ${CLAUDE_PLUGIN_ROOT}/skills/review/reviewed.sh mark <owner/repo> <N> <level> <headRefOid> <merge base sha> <high findings reported>` (merge base: `gh api repos/<owner/repo>/compare/<base>...<headRefOid> --jq .merge_base_commit.sha`). The merge gate needs it to merge into the default or a protected branch; a push that changes the PR's diff makes it stale (a rebase that keeps the diff doesn't), so a review with `--fix` needs another review of the fixed head before merge, and a marker with high findings open blocks the merge.
+**Review marker.** When there is a `PR` and the reviewed diff is its current head (a PR target, or the branch target with a clean tree and `HEAD` = the PR's `headRefOid`): `bash ${CLAUDE_PLUGIN_ROOT}/skills/review/reviewed.sh mark <owner/repo> <N> <level> <headRefOid> <merge base sha> - <<'EOF'` with every high finding reported, earlier ones still open included, as one JSON array on stdin (`[{"file":"","line":0,"issue":""}]`, `[]` when none), then `EOF`. The marker stores them, so the next re-review can check them. The merge gate needs it to merge into the default or a protected branch; a push that changes the PR's diff makes it stale (a rebase that keeps the diff doesn't), [`release`](../release/SKILL.md#2-gate-precheck-every-pr) reviews the commits pushed since before it merges, and a marker with high findings open blocks the merge.
 
 ### 6. `--comment`
 

@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="See what is protected and which decisions still need you.">
+  <title>Guards &amp; approvals · sdlc-kit</title>
+  <link rel="stylesheet" href="guide.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="site-header">
+    <div class="wrap">
+      <a class="brand" href="../">sdlc<span>-kit</span></a>
+      <nav aria-label="Site">
+        <a href="../">Overview</a>
+        <a href="./" aria-current="page">Docs</a>
+        <a href="https://github.com/danielstclair/sdlc-kit">GitHub</a>
+      </nav>
+    </div>
+  </header>
+  <div class="wrap layout">
+    <aside>
+      <nav class="contents" aria-label="Documentation">
+        <p class="eyebrow">Documentation</p>
+        <ul>
+          <li><a href="./">Start here</a></li>
+          <li><a href="sdlc.html">SDLC modes</a></li>
+          <li><a href="tickets.html">Tickets &amp; implementation</a></li>
+          <li><a href="pull-requests.html">Pull requests &amp; release</a></li>
+          <li><a href="exploration.html">Exploration &amp; triage</a></li>
+          <li><a href="factory.html">Factory &amp; dashboard</a></li>
+          <li><a href="guards.html" aria-current="page">Guards &amp; approvals</a></li>
+          <li><a href="trackers.html">Trackers &amp; configuration</a></li>
+          <li><a href="troubleshooting.html">Troubleshooting</a></li>
+          <li><a href="reference.html">Reference</a></li>
+        </ul>
+      </nav>
+    </aside>
+    <main id="main" tabindex="-1">
+      <div class="intro">
+        <p class="eyebrow">Documentation / Guards &amp; approvals</p>
+        <h1>Guards &amp; approvals</h1>
+        <p class="lede">See what is protected and which decisions still need you.</p>
+      </div>
+      <p class="syntax">Examples use short commands. <a href="./#install">See how to invoke skills in your client.</a></p>
+      <section aria-labelledby="guards">
+        <h2 id="guards"><code>/guards</code></h2>
+        <p>Manage machine-wide guard switches. Changes apply on the next tool call.</p>
+        <table data-skill="guards">
+          <caption>/guards interface</caption>
+          <thead><tr><th scope="col">Input</th><th scope="col">Behavior</th></tr></thead>
+          <tbody>
+            <tr><th scope="row"><code>/guards</code></th><td>Show the current settings.</td></tr>
+            <tr><th scope="row"><code>/guards on review</code></th><td>Require a current review for merges into the default or a protected branch. Opt-in.</td></tr>
+            <tr><th scope="row"><code>/guards on asks</code></th><td>Block merges with unmet conditions in the asks ledger. Opt-in.</td></tr>
+            <tr><th scope="row"><code>/guards on|off &lt;guard…|all&gt;</code></th><td>Change individual switches or all of them. An armed run cannot turn off its own guards.</td></tr>
+            <tr><th scope="row"><code>/guards relaxed | strict</code></th><td>Choose what <a href="#away">away factory runs</a> may do on their own.</td></tr>
+            <tr><th scope="row"><code>/guards reset</code></th><td>Restore defaults.</td></tr>
+          </tbody>
+        </table>
+        <p class="source-link"><a href="https://github.com/danielstclair/sdlc-kit/blob/main/skills/guards/SKILL.md">Full guards reference ↗</a></p>
+      </section>
+      <section aria-labelledby="defaults">
+        <h2 id="defaults">Default unattended rules</h2>
+        <table>
+          <caption>Guard behavior</caption>
+          <thead><tr><th scope="col">Input</th><th scope="col">Behavior</th></tr></thead>
+          <tbody>
+            <tr><th scope="row"><code>merge</code></th><td>Block PR merges.</td></tr>
+            <tr><th scope="row"><code>push</code></th><td>Block force pushes and pushes to base branches; block pushes in agent-team away mode.</td></tr>
+            <tr><th scope="row"><code>rebase</code></th><td>Block rebasing.</td></tr>
+            <tr><th scope="row"><code>files</code></th><td>Block edits to environment and CI workflow files.</td></tr>
+            <tr><th scope="row"><code>rules</code></th><td>Enforce the repo’s own Bash deny and ask rules.</td></tr>
+            <tr><th scope="row"><code>pr</code></th><td>Block opening a PR in agent-team away mode.</td></tr>
+          </tbody>
+        </table>
+        <h3 id="away">Away factory runs</h3>
+        <p>By default (<code>relaxed</code>) they go on past the repo’s <em>ask</em> rules, may edit CI workflows and rebase their own branch. They still never merge on their own, force-push, push to a base branch, touch <code>.env</code> files or get past a <em>deny</em> rule. <code>/guards strict</code> denies all of it; a guard switched on by name stays strict.</p>
+        <p>A ticket preview approves the work, not every shell permission. Client approvals and repo rules still apply. If a command is denied, check the blocker before retrying.</p>
+      </section>
+    </main>
+  </div>
+  <footer class="wrap"><a href="../">Back to the landing page</a> · <a href="https://github.com/danielstclair/sdlc-kit/tree/main/docs/guide">Docs source on GitHub</a></footer>
+</body>
+</html>

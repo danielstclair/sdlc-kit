@@ -26,9 +26,16 @@ case "$cmd" in
     # Expected = the base branch's required checks (classic protection and rulesets); with none, every
     # GitHub Actions run on the sha when the repo has workflows; else any check at all. A fast external
     # check (Socket, Vercel) finishing first must not read as green before Actions has registered.
-    base=$(gh pr view "$arg" --repo "$repo" --json baseRefName --jq .baseRefName 2>/dev/null)
-    required=$( { gh api "repos/$repo/branches/$base" --jq '.protection.required_status_checks // {} | (.contexts // []) + ((.checks // []) | map(.context)) | .[]'
-      gh api "repos/$repo/rules/branches/$base" --jq '.[] | select(.type == "required_status_checks") | .parameters.required_status_checks[].context'; } 2>/dev/null | sort -u)
+    base=$(gh api "repos/$repo/pulls/$arg" --jq .base.ref 2>/dev/null)
+    [ -n "$base" ] || base=$(gh pr view "$arg" --repo "$repo" --json baseRefName --jq .baseRefName 2>/dev/null)
+    required=$( {
+      if out=$(gh api "repos/$repo/branches/$base" 2>/dev/null); then
+        jq -r '.protection.required_status_checks // {} | (.contexts // []) + ((.checks // []) | map(.context)) | .[]' <<<"$out"
+      fi
+      if out=$(gh api "repos/$repo/rules/branches/$base" 2>/dev/null); then
+        jq -r '.[] | select(.type == "required_status_checks") | .parameters.required_status_checks[].context' <<<"$out"
+      fi
+    } 2>/dev/null | sort -u)
     read -r workflows active < <(gh api "repos/$repo/actions/workflows?per_page=100" --jq '"\(.total_count) \([.workflows[] | select(.state == "active")] | length)"' 2>/dev/null)
     actions_enabled=$(gh api "repos/$repo/actions/permissions" --jq .enabled 2>/dev/null)
     actions_off=false

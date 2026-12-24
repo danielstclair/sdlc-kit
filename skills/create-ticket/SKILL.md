@@ -27,7 +27,7 @@ when_to_use:
 
 # Ticket (file, Jira, Linear, GitHub or Sous)
 
-On Codex, follow the [Codex runtime notes](../codex.md) for tool calls and skill paths.
+On Codex, follow the [Codex runtime notes](../codex.md); on Antigravity, follow the [Antigravity runtime notes](../antigravity.md) for tool calls and skill paths.
 
 Create or update a markdown ticket file under `.sdlc/tickets` (no account needed), a Jira issue via the `acli` CLI, a Linear issue via the Linear MCP, a GitHub issue via `gh`, or a Sous task via the Sous MCP.
 
@@ -130,6 +130,7 @@ Run in Create step 1, and from `sdlc` check mode on an existing ticket. Not for 
 3. **Bug reproduces?** Bugs only: run the repro through the scoped test command (or the Steps to reproduce command). It passes → the bug isn't shown yet; ask before writing it up.
 
 **Classify**, then label the ticket with the kit-owned label (create the label when the tracker lacks it):
+- `factory-ready` is not one of these readiness labels, whatever its name suggests: it is the user's go-ahead for the [software factory](../sdlc/factory.md#the-switch) to run the ticket. Add it only when the user asks for it on that ticket.
 - `ready-for-agent`: every AC's behavior is decided, nothing open blocks an AC, and the work stays inside the repo with the access an agent has.
 - `ready-for-human`: anything else — a product or design call, access or credentials, coordination outside the repo, or a pre-check hit the user kept. Put the reason in `## Open questions`.
 

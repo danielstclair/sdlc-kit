@@ -1,0 +1,110 @@
+{
+  "generated_at": "2026-12-23T13:34:14Z",
+  "coverage_delta": {
+    "previous_pct": 94.1,
+    "current_pct": 94.4,
+    "delta_pct": 0.3,
+    "previous_verified": 16,
+    "current_verified": 17,
+    "previous_in_scope": 17,
+    "current_in_scope": 18,
+    "previous_healthy": 13,
+    "current_healthy": 13,
+    "previous_failed": 3,
+    "current_failed": 4
+  },
+  "regressions": [
+    {
+      "feature": "checkout",
+      "transition_id": "tr.checkout.cart_populated__apply_promo__cart_populated",
+      "action": "Apply promo code SAVE10",
+      "previous_status": "pass",
+      "current_status": "regressed",
+      "finding_ids": [
+        "BUG-004"
+      ]
+    }
+  ],
+  "fixed_transitions": [
+    {
+      "feature": "checkout",
+      "transition_id": "tr.checkout.confirmation__refresh__confirmation",
+      "action": "Hard refresh confirmation page",
+      "previous_status": "broken",
+      "current_status": "pass"
+    }
+  ],
+  "findings": {
+    "new": [
+      "BUG-002",
+      "BUG-004"
+    ],
+    "resolved": [
+      "BUG-005"
+    ],
+    "regressed": [
+      "BUG-004"
+    ],
+    "recurring": [
+      "BUG-001",
+      "BUG-003",
+      "UX-001"
+    ],
+    "status_changes": [
+      {
+        "id": "BUG-001",
+        "previous": "New",
+        "current": "Confirmed"
+      },
+      {
+        "id": "BUG-003",
+        "previous": "New",
+        "current": "Confirmed"
+      },
+      {
+        "id": "BUG-005",
+        "previous": "New",
+        "current": "Resolved"
+      },
+      {
+        "id": "UX-001",
+        "previous": "New",
+        "current": "Confirmed"
+      }
+    ]
+  },
+  "features": {
+    "checkout": {
+      "new_nodes": [],
+      "removed_nodes": [],
+      "new_transitions": [
+        "tr.checkout.auth_new_address__refresh_draft__auth_new_address"
+      ],
+      "removed_transitions": [],
+      "changed_transitions": [
+        {
+          "id": "tr.checkout.cart_populated__apply_promo__cart_populated",
+          "changes": {
+            "functional_status": {
+              "previous": "pass",
+              "current": "regressed"
+            },
+            "ux_status": {
+              "previous": "clean",
+              "current": "friction"
+            }
+          }
+        },
+        {
+          "id": "tr.checkout.confirmation__refresh__confirmation",
+          "changes": {
+            "functional_status": {
+              "previous": "broken",
+              "current": "pass"
+            }
+          }
+        }
+      ]
+    }
+  }
+}

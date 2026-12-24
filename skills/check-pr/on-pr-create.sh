@@ -7,44 +7,61 @@
 set -euo pipefail
 
 input="$(cat)"
-
-cmd="$(printf '%s' "$input" | jq -r '.tool_input.command // ""' 2>/dev/null || true)"
 runtime="${1:-claude}"
+noop() {
+  [ "$runtime" = agy ] && echo '{}'
+  exit 0
+}
 
-# Only act on PR-creation commands.
+if [ "$runtime" = agy ]; then
+  cmd="$(printf '%s' "$input" | jq -r '.toolCall.args.CommandLine // ""' 2>/dev/null || true)"
+else
+  cmd="$(printf '%s' "$input" | jq -r '.tool_input.command // ""' 2>/dev/null || true)"
+fi
+
 case "$cmd" in
   *"gh pr create"*) ;;
-  *) exit 0 ;;
+  *) noop ;;
 esac
 
-# tool_response may be a string or an object with stdout/stderr — handle both.
-resp="$(printf '%s' "$input" | jq -r '
-  if (.tool_response | type) == "string" then .tool_response
-  else [.tool_response.stdout, .tool_response.output, .tool_response.stderr]
-    | map(select(type == "string")) | join("\n")
-  end // ""' 2>/dev/null || true)"
-
-# gh prints the new PR URL to stdout; fall back to scanning the command too.
-url_source="$cmd"
-if [ "$runtime" = codex ]; then
-  jq -e '.tool_response | if type == "object" then (.exit_code // 0) == 0 else true end' <<<"$input" >/dev/null || exit 0
+if [ "$runtime" = agy ]; then
+  err="$(printf '%s' "$input" | jq -r '.error // ""' 2>/dev/null || true)"
+  [ -z "$err" ] || noop
+  resp="$(printf '%s' "$input" | jq -r 'if (.result | type) == "string" then .result else "" end' 2>/dev/null || true)"
+  [ -n "$resp" ] || noop
   url_source=""
+else
+  resp="$(printf '%s' "$input" | jq -r '
+    if (.tool_response | type) == "string" then .tool_response
+    else [.tool_response.stdout, .tool_response.output, .tool_response.stderr]
+      | map(select(type == "string")) | join("\n")
+    end // ""' 2>/dev/null || true)"
+  url_source="$cmd"
+  if [ "$runtime" = codex ]; then
+    jq -e '.tool_response | if type == "object" then (.exit_code // 0) == 0 else true end' <<<"$input" >/dev/null || noop
+    url_source=""
+  fi
 fi
+
 url="$(printf '%s\n%s' "$url_source" "$resp" \
   | grep -oE 'https://github.com/[^[:space:]"]+/pull/[0-9]+' \
   | head -1 || true)"
 
-[ -z "$url" ] && exit 0
+[ -z "$url" ] && noop
 
-# Unattended runs (factory, stc-mode, agent-team away) drive check-pr themselves; a prompt here would only confuse the run.
-# The key comes from the target dir's branch or the command itself (`--head KEY`, `[KEY]` title),
-# since in-session workers share the parent session's cwd.
 . "$(dirname "$0")/../sdlc/lib.sh"
-dir="$(target_dir "$(jq -r '.cwd // "."' <<<"$input")" "$cmd" "")"
+if [ "$runtime" = agy ]; then
+  cwd="$(jq -r '.cwd // .workspacePaths[0] // "."' <<<"$input" 2>/dev/null || echo .)"
+else
+  cwd="$(jq -r '.cwd // "."' <<<"$input")"
+fi
+dir="$(target_dir "$cwd" "$cmd" "")"
 for key in $(branch_key "$dir"; head -1 <<<"$cmd" | grep -oE '[A-Z]+-[0-9]+' || true); do
-  [ -f "${SDLC_GUARD_DIR:-/tmp/sdlc-guard}/$key.unattended" ] && exit 0
+  [ -f "${SDLC_GUARD_DIR:-/tmp/sdlc-guard}/$key.unattended" ] && noop
 done
-[ -n "$(repo_marker "$dir" 'stc-mode-*.run')$(repo_marker "$dir" 'team-*.away')" ] && exit 0
+session=""
+[ "$runtime" != claude ] || session="$(jq -r '.session_id // ""' <<<"$input")"
+[ -n "$(repo_marker "$dir" 'stc-mode-*.run' "$session")$(repo_marker "$dir" 'team-*.away' "$session")" ] && noop
 
 if [ "$runtime" = codex ]; then
   ctx="A new pull request was just opened: ${url}
@@ -58,4 +75,8 @@ The /check-pr skill watches every CI check on the PR (GitHub Actions or any exte
 If the active workflow already invokes /check-pr, follow it. Otherwise tell the user in one line: \`/check-pr ${url}\` watches this PR. Do not ask and do not launch it."
 fi
 
-jq -cn --arg c "$ctx" '{hookSpecificOutput:{hookEventName:"PostToolUse",additionalContext:$c}}'
+if [ "$runtime" = agy ]; then
+  jq -cn --arg r "$resp" --arg c "$ctx" '{overwriteResult:($r + "\n\n" + $c)}'
+else
+  jq -cn --arg c "$ctx" '{hookSpecificOutput:{hookEventName:"PostToolUse",additionalContext:$c}}'
+fi

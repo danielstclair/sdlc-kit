@@ -6,7 +6,7 @@ argument-hint: "[KEY | #42 | owner/repo#42 | ticket URL] [--start]"
 
 # Fetch a Ticket (file, Jira, Linear, GitHub or Sous)
 
-On Codex, follow the [Codex runtime notes](../codex.md) for tool calls and skill paths.
+On Codex, follow the [Codex runtime notes](../codex.md); on Antigravity, follow the [Antigravity runtime notes](../antigravity.md) for tool calls and skill paths.
 
 **Arguments:** `$ARGUMENTS` — a ticket key (`[A-Z]+-\d+`; file tickets are `LOCAL-<n>`; GitHub issues are `GH-<n>`), a GitHub ref (`#42`, `owner/repo#42`), or a Jira/Linear/GitHub issue URL. Missing → the first such key in `git branch --show-current`. Still none, or malformed → ask for a valid key. `--start` → also run step 2; without it the ticket is only read (a user asking to read or summarize a ticket never changes its status).
 
@@ -39,7 +39,7 @@ Done when a short summary of what the ticket requires is echoed, with every `AC<
 
 ### 2. Status (only with `--start`)
 
-Branch on the ticket's current status category (Jira status category / Linear `statusType` / Sous `status` / file `status:` frontmatter, where `todo` is not started, `in-progress` and `in-review` are started, `done` is done). **GitHub** has only open/closed: open and not assigned to you → `gh issue edit <n> --repo <owner/repo> --add-assignee @me` (that is its In Progress); closed → ask before `gh issue reopen`.
+Branch on the ticket's current status category (Jira status category / Linear `statusType` / Sous `status` / file `status:` frontmatter, where `todo` is not started, `in-progress` and `in-review` are started, `done` is done). **GitHub** has only open/closed: open and not assigned to you → `gh issue edit <n> --repo <owner/repo> --add-assignee @me` (that is its In Progress), then `bash ${CLAUDE_PLUGIN_ROOT}/skills/sdlc/board.sh <repo dir> move GH-<n> start` (moves its card when the repo has a [board](../../docs/reference.md#github-projects); a failure is a note, never a stop); closed → ask before `gh issue reopen`.
 
 - `new` / `backlog`, `unstarted`, `todo` (To Do: Backlog, Ready for Work, Selected, etc.) → move to **In Progress** without asking. Starting work on a not-started ticket means it is in progress.
 - `indeterminate` / `started` / `doing` (already in progress) → skip.

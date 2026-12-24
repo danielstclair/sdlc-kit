@@ -7,10 +7,10 @@ sdlc-kit enforces its rules in code and tests. A change is ready when every chec
 Every suite, from the repo root:
 
 ```sh
-for t in $(find skills evals/outcome -name '*test.sh' | sort); do bash "$t" || echo "FAILED $t"; done
+for t in $(find skills evals/outcome -name test.sh -o -name '*.test.sh' | sort); do bash "$t" || echo "FAILED $t"; done
 ```
 
-`skills/sdlc/test.sh` also checks that every relative markdown link and anchor in the README, docs, CONTRIBUTING, CHANGELOG, skills and agents resolves, and that both plugin manifests carry the same version.
+`skills/sdlc/test.sh` also checks that every relative markdown link and anchor in the README, docs, CONTRIBUTING, CHANGELOG, skills and agents resolves, and that all three plugin manifests carry the same version.
 
 Lint every shell script:
 
@@ -22,6 +22,7 @@ Validate the plugin:
 
 ```sh
 claude plugin validate .
+agy plugin validate .
 ```
 
 Skill routing and behavior, whenever you change a skill's name, description, triggers or dispatch (cases live in `evals/`):
@@ -30,11 +31,21 @@ Skill routing and behavior, whenever you change a skill's name, description, tri
 claude plugin eval . --ablation none --runs 3 --allow-tools Bash --tag routing --tag behavior
 ```
 
+How the factory reads messages, whenever you change `skills/sdlc/factory/intents.md` (sentences and expected intents live in `evals/intents/cases.jsonl`; paid, under a minute; a wrong release is never acceptable):
+
+```sh
+bash evals/intents/run.sh
+```
+
 CI runs the suites on macOS and Ubuntu, plus shellcheck, the manifest version match and the skill-name check (`.github/workflows/test.yml`). Evals are not in CI: run them yourself and put the result in the PR when you touch routing.
+
+## GitHub Pages
+
+The site is served directly from `docs/`. Edit `docs/index.html` for the landing page, `docs/guide/index.html` for getting started, or the relevant topic page under `docs/guide/`. When adding or removing a skill, update its `data-skill` interface table. For a local preview, run `python3 -m http.server 8000 --directory docs` and open `http://localhost:8000/guide/`. Use relative links within the site so they work under the `/sdlc-kit/` prefix. Run `python3 scripts/check-pages.py` to check published paths, anchors and skill-table coverage. Changes under `docs/` deploy on pushes to `main`; the Pages workflow can also be run manually.
 
 ## Version
 
-A PR never bumps the version and never edits `CHANGELOG.md`. Add each user-visible change to a fragment, `changes/<branch>.md`, under `### Added`, `### Changed`, `### Fixed` or `### Removed`; fragments never conflict, so PRs can merge in any order. `release` cuts the version once per release with `skills/release/bump.sh` (configured in `.claude/release.json`): it groups the fragments into a dated section and deletes them; minor when any has Added or Removed, else patch. Both manifests must carry the same version; `skills/sdlc/test.sh` fails when they differ.
+A PR never bumps the version and never edits `CHANGELOG.md`. Add each user-visible change to a fragment, `changes/<branch>.md`, under `### Added`, `### Changed`, `### Fixed` or `### Removed`; fragments never conflict, so PRs can merge in any order. `release` cuts the version once per release with `skills/release/bump.sh` (configured in `.claude/release.json`): it groups the fragments into a dated section and deletes them; minor when any has Added or Removed, else patch. All three manifests must carry the same version; `skills/sdlc/test.sh` fails when they differ.
 
 ## Rules for scripts and skills
 

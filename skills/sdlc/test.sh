@@ -70,6 +70,7 @@ touch "$SDLC_GUARD_DIR/WEB-15.unattended"
 bash $STAGE implementing WEB-15
 check "unattended -> away true" 'j $R/sdlc-WEB-15.json "d[\"away\"] is True"'
 check "factory stage file still written" '[ "$(cat $SDLC_FACTORY_HOME/stage/WEB-15)" = implementing ]'
+check "a cook's done is still reporting until finish reads its report" 'bash $STAGE "done" WEB-15 && [ "$(cat $SDLC_FACTORY_HOME/stage/WEB-15)" = reporting ]'
 touch "$SDLC_GUARD_DIR/team-WEB-16.away"
 bash $STAGE cook WEB-16 --recipe agent-team
 check "team away marker -> away true for agent-team" 'j $R/agent-team-WEB-16.json "d[\"away\"] is True"'
@@ -192,7 +193,9 @@ check "satisfy needs an open ask" 'bash $ASKS satisfy A2 --evidence done >/dev/n
 check "list shows open asks only; --all shows closed" '[ "$(bash $ASKS list --json | jq length)" = 1 ] && [ "$(bash $ASKS list --all --json | jq length)" = 2 ]'
 check "open lists every ledger for this repo" 'bash $ASKS open | grep -q "^A1 approval \[repo-example-org_demo-app\]"'
 check "hook: SessionStart context names the open asks" 'jq -cn --arg d "$T/repo" "{cwd:\$d}" | bash $ASKS hook | jq -e ".hookSpecificOutput.hookEventName == \"SessionStart\" and (.hookSpecificOutput.additionalContext | contains(\"review fixed\"))" >/dev/null'
+check "hook (agy): SessionStart injects systemMessage naming open asks" 'jq -cn --arg d "$T/repo" "{workspacePaths:[\$d]}" | bash $ASKS hook agy | jq -e ".injectSteps[0].systemMessage.systemMessage | contains(\"review fixed\")" >/dev/null'
 check "hook: silent with nothing open" 'bash $ASKS satisfy A1 --evidence merged >/dev/null; [ -z "$(jq -cn --arg d "$T/repo" "{cwd:\$d}" | bash $ASKS hook)" ]'
+check "hook (agy): empty JSON object with nothing open" '[ "$(jq -cn --arg d "$T/repo" "{cwd:\$d}" | bash $ASKS hook agy)" = "{}" ]'
 check "SDLC_ASKS_LEDGER names the ledger" 'SDLC_ASKS_LEDGER=sdlc-WEB-1 add <<<"{\"words\":\"x\",\"kind\":\"goal\"}" >/dev/null && [ -f $SDLC_KIT_HOME/asks/sdlc-WEB-1.json ]'
 check "an ask naming no action gates nothing" 'add <<<"{\"words\":\"do it all locally\",\"kind\":\"constraint\",\"targets\":[\"*\"],\"conditions\":[\"done locally\"]}" >/dev/null; [ "$(bash $ASKS check push example-org/demo-app@main)" = none ]'
 check "* target gates only its own repo" 'add <<<"{\"words\":\"no pushes until proven\",\"kind\":\"constraint\",\"actions\":[\"push\"],\"targets\":[\"*\"],\"conditions\":[\"proven\"]}" >/dev/null; [ "$(bash $ASKS check push org/other@main)" = none ] && ! bash $ASKS check push example-org/demo-app@main >/dev/null'
@@ -210,8 +213,10 @@ cat > "$T/gatebin/gh" <<'EOF'
 jqx=. prev=
 for a in "$@"; do [ "$prev" = --jq ] && jqx=$a; prev=$a; done
 case "$*" in
-  "pr view"*) [ -n "${GATE_PR_FAIL:-}" ] && exit 1
+  "pr view"*) [ -n "${GATE_PR_FAIL:-}" ] || [ -n "${GATE_GRAPHQL_FAIL:-}" ] && exit 1
     echo "{\"number\":15,\"url\":\"https://github.com/example-org/demo-app/pull/15\",\"headRefOid\":\"${GATE_HEAD:-head1111}\",\"baseRefName\":\"${GATE_BASE:-build}\"}" | jq -r "$jqx" ;;
+  *pulls/*) [ -n "${GATE_PR_FAIL:-}" ] && exit 1
+    echo "{\"number\":15,\"html_url\":\"https://github.com/example-org/demo-app/pull/15\",\"head\":{\"sha\":\"${GATE_HEAD:-head1111}\"},\"base\":{\"ref\":\"${GATE_BASE:-build}\"}}" | jq -r "$jqx" ;;
   *compare/*) echo "{\"merge_base_commit\":{\"sha\":\"${GATE_MB:-mb000000}\"}}" | jq -r "$jqx" ;;
   "pr diff"*) printf 'diff --git a/x b/x\n--- a/x\n+++ b/x\n@@ -1 +1 @@\n-old\n+%s\n' "${GATE_CHANGE:-new}" ;;
   *branches/*) echo "{\"protected\":${GATE_PROTECTED:-false}}" | jq -r "$jqx" ;;
@@ -222,6 +227,7 @@ chmod +x "$T/gatebin/gh"
 export GATE MARK GP="$T/gatebin:$PATH"
 gate() { jq -cn --arg c "$1" --arg d "$T/repo" '{tool_name:"Bash",tool_input:{command:$c},cwd:$d}' | PATH=$GP bash $GATE; }
 rm -rf "$SDLC_KIT_HOME/asks"
+bash "$PLUGIN/skills/guards/guards.sh" on asks review >/dev/null
 check "silent for other commands" '[ -z "$(gate "gh pr view 15")" ] && [ -z "$(gate "git merge --no-edit origin/main")" ]'
 check "merge into the default branch without a review → deny" 'gate "gh pr merge 15 --squash" | jq -e ".hookSpecificOutput.permissionDecision == \"deny\" and (.hookSpecificOutput.permissionDecisionReason | contains(\"no review\"))" >/dev/null'
 PATH=$GP bash $MARK mark example-org/demo-app 15 deep head1111 mb000000 >/dev/null
@@ -244,11 +250,18 @@ check "quoted subject does not hide the PR" 'gate "gh pr merge --subject \"fix 1
 bash $ASKS meet A1 1 example-org/demo-app#15 --sha head1111 --evidence "deep review" >/dev/null
 bash $ASKS meet A1 2 example-org/demo-app#15 --sha head1111 --evidence "ci pass" >/dev/null
 check "conditions met and reviewed → allowed" '[ -z "$(gate "gh pr merge 15 --squash")" ]'
+check "REST fallback resolves PR when GraphQL pr view fails" '[ -z "$(GATE_GRAPHQL_FAIL=1 gate "bash /p/skills/release/merge.sh example-org/demo-app 15 --head head1111")" ]'
 check "unresolvable PR → deny (fails closed)" 'GATE_PR_FAIL=1 gate "gh pr merge 15" | grep -q "could not resolve"'
 check "GraphQL merge mutation → deny" 'gate "gh api graphql -f query=\"mutation{mergePullRequest(input:{}){clientMutationId}}\"" | grep -q GraphQL'
 check "SDLC_MERGE_GATE=off in the hook env → allowed" '[ -z "$(GATE_HEAD=head9999 SDLC_MERGE_GATE=off gate "gh pr merge 15")" ]'
 check "SDLC_MERGE_GATE=off in the command does not count" 'GATE_HEAD=head9999 gate "SDLC_MERGE_GATE=off gh pr merge 15" | grep -q deny'
 check "hooks.json wires the gate and the SessionStart asks hook" 'jq -e "[.hooks.PreToolUse[].hooks[].command] | any(test(\"merge-gate.sh\"))" $PLUGIN/hooks/hooks.json >/dev/null && jq -e ".hooks.SessionStart[0].matcher == \"resume|compact\"" $PLUGIN/hooks/hooks.json >/dev/null'
+agy_gate() { jq -cn --arg c "$1" --arg d "$T/repo" --arg t "${2:-run_command}" '{toolCall:{name:$t,args:{CommandLine:$c}},cwd:$d}' | PATH=$GP bash $GATE agy; }
+check "agy merge-gate: non-merge returns {}" '[ "$(agy_gate "gh pr view 15")" = "{}" ]'
+check "agy merge-gate: non-run_command returns {}" '[ "$(agy_gate "gh pr merge 15" read_file)" = "{}" ]'
+check "agy merge-gate: reviewed and met returns {}" '[ "$(agy_gate "gh pr merge 15 --squash")" = "{}" ]'
+check "agy merge-gate: stale head denies with Antigravity protojson" 'GATE_HEAD=head2222 GATE_CHANGE=other agy_gate "gh pr merge 15 --squash" | jq -e ".decision == \"deny\" and (.reason | contains(\"Antigravity\")) and (has(\"hookSpecificOutput\") | not)" >/dev/null'
+check "root hooks.json wires all four Antigravity hooks" 'jq -e "(.[\"sdlc-guard\"].PreToolUse[0].hooks[0].command | contains(\"guard.sh agy\")) and (.[\"sdlc-merge-gate\"].PreToolUse[0].hooks[0].command | contains(\"merge-gate.sh agy\")) and (.[\"sdlc-asks\"].SessionStart[0].command | contains(\"asks.sh hook agy\")) and (.[\"sdlc-on-pr-create\"].PostToolUse[0].hooks[0].command | contains(\"on-pr-create.sh agy\"))" $PLUGIN/hooks.json >/dev/null'
 
 echo "# stations"
 SJ="$PLUGIN/skills/sdlc/stations.json" AJ="$PLUGIN/skills/agent-team/stations.json"
@@ -334,6 +347,7 @@ git -C "$T/cfg2" commit -q --allow-empty -m init
 git -C "$T/cfg2" worktree add -q "$T/cfg2-wt" -b wt
 echo '{"commands":{"test":"main-test"}}' > "$T/cfg2/.sdlc/config.json"
 check "worktree without .sdlc/config.json reads the main checkout's" '[ "$(bash $CF "$T/cfg2-wt" --repo .commands.test)" = main-test ]'
+check "worktree without .claude/sdlc.json reads the main checkout's" '[ "$(bash $CF "$T/cfg2-wt" --repo .tracker)" = linear ]'
 mkdir -p "$T/cfg2-wt/.sdlc" && echo '{"commands":{"test":"wt-test"}}' > "$T/cfg2-wt/.sdlc/config.json"
 check "worktree .sdlc/config.json beats the main checkout's" '[ "$(bash $CF "$T/cfg2-wt" --repo .commands.test)" = wt-test ]'
 
@@ -531,6 +545,12 @@ check "status replaces the file atomically (new inode)" 'before=$(ls -i $TD/LOCA
 check "status leaves no temp files in the tickets dir" 'before=$(ls -A $TD | wc -l); bash $TF $T/tfrepo status LOCAL-40 done && [ "$(ls -A $TD | wc -l)" = "$before" ]'
 check "status keeps the file's mode" 'chmod 640 $TD/LOCAL-40.md; bash $TF $T/tfrepo status LOCAL-40 todo && [ "$(ls -l $TD/LOCAL-40.md | cut -c1-10)" = "-rw-r-----" ]'
 
+printf -- '---\ntitle: Block\nstatus: todo\nlabels:\n  - ops\n\n  # who runs it\n  - "ready-for-agent"\n# who asked\nowner: dana\n---\n\n- body item\n' > "$TD/LOCAL-41.md"
+printf -- '---\ntitle: Bare\nstatus: todo\n---\n\n- body item\n' > "$TD/LOCAL-42.md"
+check "labels written as a block list are read" '[ "$(bash $TF $T/tfrepo labelled ready-for-agent)" = LOCAL-41 ] && ! bash $TF $T/tfrepo unlabelled ops | grep -qx LOCAL-41 && bash $TF $T/tfrepo unlabelled ops | grep -qx LOCAL-42'
+check "label folds a block list into one line and keeps the rest" 'bash $TF $T/tfrepo label LOCAL-41 factory-ready && [ "$(cat $TD/LOCAL-41.md)" = "$(printf -- "---\ntitle: Block\nstatus: todo\nlabels: ops, ready-for-agent, factory-ready\n# who asked\nowner: dana\n---\n\n- body item")" ]'
+check "label adds the line to a ticket without labels" 'bash $TF $T/tfrepo label LOCAL-42 factory-ready && [ "$(cat $TD/LOCAL-42.md)" = "$(printf -- "---\ntitle: Bare\nstatus: todo\nlabels: factory-ready\n---\n\n- body item")" ]'
+
 printf -- '---\n---\nbody\n' > "$T/tfsrc/empty-fm.md"
 fresh_repo tfe
 check "import of an empty frontmatter block yields one frontmatter block" 'id=$(SDLC_KIT_HOME=$T/tfkit-e bash $TF $T/tfe new $T/tfsrc/empty-fm.md); f=$T/tfe/.sdlc/tickets/$id.md; [ "$(head -1 $f)" = --- ] && [ "$(grep -c "^---$" $f)" = 2 ] && [ "$(grep -c "^title:" $f)" = 1 ] && [ "$(grep -c "^status: todo$" $f)" = 1 ]'
@@ -561,7 +581,7 @@ check "tracker.sh --source prints the source" '[ "$(PATH=$AOK SDLC_TRACKER= bash
 export SDLC_KIT_HOME=$saved_kit
 
 echo "# docs"
-check "plugin manifests share one version" '[ "$(jq -r .version $PLUGIN/.claude-plugin/plugin.json)" = "$(jq -r .version $PLUGIN/.codex-plugin/plugin.json)" ]'
+check "plugin manifests share one version" '[ "$(jq -r .version $PLUGIN/.claude-plugin/plugin.json)" = "$(jq -r .version $PLUGIN/.codex-plugin/plugin.json)" ] && [ "$(jq -r .version $PLUGIN/.claude-plugin/plugin.json)" = "$(jq -r .version $PLUGIN/.antigravity-plugin/plugin.json)" ]'
 check "agent-team SKILL.md calls stage.sh --recipe agent-team" 'grep -q "stage.sh" $PLUGIN/skills/agent-team/SKILL.md && grep -qF -- "--recipe agent-team" $PLUGIN/skills/agent-team/SKILL.md'
 
 echo "# s-tier layout: sdlc-factory removed"
@@ -678,7 +698,7 @@ cat > "$T/fx.unattended" <<'EOF'
 Unattended = inside an
 Step 4.2 and W1.2: base branch = `origin/HEAD`
 W3: run the setup list as built
-Step 5: plan from the ticket's ACs, `T#`s and `## Interface`; derive `Seams:` from the ticket's `## Interface`; no ExitPlanMode, no clarifying questions
+Step 5: plan from the scoper's brief when the run has one, else from the ticket's ACs, `T#`s and `## Interface`; derive `Seams:` from the same `## Interface`; no ExitPlanMode, no clarifying questions
 Steps 5 and 8: resolve the skill for the step per
 a named skill missing from the session falls back to the builtin
 Step 6: use the resolved test command
@@ -739,7 +759,7 @@ check "the chain row sits below the Epic row so no same-row binds to it" '[ -n "
 check "every same-row precedes the chain row" '! dispatch | sed -n "$((chain_row - 0)),\$p" | grep -E "^\| same \|" | grep -q .'
 check "dispatch has no unreachable /stc-mode row" '! dispatch | grep -E "^\|" | grep -q "stc-mode"'
 check "implement Modes heading is exactly ## Modes" 'grep -qx "## Modes" $IM'
-check "chain.md has the Codex runtime notes line" 'grep -qF "[Codex runtime notes](../codex.md)" $CH'
+check "chain.md has the Codex and Antigravity runtime notes links" 'grep -qF "[Codex runtime notes](../codex.md)" $CH && grep -qF "[Antigravity runtime notes](../antigravity.md)" $CH'
 
 echo
 [ "$fails" -eq 0 ] && echo "all passed" || echo "$fails failed"

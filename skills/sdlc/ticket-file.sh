@@ -2,7 +2,7 @@
 set -uo pipefail
 . "$(dirname "$0")/lib.sh"
 
-usage() { echo "usage: ticket-file.sh <repo dir> new <src.md|-> | show <KEY> | status <KEY> <todo|in-progress|in-review|done>" >&2; exit 2; }
+usage() { echo "usage: ticket-file.sh <repo dir> new <src.md|-> | show <KEY> | labelled|unlabelled <label> | label <KEY> <label> | status <KEY> <todo|in-progress|in-review|done>" >&2; exit 2; }
 
 [ $# -ge 2 ] || usage
 repo=$(main_checkout "$1")
@@ -95,6 +95,32 @@ write_ticket() {
   fi
 }
 
+ticket_labels() {
+  frontmatter_lines "$1" | awk '/^labels:/ { sub(/^labels:/, ""); inside = 1; print; next }
+    inside && /^[[:space:]]*-[[:space:]]/ { sub(/^[[:space:]]*-/, ""); print; next }
+    /^[[:space:]]*(#.*)?$/ { next }
+    { inside = 0 }' | tr -d "[]\"'" | tr ',' '\n' | sed -E 's/^[[:space:]]+//; s/[[:space:]]+$//' | grep .
+}
+
+has_label() { ticket_labels "$1" | grep -qxF -- "$2"; }
+
+with_frontmatter() {
+  awk -v key="$2:" -v line="$2: $3" 'NR == 1 && $0 == "---" { inside = 1; print; next }
+    inside && replaced && /^[[:space:]]*-[[:space:]]/ { held = ""; next }
+    inside && replaced && /^[[:space:]]*(#.*)?$/ { held = held $0 "\n"; next }
+    { printf "%s", held; held = ""; replaced = 0 }
+    inside && $0 == "---" { if (!done) print line; inside = 0; print; next }
+    inside && index($0, key) == 1 { print line; done = 1; replaced = 1; next }
+    { print }' "$1"
+}
+
+set_frontmatter() {
+  staged="$dir/.$(basename "$1").tmp.$$"
+  trap 'rm -f "$staged" "${scratch:-}"' EXIT
+  cp -p "$1" "$staged" || fail "cannot write in $dir"
+  with_frontmatter "$2" "$3" "$4" > "$staged" && mv "$staged" "$1"
+}
+
 case "$action" in
   new)
     src=${3:-}
@@ -110,6 +136,24 @@ case "$action" in
     path=$(existing_ticket "${3:-}") || exit $?
     cat "$path"
     ;;
+  labelled|unlabelled)
+    [ -n "${3:-}" ] || usage
+    for number in $(ls "$dir" 2>/dev/null | sed -nE 's/^LOCAL-([0-9]+)\.md$/\1/p' | sort -n); do
+      path="$dir/LOCAL-$number.md"
+      has_frontmatter "$path" && [ "$(frontmatter_value "$path" status)" = todo ] || continue
+      if has_label "$path" "$3"; then found=labelled; else found=unlabelled; fi
+      [ "$found" != "$action" ] || echo "LOCAL-$number"
+    done
+    exit 0
+    ;;
+  label)
+    [ -n "${4:-}" ] || usage
+    path=$(existing_ticket "${3:-}") || exit $?
+    has_frontmatter "$path" || fail "$3 has no frontmatter"
+    has_label "$path" "$4" && exit 0
+    labels=$( (ticket_labels "$path"; echo "$4") | paste -sd, - | sed 's/,/, /g')
+    set_frontmatter "$path" "$path" labels "$labels"
+    ;;
   status)
     case "${4:-}" in
       todo|in-progress|in-review|done) ;;
@@ -117,18 +161,11 @@ case "$action" in
     esac
     path=$(existing_ticket "${3:-}") || exit $?
     scratch=$(mktemp)
-    staged="$dir/.${3}.tmp.$$"
-    trap 'rm -f "$scratch" "$staged"' EXIT
-    cp -p "$path" "$staged" || fail "cannot write in $dir"
     normalized=$(mktemp)
     tr -d '\r' < "$path" > "$normalized"
     if has_frontmatter "$normalized"; then cp "$normalized" "$scratch"; else write_ticket "$normalized" "$scratch"; fi
     rm -f "$normalized"
-    awk -v status="$4" 'NR == 1 && $0 == "---" { inside = 1; print; next }
-      inside && $0 == "---" { if (!done) print "status: " status; inside = 0; print; next }
-      inside && /^status:/ { print "status: " status; done = 1; next }
-      { print }' "$scratch" > "$staged"
-    mv "$staged" "$path"
+    set_frontmatter "$path" "$scratch" status "$4"
     ;;
   *) usage ;;
 esac

@@ -1,0 +1,51 @@
+flowchart TD
+  classDef pass fill:#dcfce7,stroke:#15803d,color:#14532d
+  classDef broken fill:#fee2e2,stroke:#b91c1c,color:#7f1d1d
+  classDef deadend fill:#7f1d1d,stroke:#450a0a,color:#ffffff
+  classDef friction fill:#fef3c7,stroke:#b45309,color:#78350f
+  classDef unverified fill:#e2e8f0,stroke:#475569,color:#1e293b
+  classDef blocked fill:#f3e8ff,stroke:#7e22ce,color:#581c87
+  classDef regressed fill:#ffedd5,stroke:#c2410c,color:#7c2d12
+
+  subgraph Legend
+    L_PASS["PASS"]:::pass
+    L_BROKEN["BROKEN"]:::broken
+    L_DEADEND["DEAD END"]:::deadend
+    L_FRICTION["UX FRICTION"]:::friction
+    L_UNVERIFIED["UNVERIFIED"]:::unverified
+    L_BLOCKED["BLOCKED"]:::blocked
+    L_REGRESSED["REGRESSED"]:::regressed
+  end
+
+  subgraph Feature["Checkout (feat.checkout)"]
+    st_checkout_cart_empty["Empty Cart"]:::unverified
+    st_checkout_catalog["Product Catalog"]:::pass
+    st_checkout_cart_populated["Populated Cart (BUG-004)"]:::regressed
+    st_checkout_guest_email["Guest Email Step"]:::pass
+    st_checkout_guest_email_invalid["Guest Email Invalid (BUG-001)"]:::pass
+    st_checkout_auth_address_select["Authenticated Address Selection"]:::pass
+    st_checkout_auth_new_address["New Address Form (BUG-002, UX-001)"]:::broken
+    st_checkout_payment_review["Payment Review"]:::broken
+    st_checkout_payment_declined["Payment Declined (BUG-003)"]:::pass
+    st_checkout_payment_method_crash["Payment Method Dead End (BUG-003)"]:::deadend
+    st_checkout_payment_timeout["Payment Timeout"]:::unverified
+    st_checkout_confirmation["Order Confirmation"]:::pass
+    st_checkout_cart_empty -->|"Click Return to shopping [PASS]"| st_checkout_catalog
+    st_checkout_cart_populated -->|"Apply promo code SAVE10 [REGRESSED + UX FRICTION — BUG-004]"| st_checkout_cart_populated
+    st_checkout_cart_populated -->|"Proceed as guest [PASS]"| st_checkout_guest_email
+    st_checkout_guest_email -->|"Enter valid guest email and shipping [PASS]"| st_checkout_payment_review
+    st_checkout_guest_email -->|"Submit malformed email 'buyer@' [PASS]"| st_checkout_guest_email_invalid
+    st_checkout_guest_email_invalid -->|"Correct email to valid address and click Continue [BROKEN + UX FRICTION — BUG-001]"| st_checkout_payment_review
+    st_checkout_cart_populated -->|"Proceed as authenticated customer [PASS]"| st_checkout_auth_address_select
+    st_checkout_auth_address_select -->|"Select existing address and continue [PASS]"| st_checkout_payment_review
+    st_checkout_auth_address_select -->|"Click Add new address [PASS]"| st_checkout_auth_new_address
+    st_checkout_auth_new_address -->|"Save valid new address [PASS]"| st_checkout_payment_review
+    st_checkout_auth_new_address -->|"Refresh page mid-form or navigate Back from Payment to edit address [BROKEN + UX FRICTION — BUG-002]"| st_checkout_auth_new_address
+    st_checkout_auth_new_address -->|"Click Cancel with unsaved address fields [PASS + UX FRICTION — UX-001]"| st_checkout_cart_populated
+    st_checkout_payment_review -->|"Submit valid test card [PASS]"| st_checkout_confirmation
+    st_checkout_payment_review -->|"Submit declined test card [PASS]"| st_checkout_payment_declined
+    st_checkout_payment_declined -->|"Update card to valid test card and click Retry [PASS]"| st_checkout_confirmation
+    st_checkout_payment_declined -->|"Click Change payment method [DEAD END + UX FRICTION — BUG-003]"| st_checkout_payment_method_crash
+    st_checkout_payment_review -->|"Payment gateway times out after 30s [UNVERIFIED]"| st_checkout_payment_timeout
+    st_checkout_confirmation -->|"Hard refresh confirmation page [PASS — BUG-005]"| st_checkout_confirmation
+  end

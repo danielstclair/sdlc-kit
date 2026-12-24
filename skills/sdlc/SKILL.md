@@ -1,17 +1,20 @@
 ---
 name: sdlc
 description: "The one front door: take a ticket, a description or an @file from ticket to reviewed PR with one approval gate, the ticket preview (plus the few questions listed under Hard stops). Then implement in a worktree, deliver, and fix CI and review feedback unattended. Typed with several tickets, runs them in parallel (factory mode); typed `chain <task>`, chains skills for one task; only research, a spike, or work the user says needs no ticket or no PR goes to agent-team. Local markdown, Jira, Linear, GitHub or Sous."
-argument-hint: "[KEY | @ticket.md | EPIC-KEY | \"what to build\"] | [--away] [MAX=n] KEY[@/repo/path]... | chain <task> | status | retry KEY | cancel KEY | clear | resume | away off"
+argument-hint: "[KEY | @ticket.md | EPIC-KEY | \"what to build\"] | [--away] [MAX=n] KEY[@/repo/path]... | on [MAX=n] [/repo/path...] | off [now] | merge on|off | unwatch [/repo/path] | pick [n|KEY...] | tell KEY|chef \"text\" | release KEY | chain <task> | status | retry KEY | cancel KEY | clear | resume | away off"
 when_to_use:
   - /sdlc
   - ticket to PR
   - end to end ticket
   - run the full sdlc
+  - tell the factory
+  - tell GH-123 to review and release
+  - answer the factory run
 ---
 
 # SDLC — Ticket to Reviewed PR
 
-On Codex, follow the [Codex runtime notes](../codex.md) for tool calls and skill paths.
+On Codex, follow the [Codex runtime notes](../codex.md); on Antigravity, follow the [Antigravity runtime notes](../antigravity.md) for tool calls and skill paths.
 
 ## Dispatch
 
@@ -19,8 +22,11 @@ On Codex, follow the [Codex runtime notes](../codex.md) for tool calls and skill
 
 | How you got here | Arguments | Do |
 |---|---|---|
-| The user's own message is `/sdlc` or `/sdlc-kit:sdlc` | exactly `status`, `clear`, `resume`, `away off`, `retry <KEY>` or `cancel <KEY>` | Read [`factory.md`](factory.md), follow it, stop reading here |
-| same | only items (bare keys, `KEY@/abs/path`, separately quoted descriptions) plus optional `--away` / `MAX=n`, and: two or more items, or one `KEY@/abs/path`, or `--away` or `MAX=n` given | same |
+| The user's own message is `/sdlc` or `/sdlc-kit:sdlc` | exactly `status`, `clear`, `resume`, `away off`, `retry <KEY>`, `cancel <KEY>`, `release <KEY>`, `on` (plus optional `MAX=n` and repo paths), `off`, `off now`, `merge on`, `merge off` or `unwatch` (plus an optional path) | Read [`factory.md`](factory.md), follow it, stop reading here |
+| The user's own message is `/sdlc` or `/sdlc-kit:sdlc` | `pick`, plus an optional number, ticket keys or repo paths | Read [`pick.md`](pick.md), follow it, stop reading here |
+| The user's own message, typed as `/sdlc tell …` or in plain words ("tell GH-136 to …", "ask the factory …") | a message for a factory run or for the factory itself (`chef`) | Read [`factory.md`](factory.md), follow its `tell` argument, stop reading here. It starts nothing, so it needs no typed command |
+| The factory session's loop, or the user's own message | exactly `tick` | Read [`factory.md`](factory.md), follow its **Tick**, stop reading here. It does nothing while the factory is off |
+| The user's own message is `/sdlc` or `/sdlc-kit:sdlc` | only items (bare keys, `KEY@/abs/path`, separately quoted descriptions) plus optional `--away` / `MAX=n`, and: two or more items, or one `KEY@/abs/path`, or `--away` or `MAX=n` given | same |
 | same | exactly one bare Jira key whose issue type is `Epic` | **Epic** below |
 | The user's own message is `/sdlc chain <task>` or `/sdlc-kit:sdlc chain <task>` | the task in plain words | Read [`chain.md`](chain.md) with the task, follow it, stop reading here |
 | A factory worker prompt (`Factory run. Cook <KEY> in repo <dir>.`) | — | Single-ticket run, as a factory run |
@@ -42,7 +48,7 @@ Runs against one repo, `REPO` (absolute path): the dir a factory worker's prompt
 
 ## Guard (factory runs)
 
-`${CLAUDE_PLUGIN_ROOT}/skills/sdlc/guard.sh` is the factory `PreToolUse` hook on both clients. It is armed by any of: `/tmp/sdlc-guard/<KEY>.unattended` and `factory-<KEY>.run` (both written by factory mode's `run.sh claim`), `stc-mode-<slug>.run` (stc-mode), or `team-<slug>.away` (agent-team away mode). While armed it denies `gh pr merge` and merges via the API, rebases, force/mirror pushes, pushes to `main`/`master`/`dev`, edits to `.env*`, and edits under `.github/workflows/` unless allowed. It also applies the target repo's `.claude/settings.json` Bash `deny`/`ask` rules. It finds `<KEY>` from the branch of the directory the call acts on (`git -C`, `--prefix`, shell working directory, or the edited file); when that branch names no armed key, a `factory-<KEY>.run` marker covers every checkout of the run's repo, so `gh … --repo` calls from the parent's checkout are checked too. Every denial is appended to `/tmp/sdlc-guard/<KEY>.denied`.
+`${CLAUDE_PLUGIN_ROOT}/skills/sdlc/guard.sh` is the factory `PreToolUse` hook on both clients. It is armed by any of: `/tmp/sdlc-guard/<KEY>.unattended` and `factory-<KEY>.run` (both written by factory mode's `run.sh claim`), `stc-mode-<slug>.run` (stc-mode), or `team-<slug>.away` (agent-team away mode). Each check below is a named guard the user can switch with [`guards`](../guards/SKILL.md); all of them are on by default, and in away mode the [`relaxed` profile](../guards/SKILL.md#away-factory-runs-relaxed-or-strict) (the default) loosens `rebase`, `files` and `rules`. While armed it denies `gh pr merge` and merges via the API, rebases, force/mirror pushes, pushes to `main`/`master`/`dev`, edits to `.env*` and staging one, edits under `.github/workflows/` unless allowed, `run.sh send` and `run.sh release <KEY> --now` (a run never speaks as the user). It also applies the target repo's `.claude/settings.json` Bash `deny`/`ask` rules. It finds `<KEY>` from the branch of the directory the call acts on (`git -C`, `--prefix`, shell working directory, or the edited file); when that branch names no armed key, a `factory-<KEY>.run` marker covers every checkout of the run's repo in the session that claimed it, so `gh … --repo` calls from the parent's checkout are checked too. `factory-<KEY>.run`, `stc-mode-<slug>.run` and `team-<slug>.away` hold the arming Claude Code session's id and leave other sessions alone; a marker or call without an id (Codex, Antigravity) covers every session. Every denial is appended to `/tmp/sdlc-guard/<KEY>.denied`.
 
 ## Command rules
 
@@ -60,7 +66,8 @@ Each rule keeps permission prompts few and readable for the human who answers th
 The user's asks are state, not conversation: a long run or a compaction must not drop or paraphrase them. They live in a ledger, `bash ${CLAUDE_PLUGIN_ROOT}/skills/sdlc/asks.sh` (`--ledger sdlc-<KEY>` in a run; usage in its header). Every sdlc-kit skill follows this:
 - **Record** each instruction, constraint, prohibition, preference or approval the moment the user gives it: `asks.sh add <<'EOF'` with JSON holding the words verbatim, `kind`, the `actions` and `targets` it covers, and each condition it states in `conditions`. Only an ask that names an action in `actions` gates it, through its conditions (an approval without conditions never blocks; a prohibition always does); leave `actions` empty for anything that is not a rule about merge, push, release, publish or destroy. Empty `targets` means the ask's own repo, and so does `*` unless recorded outside any repo (then every repo). The ask's repo is the one `--dir` (default cwd) sits in: record an ask about another repo with `--dir <that repo>` or explicit `owner/repo` targets. For an AskUserQuestion answer, `source` is the question and `words` the picked option's full label and description. An approval carries every condition its question stated: "merge each once its review is fixed and CI is green" is two conditions.
 - **Meet** a condition only with evidence for that target at its current head: `asks.sh meet <id> <n> <owner/repo#N> --sha <head> --evidence "<what proved it>"`. A new push makes it unmet again.
-- **Before a gate action** (merge, release, publish, delete, or a push to a shared or base branch the user did not ask for in this turn): `asks.sh check <action> <target> --sha <head>`. Exit 1 → stop and name each unmet condition. A push the user asks for while attended is approved by that ask: record it and push. `agent-team --away` pushes are blocked by its guard (`agent-team/away.sh`); other unattended runs run the check before any push to a shared or base branch. Never decide a condition no longer matters, and never offer to skip a required review. The `merge-gate.sh` hook denies merges with unmet conditions, or into the default or a protected branch without a review of the current head, in every session.
+- **Allow** what a prohibition leaves to the user ("never push unless I ask") when they ask for it: `asks.sh allow <id> <action> <target> --sha <head> --evidence "<their words>"`. It covers that action on that target only; a flat prohibition is refused.
+- **Before a gate action** (merge, release, publish, delete, or a push to a shared or base branch the user did not ask for in this turn): `asks.sh check <action> <target> --sha <head>`. Exit 1 → stop and name each unmet condition. A push the user asks for while attended is approved by that ask: record it and push. `agent-team --away` pushes are blocked by its guard (`agent-team/away.sh`); other unattended runs run the check before any push to a shared or base branch. Never decide a condition no longer matters, and never offer to skip a required review. When the user has switched them on ([`guards`](../guards/SKILL.md), off by default), the `asks` and `review` guards make the `merge-gate.sh` hook deny merges with unmet conditions, or into the default or a protected branch without a review of the current head, in every session. This check is yours to run either way.
 - **Resume, compaction, pause:** run `asks.sh open` and print it before going on. A decision the user declined to make stays open: ask again, never fill it in yourself.
 - **Close** with `asks.sh satisfy <id> --evidence …`, or `withdraw` when the user takes it back (their words as evidence).
 
@@ -135,7 +142,7 @@ Above any preview's reply line, add: `Approving starts the autonomous run: imple
 
 - **Create mode** (description): apply `create-ticket` in create mode, unchanged. Its preview always shows here, even when the user asked to create: it is the run's gate, not a creation gate (`create-ticket` **Approval**). Capture the new key.
 - **Check mode** (key): load the ticket with `acli jira workitem view <KEY> --fields summary,description,labels --json | jq -r -f ${CLAUDE_PLUGIN_ROOT}/skills/fetch-ticket/adf.jq` (Linear: `get_issue`; GitHub: `bash ${CLAUDE_PLUGIN_ROOT}/skills/fetch-ticket/gh-issue.sh <KEY>`; Sous: `mcp__sous__get_task`, its `notes` are the description; file: `bash ${CLAUDE_PLUGIN_ROOT}/skills/sdlc/ticket-file.sh <REPO> show <KEY>`, minus its frontmatter) and run `create-ticket`'s **Readiness** (pre-checks, classify, label) and quality gate on its description. `ready-for-human` → ask (AskUserQuestion: "<KEY> is ready-for-human: <reason>." run it anyway / stop); run it anyway relabels it `ready-for-agent`, stop runs `stage.sh stopped <KEY>`. Passes → phase 2, no gate. Fails → apply `create-ticket` update mode with the "restructure to template" target, keeping existing content; its preview is the gate.
-- **Factory run** (the factory worker prompt says so): the factory's gate phase already approved this ticket, and that approval is also the permission for any `Verified by: manual` AC it contains. Load it and go to phase 2; never run the quality gate or show a preview. A ticket labelled `ready-for-human` (relabelled since it was queued) is a hard stop: blocker `<KEY> is ready-for-human: <reason from Open questions>`, fix `decide it, relabel ready-for-agent, then /sdlc retry <KEY>`.
+- **Factory run** (the factory worker prompt says so): the factory's gate phase, or the `factory-ready` label the user put on it, already approved this ticket, and that approval is also the permission for any `Verified by: manual` AC it contains. Load it and go to phase 2; never run the quality gate or show a preview. A ticket labelled `ready-for-human` (relabelled since it was queued) is a hard stop: blocker `<KEY> is ready-for-human: <reason from Open questions>`, fix `decide it, relabel ready-for-agent, then /sdlc retry <KEY>`.
 
 ### 2. Implement — `implement --worktree`
 

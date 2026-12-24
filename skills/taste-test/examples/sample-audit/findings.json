@@ -1,0 +1,227 @@
+{
+  "schema_version": "1.0.0",
+  "audit_run_id": "run-20260415-post-refactor",
+  "findings": [
+    {
+      "id": "BUG-001",
+      "title": "Guest checkout Continue button stays permanently disabled after correcting an invalid email",
+      "kind": "functional",
+      "feature": "checkout",
+      "affected_branch_ids": [
+        "tr.checkout.guest_email_invalid__correct_email__payment_review",
+        "st.checkout.guest_email_invalid"
+      ],
+      "classifications": ["broken_branch", "broken_recovery"],
+      "severity": "P1",
+      "confidence": "high",
+      "verification_method": "runtime+code-confirmed",
+      "preconditions": ["Unauthenticated user", "At least 1 item in cart"],
+      "reproduction_steps": [
+        "Navigate to /cart and click Proceed as guest.",
+        "Enter malformed email 'buyer@' and click Continue.",
+        "Observe inline validation error.",
+        "Edit the email field to 'buyer@example.test' and try to click Continue."
+      ],
+      "expected_behavior": "Entering a valid email clears the error and re-enables Continue.",
+      "expectation_basis": "documented (Checkout PRD §2.1) and standard form validation recovery",
+      "actual_behavior": "Continue remains disabled indefinitely; user must reload /checkout and re-enter shipping details.",
+      "user_impact": "Guest buyers who make a single email typo cannot finish checkout without restarting.",
+      "reproduction_frequency": "always",
+      "evidence": ["features/checkout/evidence/README.md"],
+      "likely_root_cause": "hasSubmittedError boolean is set on invalid submit and never reset in onChange.",
+      "source_locations": ["src/features/checkout/GuestEmailForm.tsx:51-64"],
+      "recommended_fix": "Derive button disabled state from live schema validation instead of a sticky hasSubmittedError flag.",
+      "acceptance_criteria": [
+        "Correcting an invalid guest email immediately clears the inline error and re-enables Continue.",
+        "Clicking Continue advances to payment review with the corrected email."
+      ],
+      "suggested_regression_test": "Playwright test checkout.guest-email-recovery.spec.ts: submit invalid email, fix it, assert Continue is enabled and advances.",
+      "status": "Confirmed",
+      "first_seen_run": "run-20260401-baseline",
+      "last_verified_run": "run-20260415-post-refactor"
+    },
+    {
+      "id": "BUG-002",
+      "title": "Browser Back or page reload drops entered shipping address draft",
+      "kind": "functional",
+      "feature": "checkout",
+      "affected_branch_ids": [
+        "tr.checkout.auth_new_address__refresh_draft__auth_new_address",
+        "st.checkout.auth_new_address"
+      ],
+      "classifications": ["lost_state", "persistence_failure"],
+      "severity": "P2",
+      "confidence": "high",
+      "verification_method": "runtime+code-confirmed",
+      "preconditions": ["Authenticated user on New Address form with 6 fields filled"],
+      "reproduction_steps": [
+        "Open /checkout?step=shipping&mode=new and fill all address fields.",
+        "Reload the page (or advance to Payment and click browser Back to edit)."
+      ],
+      "expected_behavior": "Checkout draft persists entered shipping fields across Back navigation and reload.",
+      "expectation_basis": "documented (Checkout PRD §3.2 Draft Retention)",
+      "actual_behavior": "All 6 fields reset to empty strings on remount.",
+      "user_impact": "Users reviewing shipping details or refreshing on mobile must re-enter their entire address.",
+      "reproduction_frequency": "always",
+      "evidence": ["features/checkout/evidence/README.md"],
+      "likely_root_cause": "AddressForm stores input strictly in local useState instead of checkout session draft store.",
+      "source_locations": ["src/features/checkout/AddressForm.tsx:15-34"],
+      "recommended_fix": "Sync form draft state to sessionStorage keyed by cart ID and clear it only on Save or explicit Discard.",
+      "acceptance_criteria": [
+        "Reloading /checkout?step=shipping&mode=new restores all typed address fields.",
+        "Navigating Back from Payment retains entered shipping fields."
+      ],
+      "suggested_regression_test": "Playwright test checkout.address-draft-persistence.spec.ts: fill address, reload, assert field values persist.",
+      "status": "New",
+      "first_seen_run": "run-20260415-post-refactor",
+      "last_verified_run": "run-20260415-post-refactor"
+    },
+    {
+      "id": "BUG-003",
+      "title": "Changing payment method after a declined card crashes into an unrecoverable dead end",
+      "kind": "functional",
+      "feature": "checkout",
+      "affected_branch_ids": [
+        "tr.checkout.payment_declined__change_method__payment_method_crash",
+        "st.checkout.payment_method_crash"
+      ],
+      "classifications": ["dead_end", "broken_recovery"],
+      "severity": "P1",
+      "confidence": "high",
+      "verification_method": "runtime+code-confirmed",
+      "preconditions": ["Reached /checkout?step=payment", "Submitted a declined test card"],
+      "reproduction_steps": [
+        "On Payment Review, enter a declined test card and click Pay.",
+        "When the decline banner appears, click Change payment method."
+      ],
+      "expected_behavior": "Re-renders payment method selector while retaining shipping and cart state.",
+      "expectation_basis": "documented (Checkout PRD §4.3 Payment Decline Recovery)",
+      "actual_behavior": "Throws TypeError reading clientSecret of null, unmounts the payment section, and removes Back/Cancel controls.",
+      "user_impact": "Buyers whose primary card is declined cannot switch to another card or PayPal without losing their session.",
+      "reproduction_frequency": "always",
+      "evidence": ["features/checkout/evidence/README.md"],
+      "likely_root_cause": "changeMethod handler clears paymentIntent before unmounting the Stripe Elements consumer.",
+      "source_locations": ["src/features/checkout/PaymentStep.tsx:108-121"],
+      "recommended_fix": "Unmount or reset the payment element cleanly before clearing paymentIntent and keep a fallback Back to Shipping action outside the payment error boundary.",
+      "acceptance_criteria": [
+        "Clicking Change payment method after a decline opens the payment selector with zero console errors.",
+        "Selecting an alternate payment method completes checkout cleanly."
+      ],
+      "suggested_regression_test": "Playwright test checkout.decline-switch-method.spec.ts: decline card, switch method, complete with valid card.",
+      "status": "Confirmed",
+      "first_seen_run": "run-20260401-baseline",
+      "last_verified_run": "run-20260415-post-refactor"
+    },
+    {
+      "id": "BUG-004",
+      "title": "Promo code SAVE10 displays a success toast without reducing the order total (regression)",
+      "kind": "functional",
+      "feature": "checkout",
+      "affected_branch_ids": [
+        "tr.checkout.cart_populated__apply_promo__cart_populated",
+        "st.checkout.cart_populated"
+      ],
+      "classifications": ["false_success", "broken_branch", "inconsistent_state"],
+      "severity": "P1",
+      "confidence": "high",
+      "verification_method": "runtime+code-confirmed",
+      "preconditions": ["Populated cart with subtotal $120.00", "v2.5.0 pricing refactor deployed"],
+      "reproduction_steps": [
+        "Add $120.00 of eligible items to cart.",
+        "Enter promo code SAVE10 and click Apply.",
+        "Inspect toast message, subtotal, and total sent to Payment Review."
+      ],
+      "expected_behavior": "Applies 10% discount (-$12.00) and updates cart and payment totals to $108.00.",
+      "expectation_basis": "documented (Promotions Spec §1.2) and passing behavior in run-20260401-baseline",
+      "actual_behavior": "UI displays green toast 'Promo SAVE10 applied' while total stays $120.00 in both cart and payment.",
+      "user_impact": "Customers believe they received a 10% discount and are silently overcharged at checkout.",
+      "reproduction_frequency": "always",
+      "evidence": ["features/checkout/evidence/README.md"],
+      "likely_root_cause": "v2.5.0 pricing selector reads cart.discounts instead of cart.appliedPromos returned by POST /api/cart/promo.",
+      "source_locations": ["src/stores/pricingSelector.ts:38-46"],
+      "recommended_fix": "Read cart.appliedPromos in calculateOrderTotal() and verify server total matches UI total before showing the applied toast.",
+      "acceptance_criteria": [
+        "Applying SAVE10 updates both cart and payment total from $120.00 to $108.00.",
+        "Discount persists across reload and appears on the final order receipt."
+      ],
+      "suggested_regression_test": "Playwright test checkout.promo-code-total.spec.ts: apply SAVE10, assert $108.00 in cart, payment, and receipt.",
+      "status": "Regressed",
+      "first_seen_run": "run-20260415-post-refactor",
+      "last_verified_run": "run-20260415-post-refactor"
+    },
+    {
+      "id": "BUG-005",
+      "title": "Refreshing the order confirmation page triggers a duplicate order submission",
+      "kind": "functional",
+      "feature": "checkout",
+      "affected_branch_ids": [
+        "tr.checkout.confirmation__refresh__confirmation"
+      ],
+      "classifications": ["duplicate_action", "broken_branch"],
+      "severity": "P0",
+      "confidence": "high",
+      "verification_method": "runtime+code-confirmed",
+      "preconditions": ["Just completed a successful checkout"],
+      "reproduction_steps": [
+        "Complete checkout to reach /orders/ORD-1042.",
+        "Press browser Reload and monitor network tab."
+      ],
+      "expected_behavior": "Reload fetches existing order ORD-1042 read-only without creating a second order.",
+      "expectation_basis": "documented (Order Idempotency Spec §1)",
+      "actual_behavior": "Verified fixed in v2.5.0: Reload triggers GET /api/orders/ORD-1042 only and zero POST calls.",
+      "user_impact": "Previously risked duplicate charges and shipments; now resolved.",
+      "reproduction_frequency": "always",
+      "evidence": ["features/checkout/evidence/README.md"],
+      "likely_root_cause": "Previously mounted finalizeOrder() on confirmation render; refactored to GET-only in v2.5.0.",
+      "source_locations": ["src/pages/OrderConfirmationPage.tsx:18-29"],
+      "recommended_fix": "Already applied: confirmation page is read-only GET and POST /api/orders enforces idempotency keys.",
+      "acceptance_criteria": [
+        "Refreshing /orders/<id> issues only GET /api/orders/<id> and zero POST requests.",
+        "Order count in database remains 1."
+      ],
+      "suggested_regression_test": "Playwright test checkout.confirmation-refresh-idempotent.spec.ts.",
+      "status": "Resolved",
+      "first_seen_run": "run-20260401-baseline",
+      "last_verified_run": "run-20260415-post-refactor"
+    },
+    {
+      "id": "UX-001",
+      "title": "Canceling the New Address form discards unsaved input silently and exits back to Cart",
+      "kind": "ux",
+      "feature": "checkout",
+      "affected_branch_ids": [
+        "tr.checkout.auth_new_address__cancel__cart_populated",
+        "st.checkout.auth_new_address"
+      ],
+      "classifications": ["unnecessary_friction", "confusing_navigation", "lack_of_user_control"],
+      "severity": "P2",
+      "confidence": "high",
+      "verification_method": "runtime+code-confirmed",
+      "preconditions": ["Authenticated user on shipping step", "New Address form opened with partial input"],
+      "reproduction_steps": [
+        "From shipping step, click Add new address.",
+        "Fill Street, City, and Postal Code.",
+        "Click Cancel."
+      ],
+      "expected_behavior": "Warns before discarding non-empty input and returns to the saved-address selector on the shipping step.",
+      "expectation_basis": "ux-standard (Nielsen #3 User Control & Freedom; Nielsen #5 Error Prevention)",
+      "actual_behavior": "Immediately wipes all fields with no confirmation and navigates back to /cart instead of /checkout?step=shipping.",
+      "user_impact": "Users lose typed address data unexpectedly and must restart checkout from the cart screen.",
+      "reproduction_frequency": "always",
+      "evidence": ["features/checkout/evidence/README.md"],
+      "likely_root_cause": "Cancel button links to /cart instead of toggling mode=select, and skips dirty-form check.",
+      "source_locations": ["src/features/checkout/AddressForm.tsx:92-99"],
+      "recommended_fix": "Route Cancel back to /checkout?step=shipping and show a lightweight 'Discard unsaved address?' dialog when form is dirty.",
+      "acceptance_criteria": [
+        "Clicking Cancel with unsaved input prompts before discarding.",
+        "Confirming discard returns to the shipping address selector, not /cart."
+      ],
+      "suggested_regression_test": "Playwright test checkout.new-address-cancel.spec.ts.",
+      "status": "Confirmed",
+      "first_seen_run": "run-20260401-baseline",
+      "last_verified_run": "run-20260415-post-refactor",
+      "heuristics": ["User control and freedom", "Error prevention"],
+      "wcag_criteria": []
+    }
+  ]
+}

@@ -47,6 +47,7 @@
   .count.live b { color: var(--accent); }
   #banner { display: none; margin-bottom: 16px; padding: 10px 14px; border-radius: 10px; background: var(--warn-bg); color: var(--warn); }
   #banner.show { display: block; }
+  #chef:not(:empty) { margin-bottom: 14px; }
   .grid { display: grid; gap: 14px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 480px), 1fr)); }
   .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 16px 18px; box-shadow: var(--shadow);
     display: flex; flex-direction: column; gap: 12px; min-width: 0; }
@@ -63,6 +64,7 @@
   .step.now { background: var(--accent); animation: glow 1.6s ease-in-out infinite; }
   .card.ready .step { background: var(--ready); animation: none; }
   .card.needs-you .step.done, .card.needs-you .step.now, .card.failed .step.done, .card.failed .step.now { background: var(--warn); animation: none; }
+  .card.done .step { background: var(--ready); animation: none; }
   .card.cancelled .step { background: var(--chip); }
   @keyframes glow { 50% { opacity: .45; } }
   .meta { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
@@ -86,6 +88,9 @@
   .cmd code { flex: 1; min-width: 0; overflow-x: auto; white-space: nowrap; background: var(--card); border: 1px solid var(--line);
     border-radius: 7px; padding: 5px 8px; font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; }
   .cmd button { font-size: 12px; padding: 4px 10px; }
+  .talk { display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
+  .talk div { overflow-wrap: anywhere; white-space: pre-line; }
+  .talk b { color: var(--muted); font-weight: 600; }
   .diffstat { font: 12px ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--muted); }
   details { margin-top: 28px; }
   summary { cursor: pointer; color: var(--muted); font-weight: 600; }
@@ -106,14 +111,15 @@
   </header>
   <div class="counts" id="counts"></div>
   <div id="banner"></div>
+  <div id="chef"></div>
   <div class="grid" id="grid"></div>
   <details id="history"><summary></summary><table><thead><tr><th>Ticket</th><th>Repo</th><th>Batch</th><th>Result</th><th>PR</th></tr></thead><tbody></tbody></table></details>
 </main>
 <script>
-const STAGES = ['queued', 'preflight', 'implementing', 'pr-open', 'ci', 'at-the-pass', 'fixing-review', 'ready'];
+const STAGES = ['queued', 'preflight', 'implementing', 'pr-open', 'ci', 'at-the-pass', 'fixing-review', 'reporting', 'ready'];
 const LABEL = { 'queued': 'Queued', 'preflight': 'Preflight', 'implementing': 'Implementing', 'pr-open': 'PR open', 'ci': 'CI running',
-  'at-the-pass': 'At the pass', 'fixing-review': 'Fixing review', 'ready': 'Ready for you', 'needs-you': 'Needs you', 'failed': 'Failed', 'cancelled': 'Cancelled' };
-const TERMINAL = new Set(['ready', 'needs-you', 'failed', 'cancelled']);
+  'at-the-pass': 'At the pass', 'fixing-review': 'Fixing review', 'ready': 'Ready for you', 'needs-you': 'Needs you', 'failed': 'Failed', 'cancelled': 'Cancelled', 'done': 'Done', 'reporting': 'Reporting' };
+const TERMINAL = new Set(['ready', 'needs-you', 'failed', 'cancelled', 'done']);
 const $ = id => document.getElementById(id);
 
 function h(tag, props = {}, ...kids) {
@@ -162,7 +168,7 @@ const gh = u => typeof u === 'string' && /^https:\/\/github\.com\//.test(u) ? u 
 
 function badges(t) {
   const o = t.handoff || {};
-  const stageClass = t.stage === 'ready' ? 'ok' : t.stage === 'failed' ? 'bad' : t.stage === 'needs-you' ? 'warn' : 'stage';
+  const stageClass = t.stage === 'ready' || t.stage === 'done' ? 'ok' : t.stage === 'failed' ? 'bad' : t.stage === 'needs-you' ? 'warn' : 'stage';
   const ci = o.ci === 'pass' ? ['ok', 'CI green'] : o.ci === 'fail' ? ['bad', 'CI red'] : t.stage === 'ci' ? ['stage', 'CI running'] : null;
   const prNum = o.pr && o.pr.match(/\/pull\/(\d+)/);
   return h('div', { className: 'meta' },
@@ -174,6 +180,13 @@ function badges(t) {
     t.expo && h('span', { className: 'badge', title: t.expo.error || 'expediter findings', textContent: `Expo: ${t.expo.findings} found` }));
 }
 
+function talk(messages, now, unanswered) {
+  if (!messages?.length) return null;
+  return h('div', { className: 'talk' }, messages.map(m => h('div', {},
+    h('b', { textContent: `${m.from}${m.question ? ' asks' : ''} · ${duration(Math.max(0, now - m.at))} ago  ` }), m.text)),
+    unanswered && h('div', { className: 'sub', textContent: 'Waiting for the chef' }));
+}
+
 function readyPanel(t) {
   const o = t.handoff || {}, r = o.review || {};
   return h('div', { className: 'panel ready' },
@@ -183,7 +196,8 @@ function readyPanel(t) {
     o.expo && h('div', { textContent: `Expediter: ${o.expo.findings ?? 0} found · ${o.expo.applied ?? 0} applied · ${o.expo.skipped ?? 0} skipped` }),
     (o.verify || []).length > 0 && h('div', {}, h('b', { textContent: 'Verify by hand' }),
       h('ul', {}, o.verify.map(v => h('li', { textContent: v })))),
-    o.pr && copyCmd(`open ${o.pr}`));
+    o.pr && copyCmd(`open ${o.pr}`),
+    copyCmd(`/sdlc tell ${t.key} "release it"`));
 }
 
 function needsPanel(t) {
@@ -208,17 +222,19 @@ function card(t, now) {
     steps(t.stage, t.last_stage),
     badges(t),
     t.stage === 'ready' && readyPanel(t),
-    (t.stage === 'needs-you' || t.stage === 'failed') && needsPanel(t));
+    (t.stage === 'needs-you' || t.stage === 'failed') && needsPanel(t),
+    t.closed_by && h('div', { className: 'sub', textContent: t.closed_by }),
+    talk(t.messages, now, t.unanswered));
 }
 
 function render(s) {
   const cutoff = Date.now() / 1000 - (s.clear_after ?? 86400);
-  const tickets = s.tickets.filter(t => !((t.stage === 'ready' || t.stage === 'cancelled') && t.ended < cutoff))
+  const tickets = s.tickets.filter(t => !((['ready', 'done', 'cancelled'].includes(t.stage)) && (t.closed || t.ended) < cutoff))
     .sort((a, b) => b.batch.localeCompare(a.batch));
   const n = st => tickets.filter(t => st.includes(t.stage)).length;
   const live = tickets.filter(t => !TERMINAL.has(t.stage) && t.stage !== 'queued').length;
   $('pulse').className = `pulse ${s.runner ? 'on' : ''}`;
-  $('sub').textContent = `${s.runner ? `Runner live · ${live}/${s.max} slots busy` : 'Runner idle'}${s.away ? ' · away mode' : ''} · updated ${new Date().toLocaleTimeString()}`;
+  $('sub').textContent = `${s.runner ? `Runner live · ${live}/${s.max} slots busy` : 'Runner idle'}${s.mode && s.mode !== 'off' ? ` · factory ${s.mode}` : ''}${s.away ? ' · away mode' : ''} · updated ${new Date().toLocaleTimeString()}`;
   $('counts').replaceChildren(
     h('div', { className: 'count live' }, h('b', { textContent: live }), h('span', { textContent: 'running' })),
     h('div', { className: 'count' }, h('b', { textContent: n(['queued']) }), h('span', { textContent: 'queued' })),
@@ -227,6 +243,7 @@ function render(s) {
     h('div', { className: 'count bad' }, h('b', { textContent: n(['failed']) }), h('span', { textContent: 'failed' })));
   $('grid').replaceChildren(...(tickets.length ? tickets.map(t => card(t, s.now))
     : [h('div', { className: 'empty', textContent: 'Queue is empty. Run /sdlc KEY KEY… to add tickets.' })]));
+  $('chef').replaceChildren(...(s.messages?.length ? [h('article', { className: 'card' }, h('span', { className: 'key', textContent: 'Factory' }), talk(s.messages, s.now))] : []));
   const hist = s.history || [];
   $('history').hidden = hist.length === 0;
   $('history').querySelector('summary').textContent = `History · ${hist.length} archived ticket(s)`;

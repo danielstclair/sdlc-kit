@@ -12,7 +12,7 @@ allowed-tools: mcp__sous__get_pull_request, mcp__sous__list_pr_files, mcp__sous_
 
 # pre-review — read the PR first so the human reads the right parts
 
-On Codex, follow the [Codex runtime notes](../codex.md) for tool calls and skill paths.
+On Codex, follow the [Codex runtime notes](../codex.md); on Antigravity, follow the [Antigravity runtime notes](../antigravity.md) for tool calls and skill paths.
 
 This is the source copy: Sous bundles it as `sous:pre-review`, so change it here.
 

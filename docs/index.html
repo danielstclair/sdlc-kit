@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>sdlc-kit · ticket in, reviewed PR out</title>
-<meta name="description" content="A Claude Code and Codex plugin that takes a feature from ticket to reviewed pull request with one human gate.">
+<meta name="description" content="A Claude Code, Codex and Antigravity plugin that takes a feature from ticket to reviewed pull request with one human gate.">
 <style>
 :root {
   --bg: #0d0f13;
@@ -57,7 +57,7 @@ nav .brand span { color: var(--auto); }
 nav .links { display: flex; gap: 22px; margin-left: auto; font-size: 14px; }
 nav .links a { color: var(--muted); }
 nav .links a:hover { color: var(--text); text-decoration: none; }
-@media (max-width: 720px) { nav .links a:not(.gh) { display: none; } }
+@media (max-width: 720px) { nav .links a:not(.gh):not(.docs) { display: none; } }
 
 .hero { padding: 96px 0 72px; border-top: 0; position: relative; overflow: hidden; }
 .hero::before {
@@ -171,6 +171,22 @@ nav .links a:hover { color: var(--text); text-decoration: none; }
   margin: 8px 0 44px 76px; padding: 12px 16px; border-left: 2px dashed var(--gate);
   color: var(--gate); font: 13px var(--mono);
 }
+
+.cmd-name { font-family: var(--mono); color: var(--auto); }
+.start { margin-top: 36px; background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); }
+.start-row { display: grid; grid-template-columns: 190px 310px 1fr; gap: 24px; align-items: center; padding: 18px 24px; }
+.start-row + .start-row { border-top: 1px solid var(--line); }
+.start-row h3 { margin: 0; font-size: 16px; }
+.start-row .copy { justify-content: space-between; text-align: left; }
+.start-row .copy b { color: var(--auto); }
+.start-row p { margin: 0; font-size: 15px; color: var(--muted); }
+.start code, .start-note code { white-space: nowrap; }
+.start-note { margin: 18px 0 0; font-size: 14px; }
+.direct-title { margin: 64px 0 8px; font-size: 24px; }
+.direct-lede { margin: 0; }
+.skills .group { grid-column: 1 / -1; margin: 16px 0 0; font: 600 13px var(--mono); color: var(--muted); }
+.direct-lede + .grid.skills { margin-top: 12px; }
+@media (max-width: 900px) { .start-row { grid-template-columns: minmax(0, 1fr); gap: 10px; } }
 
 .grid { display: grid; gap: 16px; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); margin-top: 40px; }
 .card {
@@ -290,6 +306,7 @@ footer .wrap { display: flex; justify-content: space-between; gap: 16px; flex-wr
       <a href="#factory">Factory</a>
       <a href="#safety">Guardrails</a>
       <a href="#install">Install</a>
+      <a class="docs" href="guide/">Docs</a>
       <a class="gh" href="https://github.com/danielstclair/sdlc-kit">GitHub ↗</a>
     </div>
   </div>
@@ -297,12 +314,13 @@ footer .wrap { display: flex; justify-content: space-between; gap: 16px; flex-wr
 
 <header class="hero" id="top">
   <div class="wrap">
-    <div class="eyebrow">Plugin for Claude Code and Codex</div>
+    <div class="eyebrow">Plugin for Claude Code, Codex and Antigravity</div>
     <h1>Ticket in.<br><span class="accent">Reviewed PR out.</span></h1>
-    <p class="lede">sdlc-kit takes a feature from a Jira, Linear, GitHub or Sous ticket to a pull request with green CI and review feedback addressed. You approve the plan once. It handles the rest and stops to ask when it can't safely continue.</p>
+    <p class="lede">sdlc-kit takes a feature from a ticket (a markdown file in your repo, or Jira, Linear, GitHub or Sous) to a pull request with green CI and review feedback addressed. You approve the ticket once. It handles the rest and stops to ask when it can't safely continue.</p>
     <div class="cta">
       <a class="btn primary" href="#install">Install</a>
       <a class="btn" href="#flow">See how it works</a>
+      <a class="btn" href="guide/">Read the docs</a>
       <button class="copy" data-copy='/sdlc-kit:sdlc "Add &lt;behavior&gt; to &lt;component&gt;. Done when &lt;result&gt;."'>
         <span>$</span><b>/sdlc-kit:sdlc "Add …"</b><span class="hint">copy</span>
       </button>
@@ -312,7 +330,7 @@ footer .wrap { display: flex; justify-content: space-between; gap: 16px; flex-wr
       <div class="track-rail" id="rail">
         <div class="ticket" id="ticket">PROJ-123</div>
         <div class="node" data-cap="<b>Preflight</b> checks auth, plugin version and the repo's own rules."><div class="dot">⚙︎</div><div class="lbl">preflight</div><div class="sub">checks</div></div>
-        <div class="node gate" data-cap="<b>You approve the ticket preview.</b> This is the only time it asks."><div class="dot">✋</div><div class="lbl">plan</div><div class="sub">your gate</div></div>
+        <div class="node gate" data-cap="<b>You approve the ticket preview.</b> A ticket that already passes the check skips it."><div class="dot">✋</div><div class="lbl">plan</div><div class="sub">your gate</div></div>
         <div class="node" data-cap="<b>Implement</b> test-first in a fresh worktree, then prove it works the way a user would."><div class="dot">⌨︎</div><div class="lbl">implement</div><div class="sub">TDD</div></div>
         <div class="node" data-cap="<b>Deliver</b> runs local checks, commits, pushes and opens the PR."><div class="dot">⇪</div><div class="lbl">deliver</div><div class="sub">open PR</div></div>
         <div class="node loopy" data-cap="<b>CI + review loop</b> fixes red checks and review comments, up to 3 rounds."><div class="dot">↻</div><div class="lbl">ci + review</div><div class="sub">fix loop</div></div>
@@ -332,7 +350,7 @@ footer .wrap { display: flex; justify-content: space-between; gap: 16px; flex-wr
   <div class="wrap">
     <div class="eyebrow">The flow</div>
     <h2>One gate, then hands-off.</h2>
-    <p class="lede">Run <code>/sdlc-kit:sdlc</code> with a ticket key or a short description. Each stage below is a skill you can also run on its own.</p>
+    <p class="lede">Run <code>/sdlc-kit:sdlc</code> with a ticket key, a markdown file or a short description. Each stage below is a skill you can also run on its own.</p>
 
     <div class="flow" id="flowList">
       <div class="flow-line"><div class="flow-fill" id="flowFill"></div></div>
@@ -360,6 +378,7 @@ footer .wrap { display: flex; justify-content: space-between; gap: 16px; flex-wr
             <li>Context, testable acceptance criteria, test plan, and file pointers</li>
             <li>Readiness checks first: already built? rejected before? does the bug reproduce?</li>
             <li>If something's missing, it asks before writing any code</li>
+            <li>A ticket that already passes the check goes straight to the build</li>
           </ul>
         </div>
       </div>
@@ -386,7 +405,7 @@ footer .wrap { display: flex; justify-content: space-between; gap: 16px; flex-wr
         <div class="body">
           <div class="head"><h3>Deliver</h3><span class="tag auto">automatic</span></div>
           <div class="skill">deliver</div>
-          <p>Runs the repo's own tests, lint and typecheck, does a quick review, then commits, pushes and opens the PR.</p>
+          <p>Runs the repo's own tests, lint and typecheck, does a standard review, then commits, pushes and opens the PR.</p>
           <ul>
             <li>Finds commands from <code>AGENTS.md</code>/<code>CLAUDE.md</code>, CI workflows, then manifests: any stack works</li>
             <li>Adds a Proof section to the PR: how the change was exercised, per acceptance criterion</li>
@@ -423,9 +442,9 @@ footer .wrap { display: flex; justify-content: space-between; gap: 16px; flex-wr
       <div class="step">
         <div class="num">→</div>
         <div class="body">
-          <div class="head"><h3>Release, when you're ready</h3><span class="tag typed">you type it</span></div>
-          <div class="skill">release [PR]</div>
-          <p>Merges (merge queue or squash), watches post-merge CI/CD and the app in Grafana, then moves the ticket to done. Only runs when you type the command.</p>
+          <div class="head"><h3>Release, when you're ready</h3><span class="tag typed">you ask for it</span></div>
+          <div class="skill">release [PR…]</div>
+          <p>Reviews any commits not reviewed yet, merges one or more PRs in order (merge queue or squash), watches post-merge CI/CD and the app in Grafana, then moves the tickets to done. Only runs when you ask for a release or merge.</p>
         </div>
       </div>
     </div>
@@ -435,41 +454,83 @@ footer .wrap { display: flex; justify-content: space-between; gap: 16px; flex-wr
 <section id="skills">
   <div class="wrap">
     <div class="eyebrow">Which skill?</div>
-    <h2>Start from what you have.</h2>
-    <p class="lede">Every skill fills in its own arguments when you leave them out, using the current branch's ticket or PR. Click a card to see what it does.</p>
-    <div class="grid skills reveal">
-      <div class="card">
-        <button class="card-toggle" aria-expanded="false"><span class="q">An idea or a ticket, and you want a PR</span><span class="cmd">/sdlc</span><span class="blurb">The full pipeline above.</span><span class="plus" aria-hidden="true">+</span></button>
-        <div class="more"><div><p>The whole pipeline in one command. You approve the ticket preview once. It then implements in a fresh worktree, opens the PR, and fixes CI and review feedback for up to 3 rounds without asking. It ends with the ticket In Review and a report listing anything that needs you.</p></div></div>
+    <h2>Start with <span class="cmd-name">/sdlc</span>.</h2>
+    <p class="lede">It's the one command to learn. What you type after it decides what happens. The last two rows change how it behaves.</p>
+    <div class="start reveal">
+      <div class="start-row">
+        <h3>An idea</h3>
+        <button class="copy" data-copy='/sdlc "Add &lt;behavior&gt; to &lt;component&gt;. Done when &lt;result&gt;."'><b>/sdlc "Add … Done when …"</b><span class="hint">copy</span></button>
+        <p>Drafts the ticket for you to approve, then builds it and opens the PR.</p>
       </div>
-      <div class="card">
-        <button class="card-toggle" aria-expanded="false"><span class="q">Several tickets, maybe across repos</span><span class="cmd">/sdlc KEY KEY…</span><span class="blurb">Factory mode: parallel runs with a live dashboard.</span><span class="plus" aria-hidden="true">+</span></button>
-        <div class="more"><div><p>Queues tickets from any number of repos behind one machine-wide limit. You approve every preview up front. Each ticket then runs as a background cook, and an expediter checks each PR against its ticket. A live dashboard shows where every run is. Add <code>--away</code> to leave it running without waiting on you, or give one Jira epic key to run its open tickets. Factory mode only starts when you type the tickets yourself.</p></div></div>
+      <div class="start-row">
+        <h3>A ticket</h3>
+        <button class="copy" data-copy='/sdlc PROJ-123'><b>/sdlc PROJ-123</b><span class="hint">copy</span></button>
+        <p>Checks the ticket, then builds it. A markdown file works too: <code>/sdlc @ticket.md</code>. If a run stopped, the same command resumes it.</p>
       </div>
-      <div class="card">
-        <button class="card-toggle" aria-expanded="false"><span class="q">One task, minimum back-and-forth</span><span class="cmd">/sdlc chain</span><span class="blurb">Skip The Chatter: picks and chains skills for you.</span><span class="plus" aria-hidden="true">+</span></button>
-        <div class="more"><div><p>Describe one task in plain words. When <code>sdlc</code>, <code>agent-team</code> or <code>create-ticket</code> fits the whole task, it hands off to that skill, which keeps its own approval step. Otherwise it chains the skills that do the job and gives each forked step the cheapest model that can handle it. After one approval it runs the chain unattended under the same guard as factory runs, and asks again only if the scope changes. It logs every step's token use, so you can compare it with a plain <code>/sdlc</code> run. Chain mode is part of <code>/sdlc</code>, the one front door, and only runs when you type it; <code>/stc-mode</code> is a deprecated alias.</p></div></div>
+      <div class="start-row">
+        <h3>Several tickets to run now</h3>
+        <button class="copy" data-copy='/sdlc PROJ-1 PROJ-2'><b>/sdlc PROJ-1 PROJ-2</b><span class="hint">copy</span></button>
+        <p>Runs them in parallel, one PR each. You approve any previews up front. Add <code>--away</code> if you are leaving.</p>
       </div>
-      <div class="card">
-        <button class="card-toggle" aria-expanded="false"><span class="q">Research, a spike, or work with no ticket or PR</span><span class="cmd">/sdlc or /agent-team</span><span class="blurb">A brigade of agents, with check-ins or fully away.</span><span class="plus" aria-hidden="true">+</span></button>
-        <div class="more"><div><p>For research, a spike, or work that needs no ticket or PR. Your session acts as chef and hands slices to a tester, implementer, verifier, prover, consultant and scout. After the verifier passes, the prover runs the change the way a user would. It checks in at findings, plan, scope change and done, or runs unattended with <code>--away</code>.</p></div></div>
+      <div class="start-row">
+        <h3>A backlog to choose from</h3>
+        <button class="copy" data-copy='/sdlc pick'><b>/sdlc pick</b><span class="hint">copy</span></button>
+        <p>Checks open tickets against the code, then labels the ones you choose <code>factory-ready</code>.</p>
       </div>
+      <div class="start-row">
+        <h3>Labelled tickets to run in the background</h3>
+        <button class="copy" data-copy='/sdlc on'><b>/sdlc on</b><span class="hint">copy</span></button>
+        <p>Takes <code>factory-ready</code> tickets to PRs, two at a time, in every repo you turn it on in. <code>/sdlc off</code> finishes what is running, then stops. <code>/sdlc off now</code> stops at once. Claude Code only.</p>
+      </div>
+      <div class="start-row">
+        <h3>A job that takes several skills</h3>
+        <button class="copy" data-copy='/sdlc chain &lt;task&gt;'><b>/sdlc chain &lt;task&gt;</b><span class="hint">copy</span></button>
+        <p>For example, "address the review on PR 42, then get CI green". Picks the skills, asks you once, then runs them.</p>
+      </div>
+      <div class="start-row">
+        <h3>A question to investigate</h3>
+        <button class="copy" data-copy='/sdlc "Find out why &lt;symptom&gt; happens"'><b>/sdlc "Find out why …"</b><span class="hint">copy</span></button>
+        <p>Research needs no ticket or PR, so this goes to <code>agent-team</code>, which checks in with you as it learns.</p>
+      </div>
+      <div class="start-row">
+        <h3>Your repo's settings</h3>
+        <button class="copy" data-copy='{ "tracker": "github" }'><b>{ "tracker": "github" }</b><span class="hint">copy</span></button>
+        <p>Save as <code>.claude/sdlc.json</code> in your repo. Sets where tickets live: <code>file</code>, <code>jira</code>, <code>linear</code>, <code>github</code> or <code>sous</code>. It can also set your project, board and preferred skills. <a href="https://github.com/danielstclair/sdlc-kit/blob/main/docs/reference.md#optional-config">All settings</a></p>
+      </div>
+      <div class="start-row">
+        <h3>Guards to switch on or off</h3>
+        <button class="copy" data-copy='/guards on review'><b>/guards on review</b><span class="hint">copy</span></button>
+        <p><code>review</code> blocks merging unreviewed changes into protected branches. <code>asks</code> blocks merges that miss a condition you set. Both start off. <code>push</code>, <code>rebase</code>, <code>merge</code> and <code>files</code> limit unattended runs and start on. <code>/guards</code> lists them all.</p>
+      </div>
+    </div>
+    <p class="muted start-note">Commands are shown by their short names. In Claude Code the full name is <code>/sdlc-kit:sdlc</code>, and the other skills follow the same pattern. In Codex, pick the skill from the <code>$</code> picker.</p>
+
+    <h3 class="direct-title">Or run one step yourself</h3>
+    <p class="muted direct-lede"><code>/sdlc</code> runs many of these for you. Call one directly when you only need that part. Click a card for details.</p>
+    <div class="grid skills">
+      <h4 class="group">Tickets</h4>
       <div class="card">
         <button class="card-toggle" aria-expanded="false"><span class="q">A ticket to write for someone else</span><span class="cmd">/create-ticket</span><span class="blurb">Agent-ready, labeled for agent or human.</span><span class="plus" aria-hidden="true">+</span></button>
-        <div class="more"><div><p>Writes or updates a Jira, Linear, GitHub or Sous ticket that another agent could pick up cold: context, testable acceptance criteria, a test plan and file pointers. It first checks whether the work is already built, was rejected before, or whether the bug actually reproduces. Then it labels the ticket ready-for-agent or ready-for-human.</p></div></div>
+        <div class="more"><div><p>Writes or updates a local markdown, Jira, Linear, GitHub or Sous ticket that another agent could pick up cold: context, testable acceptance criteria, a test plan and file pointers. It first checks whether the work is already built, was rejected before, or whether the bug actually reproduces. Then it labels the ticket ready-for-agent or ready-for-human.</p></div></div>
       </div>
       <div class="card">
         <button class="card-toggle" aria-expanded="false"><span class="q">A ticket you want summarized</span><span class="cmd">/fetch-ticket</span><span class="blurb">The ticket, distilled into your session.</span><span class="plus" aria-hidden="true">+</span></button>
-        <div class="more"><div><p>Fetches one Jira, Linear, GitHub or Sous ticket and brings its summary, acceptance criteria, comments and links into the conversation. If the ticket hasn't been started, it moves it to In Progress. <code>implement</code> uses it under the hood.</p></div></div>
+        <div class="more"><div><p>Fetches one local markdown, Jira, Linear, GitHub or Sous ticket and brings its summary, acceptance criteria, comments and links into the conversation. It only reads. <code>implement</code> uses it under the hood with <code>--start</code>, which also moves a ticket that hasn't been started to In Progress.</p></div></div>
       </div>
+      <h4 class="group">Code</h4>
       <div class="card">
         <button class="card-toggle" aria-expanded="false"><span class="q">A ticket you want to code yourself</span><span class="cmd">/implement → /deliver</span><span class="blurb">Same steps, with your plan gate.</span><span class="plus" aria-hidden="true">+</span></button>
-        <div class="more"><div><p><code>implement</code> takes a ticket to a local commit: fetch, branch, a plan you approve, test-first code, a self-review backed by evidence, and a black-box proof. <code>deliver</code> runs the repo's tests, lint and typecheck, then commits, pushes, opens the PR and hands it to <code>check-pr</code>. Add <code>--worktree</code> to keep your main checkout untouched.</p></div></div>
+        <div class="more"><div><p><code>implement</code> takes a ticket to a local commit: fetch, branch, a plan you approve, test-first code, a self-review backed by evidence, and a black-box proof. <code>deliver</code> runs the repo's tests, lint and typecheck, reviews the diff, then commits, pushes, opens the PR and hands it to <code>check-pr</code>. Add <code>--worktree</code> to keep your main checkout untouched.</p></div></div>
       </div>
       <div class="card">
         <button class="card-toggle" aria-expanded="false"><span class="q">A change you want to see working</span><span class="cmd">/prove-it</span><span class="blurb">Black-box proof, with evidence.</span><span class="plus" aria-hidden="true">+</span></button>
         <div class="more"><div><p>A fresh prover agent exercises the change the way it will be used, without seeing how it was built. It first looks for how the repo already verifies changes: a verification skill, the docs, scripts, CI and recent PRs' test plans. Then it drives the change: a Playwright spec with video for UI, a dry run for workflows, a local server or an approved QA deploy for APIs. Videos, logs and the script it ran land in an evidence folder. A change with nothing to observe gets an honest "no proof" instead of a weak one. A passing spec that guards an uncovered, costly-to-break flow is added to the repo's e2e suite. <code>implement</code> and <code>agent-team</code> run it for you.</p></div></div>
       </div>
+      <div class="card">
+        <button class="card-toggle" aria-expanded="false"><span class="q">A diff to review</span><span class="cmd">/review [quick|standard|deep]</span><span class="blurb">Correctness, standards, spec, security.</span><span class="plus" aria-hidden="true">+</span></button>
+        <div class="more"><div><p>Reviews a diff at three depths. <b>quick</b> checks correctness. <b>standard</b> adds the repo's standards and the ticket's spec, and verifies each finding. <b>deep</b> adds security, blast radius and extra lenses. <code>--focus</code> adds a lens such as performance or accessibility, <code>--comment</code> drafts a pending GitHub review that only you see until you submit it, and <code>--fix</code> hands findings to <code>implement</code>.</p></div></div>
+      </div>
+      <h4 class="group">Pull requests</h4>
       <div class="card">
         <button class="card-toggle" aria-expanded="false"><span class="q">A PR with red CI</span><span class="cmd">/check-pr</span><span class="blurb">Watches CI and fixes failures.</span><span class="plus" aria-hidden="true">+</span></button>
         <div class="more"><div><p>Watches a PR's CI until it's green. It fixes failures the diff caused using the project's own tooling, escalating from Sonnet to Opus when a fix doesn't hold. It reports failures the diff didn't cause without touching them. Works with any GitHub repo and CI provider, and passes open review comments to <code>pr-feedback</code>.</p></div></div>
@@ -479,22 +540,28 @@ footer .wrap { display: flex; justify-content: space-between; gap: 16px; flex-wr
         <div class="more"><div><p>Collects unresolved review comments from bots and humans and checks each one against the code before acting on it. You approve once, on a table of verdicts, when a human commented; bot-only feedback applies the defaults. Approved fixes go through <code>implement</code>, then it pushes and replies on the PR.</p></div></div>
       </div>
       <div class="card">
-        <button class="card-toggle" aria-expanded="false"><span class="q">A diff to review</span><span class="cmd">/review [quick|standard|deep]</span><span class="blurb">Correctness, standards, spec, security.</span><span class="plus" aria-hidden="true">+</span></button>
-        <div class="more"><div><p>Reviews a diff at three depths. <b>quick</b> checks correctness. <b>standard</b> adds the repo's standards and the ticket's spec, and verifies each finding. <b>deep</b> adds security, blast radius and extra lenses. <code>--focus</code> adds a lens such as performance or accessibility, <code>--comment</code> drafts a pending GitHub review that only you see until you submit it, and <code>--fix</code> hands findings to <code>implement</code>.</p></div></div>
-      </div>
-      <div class="card">
         <button class="card-toggle" aria-expanded="false"><span class="q">Someone else's PR, before you read it</span><span class="cmd">/pre-review</span><span class="blurb">A first pass and a review brief for Sous.</span><span class="plus" aria-hidden="true">+</span></button>
         <div class="more"><div><p>Makes a headless first pass over a pull request for the Sous app. It marks each file focus, skim or skip, drafts line comments for real problems, and saves a review brief. It never submits a review, and on high-risk PRs it suggests running <code>review deep</code>.</p></div></div>
       </div>
       <div class="card">
-        <button class="card-toggle" aria-expanded="false"><span class="q">A green, approved PR</span><span class="cmd">/release</span><span class="blurb">Merge, then watch prod.</span><span class="plus" aria-hidden="true">+</span></button>
-        <div class="more"><div><p>Merges a PR through the merge queue or a squash, then watches post-merge CI/CD and the app's Grafana signals. If everything holds, it moves the ticket to done. On a regression it reports what it saw and offers an investigation or a Slack draft. Only runs when you type it.</p></div></div>
+        <button class="card-toggle" aria-expanded="false"><span class="q">Green, approved PRs</span><span class="cmd">/release</span><span class="blurb">Merge, then watch prod.</span><span class="plus" aria-hidden="true">+</span></button>
+        <div class="more"><div><p>Takes one PR, several, or <code>--ready</code> for all of yours that are ready. It first reviews only the commits that haven't been reviewed yet; high-severity findings block, the rest go to a follow-up issue. <code>--no-review</code> skips that when you ask for it. Then it merges through the merge queue or a squash, stacked PRs in order, and watches post-merge CI/CD and the app's Grafana signals. If everything holds, it moves the tickets to done. On a regression it reports what it saw and offers an investigation or a Slack draft. Only runs when you ask for a release or merge.</p></div></div>
+      </div>
+      <h4 class="group">No ticket needed</h4>
+      <div class="card">
+        <button class="card-toggle" aria-expanded="false"><span class="q">Research, a spike, or work with no ticket or PR</span><span class="cmd">/agent-team</span><span class="blurb">A brigade of agents, with check-ins or fully away.</span><span class="plus" aria-hidden="true">+</span></button>
+        <div class="more"><div><p>For research, a spike, or work that needs no ticket or PR. Your session acts as chef and hands slices to a tester, implementer, verifier, prover, consultant and scout. After the verifier passes, the prover runs the change the way a user would. It checks in at findings, plan, scope change and done, or runs unattended with <code>--away</code>. Its away guard covers only the session that started it, so your other sessions in the same repo work as normal.</p></div></div>
+      </div>
+      <div class="card">
+        <button class="card-toggle" aria-expanded="false"><span class="q">Does the app hold up in use?</span><span class="cmd">/taste-test</span><span class="blurb">Map every journey, find the broken branches.</span><span class="plus" aria-hidden="true">+</span></button>
+        <div class="more"><div><p>Audits a feature or a whole app the way a user meets it. It maps each journey and its side branches, checks function, usability and accessibility, and says what it could not verify. Results live in the project's <code>.audits/</code>, so the next run shows what regressed and what got fixed, and <code>report.html</code> gives you an ordered action plan. It only changes code when you ask for <code>fix</code>.</p></div></div>
       </div>
       <div class="card">
         <button class="card-toggle" aria-expanded="false"><span class="q">No idea what to do next</span><span class="cmd">/daily-triage</span><span class="blurb">At most 3 picks for right now.</span><span class="plus" aria-hidden="true">+</span></button>
         <div class="more"><div><p>Looks across review requests, your PRs, assigned issues, factory runs, Sous tasks and planning files, and picks at most three things to work on now. It's read-only and runs unattended, so it's safe to run any time.</p></div></div>
       </div>
     </div>
+    <p class="muted start-note"><code>implement</code>, <code>fetch-ticket</code>, <code>check-pr</code>, <code>pr-feedback</code> and <code>release</code> use the current branch's ticket or PR when you don't name one.</p>
   </div>
 </section>
 
@@ -513,10 +580,14 @@ footer .wrap { display: flex; justify-content: space-between; gap: 16px; flex-wr
     </div>
     <p class="muted" style="font-size:14px;margin-top:14px">The live dashboard runs on <code>127.0.0.1:7433</code>. <code>/sdlc status</code>, <code>retry KEY</code>, <code>cancel KEY</code>, <code>clear</code>, <code>resume</code> and <code>away off</code> manage the queue. Ready and cancelled runs move to History after a day; ones that need you stay put.</p>
 
+    <div class="cast-title">Or leave it running</div>
+    <p class="muted" style="margin-top:0"><code>/sdlc on</code> turns the queue into a software factory for the repo you are in. A background session looks every 15 minutes for tickets you labelled <code>factory-ready</code>, takes two at a time to ready PRs, moves their cards when you use a GitHub Projects board, and drains itself after three in a row need you. <code>/sdlc off</code> finishes what is running and leaves nothing behind. It merges only if you turn on <code>/sdlc merge on</code>. <code>/sdlc pick</code> fills its queue: it checks open tickets against the code, and labels the ones you choose.</p>
+
     <div class="cast-title">The brigade</div>
     <div class="cast reveal">
       <div class="who"><span class="role" style="color:var(--gate)">chef</span><span class="model">your session</span><p>Runs the queue and the throttle, and makes the judgment calls.</p></div>
-      <div class="who"><span class="role" style="color:var(--auto)">cook</span><span class="model">Sonnet</span><p>One per ticket. Runs <code>sdlc</code> end to end.</p></div>
+      <div class="who"><span class="role" style="color:var(--dim)">scoper</span><span class="model">Opus · read-only</span><p>Checks that a factory ticket is still needed and decided, then writes the brief the cook works from.</p></div>
+      <div class="who"><span class="role" style="color:var(--auto)">cook</span><span class="model">Opus / Sonnet</span><p>One per ticket. Runs <code>sdlc</code> end to end.</p></div>
       <div class="who"><span class="role" style="color:var(--info)">expo</span><span class="model">Opus · read-only</span><p>Checks the diff against the ticket without seeing the cook's reasoning. Each finding comes with a repro.</p></div>
     </div>
 
@@ -525,6 +596,7 @@ footer .wrap { display: flex; justify-content: space-between; gap: 16px; flex-wr
       <div class="who"><span class="role">tester</span><span class="model">Sonnet</span><p>Writes failing tests from the spec alone.</p></div>
       <div class="who"><span class="role">implementer</span><span class="model">Sonnet</span><p>Makes those tests pass.</p></div>
       <div class="who"><span class="role">verifier</span><span class="model">Sonnet / Opus</span><p>Checks the result against the brief with fresh eyes.</p></div>
+      <div class="who"><span class="role">prover</span><span class="model">Sonnet / Opus</span><p>Runs the change the way a user would and keeps the evidence.</p></div>
       <div class="who"><span class="role">consultant</span><span class="model">Opus</span><p>Answers how-questions and passes the real decisions to you.</p></div>
       <div class="who"><span class="role">scout</span><span class="model">Haiku</span><p>Fast read-only <code>file:line</code> lookups.</p></div>
     </div>
@@ -535,13 +607,16 @@ footer .wrap { display: flex; justify-content: space-between; gap: 16px; flex-wr
   <div class="wrap">
     <div class="eyebrow">Guardrails</div>
     <h2>Unattended doesn't mean unchecked.</h2>
-    <p class="lede">A guard hook watches every factory run and every <code>/sdlc chain</code> run. It enforces your repo's own <code>.claude/settings.json</code> rules and logs every command it blocks. In <code>agent-team --away</code> it also blocks pushes and new PRs.</p>
+    <p class="lede">A guard hook watches every factory run and every <code>/sdlc chain</code> run. It enforces your repo's own <code>.claude/settings.json</code> rules and logs every command it blocks. In <code>agent-team --away</code> it also blocks pushes and new PRs. In Claude Code these guards belong to the session that started the run: another session in the same repo can push, open and release PRs as normal. Only a factory run's own ticket branch stays guarded for every session.</p>
     <div class="guards reveal">
-      <div class="guard"><span class="x">✕</span><span>Never <b>merges</b> on its own; <code>release</code> must be typed</span></div>
+      <div class="guard"><span class="x">✕</span><span>Never <b>merges</b> on its own; <code>release</code> runs only when you ask</span></div>
       <div class="guard"><span class="x">✕</span><span>No <b>rebases</b> or <b>force pushes</b>. It merges the base branch instead</span></div>
       <div class="guard"><span class="x">✕</span><span>No pushes to <b>main</b>, <b>master</b> or <b>dev</b></span></div>
       <div class="guard"><span class="x">✕</span><span>No edits to <b>.env*</b> or CI workflows unless the ticket points at them</span></div>
       <div class="guard"><span class="x">✕</span><span>Proofs never touch <b>production</b>; QA deploys need the repo's or your permission</span></div>
+      <div class="guard"><span class="x">✕</span><span>Switch on the <b>review</b> guard and no session merges to the default or a protected branch without a review of the current change</span></div>
+      <div class="guard"><span class="ok">✓</span><span>An <b>asks ledger</b> keeps your instructions word for word and checks their conditions before a merge or release</span></div>
+      <div class="guard"><span class="ok">✓</span><span>Every guard has a <b>switch</b>: <code>/guards on review</code>, <code>/guards off all</code></span></div>
       <div class="guard"><span class="ok">✓</span><span><b>Permission prompts</b> still come to you</span></div>
       <div class="guard"><span class="ok">✓</span><span><b>Hard stops</b> notify you with the blocker and a suggested fix</span></div>
     </div>
@@ -556,6 +631,7 @@ footer .wrap { display: flex; justify-content: space-between; gap: 16px; flex-wr
       <div role="tablist">
         <button role="tab" aria-selected="true" aria-controls="t-claude" id="b-claude">Claude Code</button>
         <button role="tab" aria-selected="false" aria-controls="t-codex" id="b-codex">Codex</button>
+        <button role="tab" aria-selected="false" aria-controls="t-agy" id="b-agy">Antigravity</button>
       </div>
       <div role="tabpanel" id="t-claude" aria-labelledby="b-claude">
 <pre>/plugin marketplace add danielstclair/sdlc-kit
@@ -563,18 +639,24 @@ footer .wrap { display: flex; justify-content: space-between; gap: 16px; flex-wr
         <p>Remove any loose copies of these skills or hooks from <code>~/.claude</code> first, or the hooks will fire twice.</p>
       </div>
       <div role="tabpanel" id="t-codex" aria-labelledby="b-codex" hidden>
-<pre>codex plugin marketplace add /absolute/path/to/sdlc-kit
+<pre>codex plugin marketplace add danielstclair/sdlc-kit
 codex plugin add sdlc-kit@sdlc-kit</pre>
         <p>Pick <b>sdlc</b> from the <code>$</code> skill picker. <code>agent-team --away</code> is Claude Code only.</p>
+      </div>
+      <div role="tabpanel" id="t-agy" aria-labelledby="b-agy" hidden>
+<pre>git clone https://github.com/danielstclair/sdlc-kit
+agy plugin install "$PWD/sdlc-kit"</pre>
+        <p>Type <code>/sdlc</code>, <code>/review</code> and the rest directly. Hooks and subagents install with the plugin.</p>
       </div>
     </div>
     <div class="req">
       <div><code>gh</code> (authed), <code>jq</code>, <code>node</code></div>
+      <div>Markdown tickets: nothing else</div>
       <div>Jira: <code>acli</code> + Atlassian MCP</div>
       <div>Linear: Linear MCP</div>
       <div>Sous: <code>sous</code> CLI + MCP</div>
       <div>Grafana MCP for <code>release</code></div>
-      <div>macOS + <code>python3</code> for the factory dashboard</div>
+      <div><code>python3</code> for the factory dashboard</div>
     </div>
   </div>
 </section>
@@ -582,7 +664,7 @@ codex plugin add sdlc-kit@sdlc-kit</pre>
 <footer>
   <div class="wrap">
     <span>sdlc-kit · <a href="https://github.com/danielstclair/sdlc-kit">github.com/danielstclair/sdlc-kit</a></span>
-    <span>Works with Jira, Linear, GitHub issues and Sous</span>
+    <span>Works with markdown tickets, Jira, Linear, GitHub issues and Sous</span>
   </div>
 </footer>
 

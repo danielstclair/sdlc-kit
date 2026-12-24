@@ -1,5 +1,16 @@
 # shellcheck shell=bash
-# Shared by guard.sh, on-pr-create.sh, preflight.sh, agent-team/away.sh and sdlc/chain/run.sh. Source it; it defines functions only.
+# Shared by guard.sh, on-pr-create.sh, preflight.sh, agent-team/away.sh, sdlc/chain/run.sh,
+# merge-gate.sh, guards/guards.sh, factory/run.sh and daily-triage/gather.sh. Source it; it defines functions only.
+
+guard_switches() { echo "${SDLC_KIT_HOME:-$HOME/.claude/sdlc-kit}/guards"; }
+
+guard_profile() { cat "$(guard_switches)/profile" 2>/dev/null || echo relaxed; }
+
+guard_on() {
+  local value
+  value="$(cat "$(guard_switches)/$1" 2>/dev/null)"
+  case "$1" in asks|review) [ "$value" = on ] ;; *) [ "$value" != off ] ;; esac
+}
 
 # Directory a tool call acts on. In-session sdlc-factory workers share the parent session's cwd,
 # so the repo comes from a tool's dir flag (`git -C`, `npm --prefix`, `yarn --cwd`, `cargo --manifest-path`, …),
@@ -34,6 +45,15 @@ main_checkout() {
   fi
 }
 
+origin_repo() { git -C "$1" remote get-url origin 2>/dev/null | sed -E 's#^.*[:/]([^/]+/[^/]+)$#\1#; s#\.git$##'; }
+
+sous_project() {
+  local project
+  project=$(bash "$(dirname "${BASH_SOURCE[0]}")/config.sh" "$1" --repo .sous.project 2>/dev/null)
+  [ -n "$project" ] || project=$(sed -nE 's/^[-* ]*Sous project:[* ]*([A-Z0-9]+).*/\1/p' "$1/AGENTS.md" "$1/CLAUDE.md" 2>/dev/null | head -1)
+  echo "$project"
+}
+
 branch_key() { git -C "$1" rev-parse --abbrev-ref HEAD 2>/dev/null | grep -oE '[A-Z]+-[0-9]+' | head -1; }
 
 # Does a Claude Code permission rule body (inside `Bash(...)`) match a command?
@@ -63,18 +83,37 @@ segments() {
 }
 
 repo_marker() {
-  local common
+  local common session=${3:-} marker owner
   common="$(git -C "$1" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)"
   [ -n "$common" ] || return 0
   # shellcheck disable=SC2086
-  grep -lxF "$common" "${SDLC_GUARD_DIR:-/tmp/sdlc-guard}"/$2 2>/dev/null | head -1
+  while IFS= read -r marker; do
+    owner="$(sed -n 2p "$marker")"
+    if [ -z "$owner" ] || [ -z "$session" ] || [ "$owner" = "$session" ]; then echo "$marker"; return 0; fi
+  done < <(grep -lxF "$common" "${SDLC_GUARD_DIR:-/tmp/sdlc-guard}"/$2 2>/dev/null)
+}
+
+# The factory marker of the repo a gh command names, when the run is this session's and the cwd is some other repo.
+named_repo_marker() {
+  local named marker owner url
+  named=$(grep -oE '(--repo[ =]|-R +|repos/|github\.com/)[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+' <<<"$1" | sed -E 's#^(--repo[ =]|-R +|repos/|github\.com/)##')
+  [ -n "$named" ] && [ -n "$2" ] || return 0
+  for marker in "${SDLC_GUARD_DIR:-/tmp/sdlc-guard}"/factory-*.run; do
+    [ -f "$marker" ] || continue
+    owner="$(sed -n 2p "$marker")"
+    [ "$owner" = "$2" ] || continue
+    url="$(git --git-dir="$(head -1 "$marker")" remote get-url origin 2>/dev/null)"
+    url="$(sed -E 's#\.git/?$##; s#^.*[:/]([^/]+/[^/]+)$#\1#' <<<"$url")"
+    grep -qixF -- "${url:-none}" <<<"$named" && { echo "$marker"; return 0; }
+  done
+  return 0
 }
 
 arm_marker() {
   local g="${SDLC_GUARD_DIR:-/tmp/sdlc-guard}" common
   common="$(git -C "$2" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || { echo "$2 is not a git repo" >&2; return 1; }
   mkdir -p "$g"
-  echo "$common" > "$g/$1"
+  printf '%s\n' "$common" ${CLAUDE_CODE_SESSION_ID:+"$CLAUDE_CODE_SESSION_ID"} > "$g/$1"
   echo "$g/$1"
 }
 

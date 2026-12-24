@@ -1,27 +1,46 @@
 #!/usr/bin/env bash
-# PreToolUse hook (every session, attended or not): before a PR merge (`gh pr merge`, `gh api …/pulls/N/merge`,
-# release/merge.sh --head, a GraphQL merge or enqueue mutation) it denies when
-#   1. `asks.sh check merge <owner/repo#N> --sha <head>` reports an unmet condition or a prohibition, or
-#   2. the PR merges into the repo's default branch or a protected branch and no review marker
+# PreToolUse hook: before a PR merge (`gh pr merge`, `gh api …/pulls/N/merge`, release/merge.sh --head, a GraphQL merge
+# or enqueue mutation) it denies when
+#   1. the `asks` guard is on and `asks.sh check merge <owner/repo#N> --sha <head>` reports an unmet condition or a prohibition, or
+#   2. the `review` guard is on, the PR merges into the repo's default branch or a protected branch, and no review marker
 #      (review/reviewed.sh) covers the PR's current head over the whole range since the merge base, or the same
 #      change (patch-id) at an earlier head, as after a rebase.
-# Fails closed: a merge whose PR can't be resolved is denied. Silent for every other command.
-# Override, for the user only: start Claude Code with SDLC_MERGE_GATE=off in its environment (a tool call can't set it),
-# or merge on GitHub or from your own terminal.
+# Both are off until the user switches them on (guards/guards.sh). With either on it fails closed: a merge whose PR can't
+# be resolved is denied. Silent for every other command. SDLC_MERGE_GATE=off in the client's environment turns both off
+# for that session.
 
 set -uo pipefail
 . "$(dirname "$0")/lib.sh"
 here="$(cd "$(dirname "$0")" && pwd)"
 
+runtime="${1:-claude}"
+allow() {
+  [ "$runtime" = agy ] && echo '{}'
+  exit 0
+}
 input="$(cat)"
-[ "$(jq -r '.tool_name' <<<"$input")" = Bash ] || exit 0
-cmd="$(jq -r '.tool_input.command // ""' <<<"$input")"
-cwd="$(jq -r '.cwd // "."' <<<"$input")"
+[ "${SDLC_MERGE_GATE:-}" = off ] && allow
+guard_on asks || guard_on review || allow
+if [ "$runtime" = agy ]; then
+  [ "$(jq -r '.toolCall.name // ""' <<<"$input" 2>/dev/null || true)" = run_command ] || allow
+  cmd="$(jq -r '.toolCall.args.CommandLine // ""' <<<"$input" 2>/dev/null || true)"
+  cwd="$(jq -r '.cwd // .workspacePaths[0] // "."' <<<"$input" 2>/dev/null || echo .)"
+else
+  [ "$(jq -r '.tool_name' <<<"$input")" = Bash ] || allow
+  cmd="$(jq -r '.tool_input.command // ""' <<<"$input")"
+  cwd="$(jq -r '.cwd // "."' <<<"$input")"
+fi
 
 deny() {
-  jq -cn --arg r "sdlc-kit merge gate: $1
-Stop and tell the user what is unmet. Only the user can override: they merge it themselves, or restart Claude Code with SDLC_MERGE_GATE=off." \
-    '{hookSpecificOutput:{hookEventName:"PreToolUse",permissionDecision:"deny",permissionDecisionReason:$r}}'
+  if [ "$runtime" = agy ]; then
+    jq -cn --arg r "sdlc-kit merge gate: $1
+Stop and tell the user what is unmet. Only the user can override: they switch the guard off (/sdlc-kit:guards; never do that unasked), merge it themselves, or restart Antigravity with SDLC_MERGE_GATE=off." \
+      '{decision:"deny",reason:$r}'
+  else
+    jq -cn --arg r "sdlc-kit merge gate: $1
+Stop and tell the user what is unmet. Only the user can override: they switch the guard off (/sdlc-kit:guards; never do that unasked), merge it themselves, or restart Claude Code with SDLC_MERGE_GATE=off." \
+      '{hookSpecificOutput:{hookEventName:"PreToolUse",permissionDecision:"deny",permissionDecisionReason:$r}}'
+  fi
   exit 0
 }
 
@@ -45,25 +64,30 @@ elif grep -qE 'gh +pr +merge' <<<"$stripped"; then
     prev=$tok
   done
 elif grep -qE 'gh +api +graphql' <<<"$stripped" && grep -qE 'mergePullRequest|enqueuePullRequest' <<<"$cmd"; then
-  [ "${SDLC_MERGE_GATE:-}" = off ] && exit 0
   deny "a GraphQL merge can't be checked against the asks ledger or a review. Merge with gh pr merge <N> --repo <owner/repo> instead."
 else
-  exit 0
+  allow
 fi
-[ "${SDLC_MERGE_GATE:-}" = off ] && exit 0
 
 [ -n "$sel" ] || repo=""
-pr="$(cd "$(target_dir "$cwd" "$cmd" "")" 2>/dev/null && gh pr view ${sel:+"$sel"} ${repo:+--repo "$repo"} --json number,url,headRefOid,baseRefName 2>/dev/null)"
+pr=""
+if [ -n "$repo" ] && [[ $sel =~ ^[0-9]+$ ]]; then
+  pr="$(gh api "repos/$repo/pulls/$sel" --jq '{number,url:.html_url,headRefOid:.head.sha,baseRefName:.base.ref}' 2>/dev/null || true)"
+fi
+if [ -z "$pr" ]; then
+  pr="$(cd "$(target_dir "$cwd" "$cmd" "")" 2>/dev/null && gh pr view ${sel:+"$sel"} ${repo:+--repo "$repo"} --json number,url,headRefOid,baseRefName 2>/dev/null || true)"
+fi
 [ -n "$pr" ] || deny "could not resolve the PR this merges (${repo:-no repo}${sel:+ $sel}); the gate can't check it."
 n="$(jq -r .number <<<"$pr")" head="$(jq -r .headRefOid <<<"$pr")" base="$(jq -r .baseRefName <<<"$pr")"
 repo="$(jq -r '.url | capture("github\\.com/(?<r>[^/]+/[^/]+)/pull/").r' <<<"$pr")"
 target="$repo#$n"
 
-if ! asks="$(bash "$here/asks.sh" check merge "$target" --sha "$head" 2>&1)"; then
+if guard_on asks && ! asks="$(bash "$here/asks.sh" check merge "$target" --sha "$head" 2>&1)"; then
   deny "the user's asks put conditions on merging $target that are not met at head ${head:0:7}:
 $asks"
 fi
 
+guard_on review || allow
 default="$(gh api "repos/$repo" --jq .default_branch 2>/dev/null)"
 protected="$(gh api "repos/$repo/branches/$base" --jq .protected 2>/dev/null)"
 if [ "$base" = "$default" ] || [ "$protected" = true ] || [ -z "$default" ]; then
@@ -75,4 +99,4 @@ if [ "$base" = "$default" ] || [ "$protected" = true ] || [ -z "$default" ]; the
   [ "$high" = 0 ] ||
     deny "$target's review left $high high-severity finding(s) open. Fix them, then review again (/sdlc-kit:review on $target)."
 fi
-exit 0
+allow

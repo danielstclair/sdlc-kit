@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Find the shortest path from a blocker back to work.">
+  <title>Troubleshooting · sdlc-kit</title>
+  <link rel="stylesheet" href="guide.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="site-header">
+    <div class="wrap">
+      <a class="brand" href="../">sdlc<span>-kit</span></a>
+      <nav aria-label="Site">
+        <a href="../">Overview</a>
+        <a href="./" aria-current="page">Docs</a>
+        <a href="https://github.com/danielstclair/sdlc-kit">GitHub</a>
+      </nav>
+    </div>
+  </header>
+  <div class="wrap layout">
+    <aside>
+      <nav class="contents" aria-label="Documentation">
+        <p class="eyebrow">Documentation</p>
+        <ul>
+          <li><a href="./">Start here</a></li>
+          <li><a href="sdlc.html">SDLC modes</a></li>
+          <li><a href="tickets.html">Tickets &amp; implementation</a></li>
+          <li><a href="pull-requests.html">Pull requests &amp; release</a></li>
+          <li><a href="exploration.html">Exploration &amp; triage</a></li>
+          <li><a href="factory.html">Factory &amp; dashboard</a></li>
+          <li><a href="guards.html">Guards &amp; approvals</a></li>
+          <li><a href="trackers.html">Trackers &amp; configuration</a></li>
+          <li><a href="troubleshooting.html" aria-current="page">Troubleshooting</a></li>
+          <li><a href="reference.html">Reference</a></li>
+        </ul>
+      </nav>
+    </aside>
+    <main id="main" tabindex="-1">
+      <div class="intro">
+        <p class="eyebrow">Documentation / Troubleshooting</p>
+        <h1>Troubleshooting</h1>
+        <p class="lede">Find the shortest path from a blocker back to work.</p>
+      </div>
+
+      <section aria-labelledby="common">
+        <h2 id="common">Common blockers</h2>
+        <dl class="commands">
+          <dt>The skill doesn’t show up</dt><dd>Start a new session and check <a href="./#install">your client’s invocation style</a>. In Claude Code, use the namespaced skill when names collide.</dd>
+          <dt>The wrong tracker was picked</dt><dd>Look for <code>tracker: … (source)</code> in preflight. Check <code>SDLC_TRACKER</code> and <a href="https://github.com/danielstclair/sdlc-kit/blob/main/docs/reference.md#trackers">auto-detection</a> before changing repo config.</dd>
+          <dt>A ticket won’t pass the check</dt><dd>Use the <a href="https://github.com/danielstclair/sdlc-kit/blob/main/skills/create-ticket/template.md">ticket template</a>. Name the repo, write observable criteria, and give each criterion a test and a runnable test command.</dd>
+          <dt>The factory isn’t picking up tickets</dt><dd>Run <code>/sdlc status</code>. Check that the repo is watched, the issue has <code>factory-ready</code>, and its card is in the ready column if using a project board.</dd>
+          <dt>A factory run says needs-you</dt><dd>Answer it from any session: <code>/sdlc tell KEY "…"</code>. If the reply says nothing is running to read it, use <code>/sdlc on</code>. See <a href="factory.html#messages">Talk to a run</a>.</dd>
+          <dt>CI or review is still blocked</dt><dd>Read <strong>Needs you</strong> in the handoff. Resolve permissions or missing inputs, or use <a href="pull-requests.html#check-pr">check-pr</a> or <a href="pull-requests.html#pr-feedback">pr-feedback</a> to rerun just that part.</dd>
+        </dl>
+      </section>
+    </main>
+  </div>
+  <footer class="wrap"><a href="../">Back to the landing page</a> · <a href="https://github.com/danielstclair/sdlc-kit/tree/main/docs/guide">Docs source on GitHub</a></footer>
+</body>
+</html>

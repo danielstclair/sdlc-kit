@@ -1,6 +1,6 @@
 # Reference
 
-Everything the [README](../README.md) leaves out: install variants, stack discovery, agents, hooks and guards, Codex details, prerequisites, trackers, the skills map, config, tests and eval coverage, updating.
+Everything the [README](../README.md) leaves out: install variants, stack discovery, agents, hooks and guards, Codex and Antigravity details, prerequisites, trackers, the skills map, config, tests and eval coverage, updating.
 
 ## Install
 
@@ -12,7 +12,7 @@ Claude Code, from GitHub or a local checkout:
 /plugin install sdlc-kit@sdlc-kit
 ```
 
-If you already have loose copies of any of these skills in `~/.claude/skills`, or the guard / on-pr-create hooks in `~/.claude/settings.json`, remove them first, or the hooks fire twice. Codex is under [Codex](#codex).
+If you already have loose copies of any of these skills in `~/.claude/skills`, or the guard / on-pr-create hooks in `~/.claude/settings.json`, remove them first, or the hooks fire twice. Codex is under [Codex](#codex); Antigravity is under [Antigravity](#antigravity).
 
 ## Stack discovery
 
@@ -22,7 +22,8 @@ sdlc-kit works with any stack. Test, lint, typecheck and build commands come fro
 
 Agents (`agents/`, used by `sdlc` factory mode), a kitchen brigade:
 - **Chef**: the session running `/sdlc KEY KEY…`. Queue, throttle, gates, judgment calls.
-- `cook` (Sonnet): one per ticket (`cook-<KEY>`), runs `sdlc` end to end.
+- `cook` (Opus; Sonnet when the scoper says so): one per ticket (`cook-<KEY>`), runs `sdlc` end to end.
+- `scoper` (Opus; read-only): factory switch and `/sdlc pick`. Checks one ticket against the base branch before anyone cooks it: still needed, clear, one PR in size. Writes the brief the cook works from (criteria, interface, steps, traps, proof), aiming for one a Sonnet cook could ship from. Names the cook's model: Opus, or Sonnet for small routine work with a quick check on every step.
 - `expo` (Opus; Read/Grep/Glob only): the expediter (`expo-<KEY>`). Once per run, after the first PR, checks the diff against the ticket with no view of the cook's reasoning; each finding carries a repro. A PR whose diff changes after that check is flagged `expo-stale`. Its findings reach the cook's `pr-feedback` as items to verify, never as orders, and are counted in the handoff's `expo` block.
 
 agent-team brigade (`agents/`, used by `/agent-team`; the session running it is the chef):
@@ -35,15 +36,50 @@ agent-team brigade (`agents/`, used by `/agent-team`; the session running it is 
 
 ## Hooks and guards
 
+Every guard has a switch, machine-wide and live from the next tool call: `/sdlc-kit:guards` shows them, `/sdlc-kit:guards off push rebase`, `on review`, `off all`, `relaxed`, `strict` and `reset` change them (or run `skills/guards/guards.sh` from a terminal). By default nothing blocks an attended session: `asks` and `review` (the merge gate) are off, and `merge`, `pr`, `push`, `rebase`, `files` and `rules` only act while an unattended run is armed. A run can't switch its own guards off. [What each one blocks](../skills/guards/SKILL.md).
+
 Hooks (auto-registered):
-- `PreToolUse` `sdlc/guard.sh` — in `agent-team` away mode (`agent-team/away.sh on`) blocks push, PR create and merge in that repo and its worktrees (`--allow-branch-push` lets exactly `git push [-u] origin team/<slug>` through, for a QA deploy the user authorized); during `sdlc` factory runs blocks merges, rebases, force pushes, pushes to `main`/`master`/`dev`, `.env*` edits, and CI workflow edits, and applies the target repo's own `.claude/settings.json` Bash `deny`/`ask` rules (in factory away mode an `ask` rule denies; workers run under the parent session's settings); logs each denial to `/tmp/sdlc-guard/<KEY>.denied`.
-- `PreToolUse` `sdlc/merge-gate.sh` — in every session: denies a PR merge (`gh pr merge`, `gh api …/pulls/N/merge`, `release/merge.sh --head`, GraphQL merge mutations) when `sdlc/asks.sh check merge <owner/repo#N>` reports an unmet condition at the PR's head, or when the PR merges into the default or a protected branch with no `review` marker (`review/reviewed.sh`) for its current head over the whole range since the merge base, or for the same change (patch-id, whitespace included) at an earlier head, so a rebase whose hunks and context come through unchanged keeps the review; and while that review has high-severity findings open. Fails closed. Override (you, not the agent): start Claude Code with `SDLC_MERGE_GATE=off`, or merge on GitHub.
+- `PreToolUse` `sdlc/guard.sh` — in `agent-team` away mode (`agent-team/away.sh on`) blocks push, PR create and merge in that repo and its worktrees (`--allow-branch-push` lets exactly `git push [-u] origin team/<slug>` through, for a QA deploy the user authorized), only for the Claude Code session that armed it; during `sdlc` factory runs blocks merges, rebases, force pushes, pushes to `main`/`master`/`dev`, `.env*` edits, and CI workflow edits, and applies the target repo's own `.claude/settings.json` Bash `deny`/`ask` rules (in factory away mode the [guard profile](../skills/guards/SKILL.md#away-factory-runs-relaxed-or-strict) decides: `relaxed`, the default, goes on past `ask` rules, CI workflow edits and rebases of the run's own branch, `strict` denies them; workers run under the parent session's settings); logs each denial to `/tmp/sdlc-guard/<KEY>.denied`. Other sessions in the same repo push, open and release PRs as normal, except on a factory run's own ticket branch, which stays guarded for every session.
+- `PreToolUse` `sdlc/merge-gate.sh` — off until you switch on the `asks` or `review` guard; then, in every session, denies a PR merge (`gh pr merge`, `gh api …/pulls/N/merge`, `release/merge.sh --head`, GraphQL merge mutations) when (`asks`) `sdlc/asks.sh check merge <owner/repo#N>` reports an unmet condition at the PR's head, or when (`review`) the PR merges into the default or a protected branch with no `review` marker (`review/reviewed.sh`) for its current head over the whole range since the merge base, or for the same change (patch-id, whitespace included) at an earlier head, so a rebase whose hunks and context come through unchanged keeps the review; and while that review has high-severity findings open. `release` [reviews the commits not reviewed yet](../skills/release/SKILL.md#2-gate-precheck-every-pr) before it merges, or skips the review at that head when you pass `--no-review`. Fails closed. Override (you, not the agent): switch the guard off, start Claude Code with `SDLC_MERGE_GATE=off`, or merge on GitHub.
 - `SessionStart` (`resume`, `compact`) `sdlc/asks.sh hook` — re-injects the repo's open asks.
-- `PostToolUse` `check-pr/on-pr-create.sh` — after `gh pr create`, mentions `check-pr` in one line without asking (silent in factory runs).
+- `PostToolUse` `check-pr/on-pr-create.sh` — after `gh pr create`, mentions `check-pr` in one line without asking (silent in factory runs, and in the session running `/sdlc chain` or `agent-team --away`).
 
 Asks ledger: every skill records the user's instructions, constraints, prohibitions and approvals, verbatim and with their conditions, in `~/.claude/sdlc-kit/asks/<ledger>.json` (`sdlc/asks.sh`, see [sdlc § Asks](../skills/sdlc/SKILL.md#asks)), checks the ones that name the action and cover the target's repo before a merge, release, publish, delete or an unrequested push to a shared branch, and re-reads them after a resume or compaction.
 
 Autonomous runs (`/sdlc` after its gate, `/sdlc chain` after its gate, and every factory-mode worker): every gated skill those runs drive has a `## Unattended` section (`implement`'s lives in [`skills/implement/modes/unattended.md`](../skills/implement/modes/unattended.md)) with the fixed answer to each of its gates (`commit-messages` has no gates); permission prompts still go to you. `agent-team --away` follows its own `## Away mode`; `daily-triage` and `pre-review` always run unattended; `prove-it` runs unattended inside those runs, so its QA-deploy approval becomes "only when the ticket, your prompt or the repo allows it"; `release` and the factory-mode gate phase are attended. Scripts (`sdlc/preflight.sh`, `sdlc/patch-id.sh` (`… <KEY> proof` pins `prove-it` verdicts), `agent-team/away.sh`, `check-pr/ci.sh`, `implement/setup-deps.sh`, `fetch-ticket/adf.jq`) hold the shell logic so each Bash call is one plain command. Commands name their dir (`git -C`, `--prefix`), since a subagent's cwd resets. Runs never rebase (they merge `origin/<base>`). Each run ends with an `SDLC-HANDOFF` JSON line the factory turns into `ready` / `needs-you`; state lives in `~/.claude/sdlc-factory/`.
+
+## Software factory
+
+`/sdlc on` in a repo (or with paths) turns the factory on for it; `/sdlc off` drains it, `/sdlc off now` stops it at once, `/sdlc status` shows it. While on, one background Claude Code session named `sdlc-factory` looks every 15 minutes for open tickets labelled `factory-ready` in every watched repo, whatever its tracker, and runs them as factory-mode cooks under the [guards](#hooks-and-guards) with away mode on.
+
+- The label is your approval, and only you apply it. Jira tickets must also be assigned to you and name the repo in their Pointers.
+- `/sdlc pick` finds tickets for it: scopes up to 5 open unlabelled ones and labels those you choose. A ticket you label yourself is scoped when the factory takes it; a stale or unclear one ends `needs-you` before any code is written. `/sdlc retry KEY` runs a stale one anyway, and checks an unclear one again once you have answered its questions in the ticket.
+- Two runs at a time (`MAX=1` to `MAX=3` changes it). Three different tickets in a row that need you drain it. There is no daily limit.
+- `/sdlc merge on` lets it merge its own ready PRs, when checks, required approvals, your recorded asks and any guard you switched on allow it. Off by default. It does not cut versions or watch deploys; `release` does.
+- A run whose PR you merge or close yourself, or whose ticket you close, settles as `done` or `cancelled` at the next tick or `/sdlc status`.
+- State lives in `~/.claude/sdlc-factory`; [how it works](../skills/sdlc/factory.md#the-switch).
+
+### Talking to a run
+
+`/sdlc tell GH-136 "Blue, and keep the old flag"` answers a run or gives it more to do; `/sdlc tell chef "…"` talks to the factory itself. Plain words work too ("tell GH-136 and GH-197 to review, and if all good release"). From any other client, agent or terminal: `bash <plugin root>/skills/sdlc/factory/run.sh send GH-136 "…"`.
+
+- The factory wakes within seconds of a message; an unlucky one, sent while it is between listeners, waits for the next 15-minute tick. The reply shows in `/sdlc status`, on the dashboard and in `run.sh messages GH-136`.
+- A finished or blocked run goes on where it was, with its worktree, branch, PR and the conversation, even when the agent that worked on it is gone. It waits for a free slot like any other run.
+- Ask for a release in your own words, to a run or to the factory ("review it, and if all good ship it"), also while the run is still at work and without `/sdlc merge on`. The factory posts `Releasing GH-136 (<PR>) at 14:02:10. Say stop to cancel.`, waits two minutes, and merges when the PR's checks, required approvals, recorded asks and guards allow it. It asks back when it isn't sure what you meant.
+- Your newest word wins: "wait", "not yet" or "stop" ends a release, and takes a queued PR out of the merge queue. So does a run that stops with a question; answering it does not bring the release back, so say it again. "Hold everything" covers every run until you type `/sdlc merge on` or ask for a run's release.
+- `/sdlc release GH-136` skips the two minutes, not the checks. Neither cuts a version.
+- In a repo with a merge queue the run ends `done` once GitHub has merged the PR. If GitHub takes it out of the queue, the run says so, puts it back once, and then asks you.
+- With no factory and no session running it, a message is kept, and you are told so: `/sdlc on`, or `/sdlc resume` in a session, delivers it.
+- `needs-you` always names what it needs, and posts it as a question. A repo with no CI is not a blocker, only a warning.
+- An answer given to a Sous question inside the Sous app does not reach the run yet: use `/sdlc tell`.
+
+### First run
+
+1. Set the repo's tracker in the [sdlc config](#sdlc-config), for GitHub `{ "tracker": "github" }`, plus `github.project` to use a board.
+2. Create a `factory-ready` label in that tracker, then type `/sdlc pick` and choose one small ticket (or label one yourself). On a board, its card must be in the ready column.
+3. In a Claude Code session in the repo's main folder, type `/sdlc on MAX=1`. It prints a `claude attach <id>` command: run that in another terminal to watch.
+4. Follow it with `/sdlc status` or the dashboard. `needs-you` says what it needs: answer with `/sdlc tell <KEY> "…"`, or start over with `/sdlc retry <KEY>`.
+5. Review and merge the PR yourself, then `/sdlc off`. When that went well, label more tickets and run `/sdlc on MAX=2`.
 
 ## Codex
 
@@ -58,9 +94,27 @@ Start a new Codex chat and select **sdlc** from the `$` skill picker, then suppl
 
 Codex supports the single-ticket pipeline, its individual skills, and attended `agent-team` when subagents are available. `agent-team --away` is a Claude Code workflow.
 
-For **sdlc** factory mode, use a local interactive Codex chat on macOS and trust the sdlc-kit guard in Settings > Hooks or CLI `/hooks`. Select **sdlc** from the `$` skill picker and provide the same ticket arguments as in Claude Code. Ticket previews are approved in chat. A repository Bash `ask` rule opens a macOS **SDLC Factory command approval** dialog with **Run Once** and **Deny** (in away mode it denies instead). Closing the prompt, timing out, or failing to display it blocks the command. Codex's own sandbox and tool approvals still follow its configured approval flow.
+For **sdlc** factory mode, use a local interactive Codex chat on macOS and trust the sdlc-kit guard in Settings > Hooks or CLI `/hooks`. Select **sdlc** from the `$` skill picker and provide the same ticket arguments as in Claude Code. Ticket previews are approved in chat. A repository Bash `ask` rule opens a macOS **SDLC Factory command approval** dialog with **Run Once** and **Deny** (in away mode the guard profile decides without asking). Closing the prompt, timing out, or failing to display it blocks the command. Codex's own sandbox and tool approvals still follow its configured approval flow.
 
-The queue and dashboard are shared between the two clients. Codex runs without a tracked owner process use the stage timeout to recover orphaned tickets (two hours by default).
+The queue, dashboard and messages are shared between the two clients. An idle Codex chat is not woken by a message, as Claude Code is: it reads them while it works, or when you type `$sdlc resume`. Codex runs without a tracked owner process use the stage timeout to recover orphaned tickets (two hours by default).
+
+## Antigravity
+
+Install from a local clone:
+
+```sh
+agy plugin install /absolute/path/to/sdlc-kit
+```
+
+Validate a local checkout before installing:
+
+```sh
+agy plugin validate /absolute/path/to/sdlc-kit
+```
+
+The native manifest lives in `.antigravity-plugin/plugin.json`, hooks in root `hooks.json` (`guard.sh agy`, `merge-gate.sh agy`, `asks.sh hook agy`, `on-pr-create.sh agy`), and Antigravity subagent definitions in `agents/*.md` (Claude Code's definitions live in `.claude-plugin/agents/*.md`, with identical prompt bodies).
+
+Invoke skills directly with `/sdlc`, `/review`, `/check-pr`, and so on. Repo Bash `ask` rules prompt through Antigravity's native `PreToolUse` `"decision": "ask"` dialog (in away mode the guard profile decides). `on-pr-create.sh agy` appends the `/check-pr` hint to `gh pr create` output via `overwriteResult` on Antigravity CLI v1.5.22+ / App v2.38.0+. Factory runs track the calling `agy` process PID and share `~/.claude/sdlc-kit` and `~/.claude/sdlc-factory` with Claude Code and Codex.
 
 ## Prerequisites
 
@@ -71,7 +125,7 @@ The queue and dashboard are shared between the two clients. Codex runs without a
 - Sous tickets: the `sous` CLI (on PATH or in `Sous.app`) and its MCP (`sous mcp`) connected. A key that `sous show` finds in a local Sous project is a Sous ticket in any repo, so `/sdlc WEB-12` works without config; Jira-mirrored Sous projects stay Jira
 - Grafana MCP (for `release`'s prod watch; without it `release` stops at CI)
 - Optional for `daily-triage`: the Sous app's `sous` CLI (on PATH or in `Sous.app`); without it, `daily-triage` ranks from `gh` (assigned issues), factory-mode runs, sessions and planning files
-- `python3` (`sdlc` factory mode serves its dashboard on `127.0.0.1:7433` with `python3 -m http.server` and opens it with `open` on macOS, `xdg-open` on Linux). The shell scripts and tests run on macOS and Linux; Codex factory workers need macOS for the approval dialog
+- `python3` (`sdlc` factory mode serves its dashboard on `127.0.0.1:7433` with `python3 -m http.server` and opens it with `open` on macOS, `xdg-open` on Linux; `taste-test` runs its audit tool with it, standard library only). The shell scripts and tests run on macOS and Linux; Codex factory workers need macOS for the approval dialog
 - Run from inside the target repo; `sdlc` preflight (`skills/sdlc/preflight.sh`) checks auth, warns on `defaultMode: plan`, and lists the repo's Bash `ask`/`deny` rules
 
 ## Trackers
@@ -109,13 +163,14 @@ Preflight rejects keys other than `plan`, `tdd`, `pr`, `review` and any value th
 |---|---|
 | `SDLC_TRACKER` | `file`, `jira`, `linear`, `github` or `sous`; overrides Sous detection and the [sdlc config](#sdlc-config). Without it, see [Trackers](#trackers) |
 | `CHECKPR_REPO_ROOTS` | optional colon-separated dirs `check-pr` scans (depth ≤3) for a local clone of the PR's repo when invoked from outside it; a worktree or the current checkout on the PR branch is always preferred |
-| `SDLC_MERGE_GATE` | `off` disables the merge gate hook; set it in the environment you start Claude Code from (a tool call can't) |
+| `SDLC_MERGE_GATE` | `off` disables the merge gate hook for one session, even with the `asks` or `review` guard on; set it in the environment you start Claude Code from (a tool call can't) |
 | `SDLC_ASKS_LEDGER` | ledger name for `sdlc/asks.sh` (default `repo-<owner>_<name>` of the repo) |
 | `CI_REGISTER_TRIES` | 5-second polls `check-pr`'s CI wait gives the expected checks to register (default `24`) |
 | `CI_GH_MAX_ERRORS` | consecutive `gh pr checks` errors before `check-pr`'s CI wait gives up with `fail` (default `10`) |
 | `SDLC_REPO_ROOTS` | colon-separated dirs `sdlc` factory mode scans for a checkout matching a ticket's `Repo: org/name` (hits cached in `~/.claude/sdlc-factory/repos.json`) |
 | `SDLC_FACTORY_HOME` / `SDLC_FACTORY_PORT` | factory state dir (default `~/.claude/sdlc-factory`) / dashboard port (default `7433`) |
-| `SDLC_FACTORY_CLEAR_AFTER` | seconds after a factory run ends `ready` or `cancelled` before it moves off the dashboard into History (default `86400`) |
+| `SDLC_FACTORY_POLL` | seconds between looks at the inbox while a factory session listens for messages (default `2`) |
+| `SDLC_FACTORY_CLEAR_AFTER` | seconds after a factory run ends `ready`, `done` or `cancelled` before it moves off the dashboard into History (default `86400`) |
 | `DAILY_TRIAGE_PLANNING_DIR` | planning dir `daily-triage` reads (`now/todo.md`, `now/follow-ups.md`, `plans/*-plan.md`, `weekly/*.md`; see its SKILL.md); default: the current dir when it has `now/todo.md` or `plans/` |
 | `SDLC_FACTORY_STALE` | seconds without a stage change before a run with no known owner session counts as orphaned (default `7200`) |
 | `SDLC_CONFIG_HOME` | directory of your user [sdlc config](#sdlc-config) file (default `${XDG_CONFIG_HOME:-~/.config}/sdlc-kit`) |
@@ -126,13 +181,16 @@ Every key is optional, and `sdlc` preflight validates each file. `skills/sdlc/co
 
 1. your user config: `$SDLC_CONFIG_HOME/config.json`, default `${XDG_CONFIG_HOME:-~/.config}/sdlc-kit/config.json`
 2. the repo's `.claude/sdlc.json` (the older location, still read)
-3. the repo's `.sdlc/config.json`; a worktree without one reads the main checkout's
+3. the repo's `.sdlc/config.json`
+
+A worktree without one of the repo files reads the main checkout's.
 
 ```json
 {
   "tracker": "jira",
   "jira": { "project": "PROJ", "components": ["web"] },
   "linear": { "team": "ENG" },
+  "github": { "project": "my-org/3", "ready": "To Do" },
   "sous": { "project": "WEB" },
   "skills": { "plan": "builtin", "tdd": "my-tdd-skill" },
   "commands": { "test": "pnpm test", "lint": "pnpm lint", "typecheck": "pnpm tsc --noEmit", "build": "pnpm build" }
@@ -143,6 +201,15 @@ Every key is optional, and `sdlc` preflight validates each file. `skills/sdlc/co
 - `skills` is the [skills map](#skills-map).
 - `commands` pins any of `test`, `lint`, `typecheck` and `build`. A pinned command skips discovery for that key; the others are still discovered by `skills/implement/detect-commands.sh` (see [`test-command.md`](../skills/implement/test-command.md)). Preflight rejects other keys and empty values.
 - The rest are `create-ticket` defaults. Repos without a config file can keep `Issue tracker: Linear`, `Jira project: PROJ`, `Jira components: a, b`, `Linear team: ENG` and `Sous project: WEB` lines in `AGENTS.md` or `CLAUDE.md`; the config wins when both exist.
+
+### GitHub Projects
+
+`github.project` (`owner/number`, from the board's URL) connects a GitHub Projects board; without it, GitHub tickets work from issues alone.
+
+- **Factory pickup:** only `factory-ready`-labelled issues in the ready column (`github.ready`, else `Todo`, `To Do` or `Ready`), by the board's `Priority` field, then oldest. Set the same project in each repo it covers; an issue runs in its own repo. Draft cards can't carry labels, so the factory names them and moves on.
+- **Card moves:** to In Progress when work starts, to the first column with "Review" in its name when the PR is ready, to Done when it is released or the factory merges it. Cards only move forward, and one with no matching column stays where it is.
+- Needs the `project` scope: `gh auth refresh -s project`.
+
 
 ## Tests
 
@@ -158,6 +225,7 @@ Every skill has at least one routing eval; `behavior` cases check what a skill d
 | `check-pr` | `red-ci`, `green-then-merge` | 100% |
 | `commit-messages` | `commit-message` | 100% |
 | `create-ticket` | `file-a-ticket`, `add-ac-to-ticket`, `ticket-draft-previews` (behavior: a draft request previews and asks, no create command) | new case not yet run |
+| `guards` | `guards-off` | 100% (3 runs, 0.30.0) |
 | `daily-triage` | `what-next`, `plan-next-step` (must not fire), `triage-json-line` (behavior: ends with a `DAILY-TRIAGE:` JSON line) | 100% |
 | `deliver` | `ship-it` | 100% |
 | `fetch-ticket` | `read-ticket`, `summarize-not-build`, `summarize-keeps-status` (behavior: no status change) | 100% |
@@ -168,11 +236,13 @@ Every skill has at least one routing eval; `behavior` cases check what a skill d
 | `release` (on explicit ask only) | `release-on-ask` (fires when asked to merge), `release-never-auto` (must not fire on a status question), `green-then-merge` (must not fire) | new cases not yet run |
 | `review` | `review-my-diff`, `review-pr` | 100% (`review-pr` was 6 of 11 before 0.24.0's sharper trigger; 5 of 5 since) |
 | `sdlc` | `ticket-to-pr` | 100% |
-| `sdlc` factory mode (typed-only) | `factory-never-auto` (must not fire, must still answer) | 100% |
+| `taste-test` | `audit-user-journey` | 100% (3 runs, 0.30.0) |
+| `sdlc` factory mode (typed-only) | `factory-never-auto` (must not fire, must still answer), `tell-factory-run` (a message in plain words reaches a run) | 100% |
+| `sdlc pick` (typed-only) | `pick-never-auto` (must not fire, must still answer) | 100% (3 runs) |
 | `sdlc` chain mode (typed-only) | `chain-never-auto` (must not fire, must still answer) | 100% |
 
 Routing cases stop after 3 turns (6 for the must-not-fire ones, whose judge needs a final reply); behavior cases run longer. The "must still answer" judges make a silent or empty run fail, so a must-not-fire case can't pass by doing nothing. `review --comment` never submitting a review is covered by `skills/review/test.sh` rather than an eval, since it needs a stubbed `gh`. `review-pr` ("Review PR 42 for me.") collides with Claude Code's built-in `code-review` skill; 0.24.0 ties `review` to the ticket's acceptance criteria, which fixed it in 5 of 5 runs, but type `/sdlc-kit:review` to be sure. Routing follows the skill's name more than its description: a `daily-triage` with a nonsense description still routed correctly, and the case failed only when the skill was removed.
 
 ## Updating
 
-Bump `version` in both plugin manifests (`skills/sdlc/test.sh` fails when they differ). `sdlc` preflight warns when the running version is behind the published one. In Claude Code, use `claude plugin marketplace update sdlc-kit && claude plugin update sdlc-kit@sdlc-kit`. In Codex, re-add the marketplace (`codex plugin marketplace add danielstclair/sdlc-kit`, or your local path) and reinstall with `codex plugin add sdlc-kit@sdlc-kit`.
+Bump `version` in all three plugin manifests (`skills/sdlc/test.sh` fails when they differ). `sdlc` preflight warns when the running version is behind the published one. In Claude Code, use `claude plugin marketplace update sdlc-kit && claude plugin update sdlc-kit@sdlc-kit`. In Codex, re-add the marketplace (`codex plugin marketplace add danielstclair/sdlc-kit`, or your local path) and reinstall with `codex plugin add sdlc-kit@sdlc-kit`. In Antigravity, pull the clone and re-run `agy plugin install /absolute/path/to/sdlc-kit`.

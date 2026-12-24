@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 set -uo pipefail
+sdlc="$(cd "$(dirname "$0")/../sdlc" && pwd)"
+. "$sdlc/lib.sh"
 
 factory=${SDLC_FACTORY_HOME:-$HOME/.claude/sdlc-factory}
 team=${AGENT_TEAM_HOME:-$HOME/.claude/agent-team}
@@ -35,12 +37,12 @@ elif ! projects=$("$sous_bin" projects 2>&1) || ! printf '%s' "$projects" | jq -
 else
   printf '%s' "$projects" | jq -r '.[] | "\(.key)\t\(.jira != null)\t\([.lanes[]? | "\(.name)=\(.status)"] | join(" > "))"' |
     while IFS=$'\t' read -r key jira lanes; do
-      section "sous tasks $key (id | type | lane/status | due | priority | parent | title)"
+      section "sous tasks $key (id | type | lane/status | due | priority | parent | labels | title)"
       echo "lanes in board order: ${lanes:-unknown}"
       if [ "$jira" = true ]; then
-        sous_rows "sous tasks $key" '.[] | [.id, (.issue_type // .type), "\(.lane)/\(.status)", (.due // "-"), .priority, (.parent // "-"), .title] | join(" | ")' tasks "$key" --mine
+        sous_rows "sous tasks $key" '.[] | [.id, (.issue_type // .type), "\(.lane)/\(.status)", (.due // "-"), .priority, (.parent // "-"), (.labels // [] | join(",")), .title] | join(" | ")' tasks "$key" --mine
       else
-        sous_rows "sous tasks $key" '.[] | [.id, (.issue_type // .type), "\(.lane)/\(.status)", (.due // "-"), .priority, (.parent // "-"), .title] | join(" | ")' tasks "$key"
+        sous_rows "sous tasks $key" '.[] | [.id, (.issue_type // .type), "\(.lane)/\(.status)", (.due // "-"), .priority, (.parent // "-"), (.labels // [] | join(",")), .title] | join(" | ")' tasks "$key"
       fi
     done
 
@@ -61,7 +63,15 @@ else
   skip "github issues" "$out"
 fi
 
+mode=$(cat "$factory/mode" 2>/dev/null || echo off)
 section "sdlc-factory (key | stage | run | pr | pr state | first blocker)"
+echo "factory: $mode$([ "$mode" = draining ] && [ "$(wc -l < "$factory/strikes" 2>/dev/null || echo 0)" -ge 3 ] && echo " after 3 tickets in a row needed you: $(paste -sd' ' "$factory/strikes")")"
+if [ "$mode" != off ] && [ -f "$factory/watch" ]; then
+  while read -r dir; do
+    project=$(sous_project "$dir")
+    echo "watching $(origin_repo "$dir") | $(bash "$sdlc/tracker.sh" "$dir") | ${project:--}"
+  done < "$factory/watch"
+fi
 if ls "$factory"/stage/* >/dev/null 2>&1; then
   for f in "$factory"/stage/*; do
     key=${f##*/}
@@ -70,13 +80,15 @@ if ls "$factory"/stage/* >/dev/null 2>&1; then
     [ -f "$run" ] || run=/dev/null
     pr=$(jq -r '.handoff.pr // ""' "$run" 2>/dev/null)
     state=-
-    if [ -n "$pr" ] && [ "$stage" != cancelled ]; then
+    if [ -n "$pr" ] && [ "$stage" != cancelled ] && [ "$stage" != "done" ]; then
       state=$([ -n "$sous_bin" ] && "$sous_bin" gh pr "$pr" 2>/dev/null | jq -r '"\(.state) ci=\(.ci // "none") review=\(.review // "none")"' 2>/dev/null)
       [ -n "$state" ] || state=$(gh pr view "$pr" --json state,reviewDecision -q '"\(.state | ascii_downcase) review=\(.reviewDecision | ascii_downcase)"' 2>/dev/null)
       state=${state:-unknown}
     fi
-    jq -rn --arg key "$key" --arg stage "$stage" --arg pr "${pr:--}" --arg state "$state" --slurpfile r "$run" \
-      '($r[0] // {}) as $r | [$key, $stage, (if $r.ended then "ended \($r.ended | floor | todate | .[0:10])" else "live" end), $pr, $state, ((($r.blockers // [])[0].blocker // "-") | .[0:160])] | join(" | ")'
+    parked=
+    [ "$stage" = queued ] && [ "$mode" = off ] && awk -F'\t' -v k="$key" '$1 == k && $3 == "factory" { f = 1 } END { exit !f }' "$factory/queue" 2>/dev/null && parked=parked
+    jq -rn --arg parked "$parked" --arg key "$key" --arg stage "$stage" --arg pr "${pr:--}" --arg state "$state" --slurpfile r "$run" \
+      '($r[0] // {}) as $r | [$key, $stage, (if $r.ended then "ended \($r.ended | floor | todate | .[0:10])" elif $parked != "" then $parked else "live" end), $pr, $state, ((($r.blockers // [])[0].blocker // "-") | .[0:160])] | join(" | ")'
   done
 else
   skip "sdlc-factory" "no $factory/stage/*"

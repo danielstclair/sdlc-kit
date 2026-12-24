@@ -21,11 +21,12 @@ for a in "$@"; do [ "$prev" = --jq ] && jqx=$a; prev=$a; done
 case "$*" in
   *--watch*) exit 0 ;;
   "pr view"*) echo '{"baseRefName":"main"}' | jq -r "$jqx"; exit 0 ;;
+  *pulls/*) echo '{"base":{"ref":"main"}}' | jq -r "$jqx"; exit 0 ;;
   "pr checks"*) name=checks ;;
   *actions/runs*) name=runs; n=$(( $(cat "$GH_FIX/n" 2>/dev/null || echo 0) + 1 )); echo "$n" > "$GH_FIX/n" ;;
   *actions/workflows*) name=workflows ;;
   *actions/permissions*) name=permissions ;;
-  *rules/branches*) name=rules ;;
+  *rules/branches*) [ -n "${GH_RULES_FORBIDDEN:-}" ] && { echo '{"message":"Upgrade to GitHub Pro","status":"403"}'; exit 1; }; name=rules ;;
   *branches/*) name=branch ;;
   *check-runs*) name=check-runs ;;
   *statuses*) name=statuses ;;
@@ -83,6 +84,8 @@ fix
 echo '[{"type":"required_status_checks","parameters":{"required_status_checks":[{"context":"build"}]}}]' > "$GH_FIX/rules.json"
 runs other > "$GH_FIX/check-runs.json"
 check "ruleset required checks count too" '[ "$(bash $CI wait org/a 9 bbb 2>/dev/null)" = pending ]'
+fix
+check "403 JSON on rules/branches does not pollute required checks" '[ "$(GH_RULES_FORBIDDEN=1 bash $CI wait org/a 9 bbb 2>/dev/null)" = none ]'
 fix
 echo '{"total_count":1,"workflows":[{"state":"active"}]}' > "$GH_FIX/workflows.json"
 runs ci > "$GH_FIX/check-runs.json"

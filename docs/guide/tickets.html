@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Draft a ticket, read one without changing it, or implement it locally.">
+  <title>Tickets &amp; implementation · sdlc-kit</title>
+  <link rel="stylesheet" href="guide.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="site-header">
+    <div class="wrap">
+      <a class="brand" href="../">sdlc<span>-kit</span></a>
+      <nav aria-label="Site">
+        <a href="../">Overview</a>
+        <a href="./" aria-current="page">Docs</a>
+        <a href="https://github.com/danielstclair/sdlc-kit">GitHub</a>
+      </nav>
+    </div>
+  </header>
+  <div class="wrap layout">
+    <aside>
+      <nav class="contents" aria-label="Documentation">
+        <p class="eyebrow">Documentation</p>
+        <ul>
+          <li><a href="./">Start here</a></li>
+          <li><a href="sdlc.html">SDLC modes</a></li>
+          <li><a href="tickets.html" aria-current="page">Tickets &amp; implementation</a></li>
+          <li><a href="pull-requests.html">Pull requests &amp; release</a></li>
+          <li><a href="exploration.html">Exploration &amp; triage</a></li>
+          <li><a href="factory.html">Factory &amp; dashboard</a></li>
+          <li><a href="guards.html">Guards &amp; approvals</a></li>
+          <li><a href="trackers.html">Trackers &amp; configuration</a></li>
+          <li><a href="troubleshooting.html">Troubleshooting</a></li>
+          <li><a href="reference.html">Reference</a></li>
+        </ul>
+      </nav>
+    </aside>
+    <main id="main" tabindex="-1">
+      <div class="intro">
+        <p class="eyebrow">Documentation / Tickets &amp; implementation</p>
+        <h1>Tickets &amp; implementation</h1>
+        <p class="lede">Draft a ticket, read one without changing it, or implement it locally.</p>
+      </div>
+      <p class="syntax">Examples use short commands. <a href="./#install">See how to invoke skills in your client.</a></p>
+      <nav class="jumps" aria-label="Skills on this page"><a href="#create-ticket">/create-ticket</a> <a href="#fetch-ticket">/fetch-ticket</a> <a href="#implement">/implement</a> <a href="#commit-messages">/commit-messages</a></nav>
+      <section aria-labelledby="create-ticket">
+        <h2 id="create-ticket"><code>/create-ticket</code></h2>
+        <p>Draft or update an agent-ready ticket.</p>
+        <table data-skill="create-ticket">
+          <caption>/create-ticket interface</caption>
+          <thead><tr><th scope="col">Input</th><th scope="col">Behavior</th></tr></thead>
+          <tbody>
+            <tr><th scope="row"><code>/create-ticket "describe the work"</code></th><td>Draft a new ticket in the configured tracker.</td></tr>
+            <tr><th scope="row"><code>/create-ticket update PROJ-12</code></th><td>Update an existing ticket. State what to change.</td></tr>
+          </tbody>
+        </table>
+        <p class="source-link"><a href="https://github.com/danielstclair/sdlc-kit/blob/main/skills/create-ticket/SKILL.md">Full create-ticket reference ↗</a></p>
+      </section>
+      <section aria-labelledby="fetch-ticket">
+        <h2 id="fetch-ticket"><code>/fetch-ticket</code></h2>
+        <p>Read a ticket into the current session without starting work.</p>
+        <table data-skill="fetch-ticket">
+          <caption>/fetch-ticket interface</caption>
+          <thead><tr><th scope="col">Input</th><th scope="col">Behavior</th></tr></thead>
+          <tbody>
+            <tr><th scope="row"><code>/fetch-ticket [KEY | #42 | owner/repo#42 | URL]</code></th><td>Fetch the ticket. With no argument, use the ticket key in the branch name.</td></tr>
+            <tr><th scope="row"><code>--start</code></th><td>Also move the ticket to In Progress. Omit to keep the read-only behavior.</td></tr>
+          </tbody>
+        </table>
+        <p class="source-link"><a href="https://github.com/danielstclair/sdlc-kit/blob/main/skills/fetch-ticket/SKILL.md">Full fetch-ticket reference ↗</a></p>
+      </section>
+      <section aria-labelledby="implement">
+        <h2 id="implement"><code>/implement</code></h2>
+        <p>Build a ticket test-first. Approve the plan before coding; pushing is separate.</p>
+        <table data-skill="implement">
+          <caption>/implement interface</caption>
+          <thead><tr><th scope="col">Input</th><th scope="col">Behavior</th></tr></thead>
+          <tbody>
+            <tr><th scope="row"><code>/implement [KEY]</code></th><td>Build the ticket. Without a key, use the branch ticket key when not in worktree mode.</td></tr>
+            <tr><th scope="row"><code>--worktree [repo-path]</code></th><td>Use an isolated worktree, optionally from the given repo.</td></tr>
+            <tr><th scope="row"><code>--no-prove</code></th><td>Skip the separate black-box proof step, not regular tests.</td></tr>
+          </tbody>
+        </table>
+        <p class="source-link"><a href="https://github.com/danielstclair/sdlc-kit/blob/main/skills/implement/SKILL.md">Full implement reference ↗</a></p>
+      </section>
+      <section aria-labelledby="commit-messages">
+        <h2 id="commit-messages"><code>/commit-messages</code></h2>
+        <p>Format a commit message without publishing changes.</p>
+        <table data-skill="commit-messages">
+          <caption>/commit-messages interface</caption>
+          <thead><tr><th scope="col">Input</th><th scope="col">Behavior</th></tr></thead>
+          <tbody>
+            <tr><th scope="row"><code>/commit-messages [KEY]</code></th><td>Use <code>[KEY] &lt;imperative summary&gt;</code> with the supplied key or the branch key, if present.</td></tr>
+          </tbody>
+        </table>
+        <p class="source-link"><a href="https://github.com/danielstclair/sdlc-kit/blob/main/skills/commit-messages/SKILL.md">Full commit-messages reference ↗</a></p>
+      </section>
+    </main>
+  </div>
+  <footer class="wrap"><a href="../">Back to the landing page</a> · <a href="https://github.com/danielstclair/sdlc-kit/tree/main/docs/guide">Docs source on GitHub</a></footer>
+</body>
+</html>

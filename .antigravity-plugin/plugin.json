@@ -1,0 +1,25 @@
+{
+  "$schema": "https://antigravity.google/schemas/v1/plugin.json",
+  "name": "sdlc-kit",
+  "displayName": "SDLC Kit",
+  "version": "0.34.0",
+  "description": "Ticket-to-reviewed-PR pipeline with enforced hooks, merge gate, asks ledger, and black-box verification.",
+  "suggestedPrompts": [
+    "Run /sdlc on a ticket or description to take it to a reviewed PR",
+    "Run /review on the current branch",
+    "Run /daily-triage to see what to work on next"
+  ],
+  "author": {
+    "name": "danielstclair"
+  },
+  "homepage": "https://danielstclair.github.io/sdlc-kit/",
+  "repository": "https://github.com/danielstclair/sdlc-kit",
+  "license": "MIT",
+  "keywords": [
+    "sdlc",
+    "workflow",
+    "code-review",
+    "tdd",
+    "github"
+  ]
+}

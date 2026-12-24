@@ -1,6 +1,6 @@
 # chain — Skip The Chatter
 
-On Codex, follow the [Codex runtime notes](../codex.md) for tool calls and skill paths.
+On Codex, follow the [Codex runtime notes](../codex.md); on Antigravity, follow the [Antigravity runtime notes](../antigravity.md) for tool calls and skill paths.
 
 `RUN=${CLAUDE_PLUGIN_ROOT}/skills/sdlc/chain/run.sh`. `STAGE=${CLAUDE_PLUGIN_ROOT}/skills/sdlc/stage.sh`.
 
@@ -51,7 +51,7 @@ Options: run, change the plan, or cancel. A change gets a new plan and the gate 
 
 ## 3. Arm
 
-1. `bash $RUN on <slug> <repo>`. This arms the sdlc guard for the repo and its worktrees. While armed, merges, rebases, force pushes, pushes to a base branch, `.env*` edits and CI workflow edits are denied. It also starts the token window for step 4's log.
+1. `bash $RUN on <slug> <repo>`. This arms the sdlc guard for the repo and its worktrees. While armed, merges, rebases, force pushes, pushes to a base branch, `.env*` edits and CI workflow edits are denied, unless the user switched that [guard](../guards/SKILL.md) off. It also starts the token window for step 4's log.
 2. When a step will commit and the repo is on its base branch, `implement --worktree` creates the branch. Otherwise work on the current branch.
 3. `bash $STAGE running <slug> --recipe stc-mode`.
 

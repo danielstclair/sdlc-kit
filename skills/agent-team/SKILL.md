@@ -10,7 +10,7 @@ when_to_use:
 
 # agent-team — the chef runs the pass
 
-On Codex, follow the [Codex runtime notes](../codex.md) for tool calls and skill paths.
+On Codex, follow the [Codex runtime notes](../codex.md); on Antigravity, follow the [Antigravity runtime notes](../antigravity.md) for tool calls and skill paths.
 
 Codex supports the attended flow. If the user requests away mode, stop before setup and explain that it requires Claude Code. If they request a native team, offer the attended brigade. For code slices in Codex, run implementers serially unless each can work in a separate worktree.
 
@@ -78,7 +78,9 @@ Every update that follows consultant decisions carries a **Decided by consultant
 
 The user is gone; the kitchen keeps cooking within limits.
 
-- Arm after step 2 (findings tasks: at step 1, when inside a git repo): `bash ${CLAUDE_PLUGIN_ROOT}/skills/agent-team/away.sh on <slug> <repo-dir>`. The guard hook then denies push, PR create, and merge in that repo and its worktrees, plus everything it denies in a factory run: rebases, force pushes, pushes to a base branch, `.env*` and `.github/workflows/` edits, and the repo's own Bash `deny` rules (its `ask` rules deny too, since no one is there to answer).
+If the run continues in a new session (after `/clear`, or a handoff), run the `away.sh on` command below again there: the guard stays with the session that armed it.
+
+- Arm after step 2 (findings tasks: at step 1, when inside a git repo): `bash ${CLAUDE_PLUGIN_ROOT}/skills/agent-team/away.sh on <slug> <repo-dir>`. The guard hook then denies push, PR create, and merge in that repo and its worktrees, for this session and its subagents only (other sessions in the repo work as normal), plus everything it denies in a factory run: rebases, force pushes, pushes to a base branch, `.env*` and `.github/workflows/` edits, and the repo's own Bash `deny` rules (its `ask` rules deny too, since no one is there to answer).
 - QA deploys are parked unless authorized: the user's permission in `Constraints`, or the repo's own explicit permission the prover quotes. When `Constraints` holds the user's QA permission, arm with `--allow-branch-push` added, since QA deploys often need the branch pushed: the guard then lets exactly `git push [-u] origin team/<slug>` through, and nothing else. Production is never deployed.
 - Checkpoints don't wait: the consultant settles what would have gone to the user, all logged.
 - Scope growth and `ESCALATE:` items go to `Parked`, unbuilt.
