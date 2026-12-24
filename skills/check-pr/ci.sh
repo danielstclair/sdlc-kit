@@ -112,7 +112,7 @@ case "$cmd" in
     me=$(gh api user --jq .login) || die "user"
     # The Claude PR review bot posts its verdict as an issue comment, not a review.
     claude=$(gh api "repos/$repo/issues/$arg/comments" --paginate | jq -s --arg me "$me" \
-      'add // [] | (map(select(.user.login == $me) | .created_at) | max // "") as $replied
+      'add // [] | (map(select(.user.login == $me and (.body | startswith("Left over from the review") | not)) | .created_at) | max // "") as $replied
        | [.[] | select(.body | startswith("**Claude finished")) | select(.updated_at > $replied)
          | select(.body | test("(?m)^## ") and (test("(?m)^## ✅ Approved\\s*$") | not))] | length') || die "issue comments"
     bots=$(gh api "repos/$repo/pulls/$arg/comments" --paginate | jq -s --arg me "$me" \
