@@ -66,7 +66,7 @@ summary() {
   local notes dropped
   notes=$(say '.[] | select(.call == "note") | "- \(.item): \(.why)"')
   dropped=$(say '.[] | select(.call == "drop") | "- \(.item): \(.why)"')
-  [ -z "$filed" ] || printf 'Filed:\n%s\n' "$filed"
+  [ -z "$filed" ] || printf 'Worth a ticket of its own:\n%s\n' "$filed"
   [ -z "$notes" ] || printf 'True but minor, no issue:\n%s\n\n' "$notes"
   [ -z "$dropped" ] || printf 'Dropped:\n%s\n' "$dropped"
 }
@@ -93,6 +93,7 @@ file() {
     while IFS= read -r ticket; do
       printf '# %s\nLabels: %s\n\n' "$(jq -r .title <<<"$ticket")" "$LABEL${again:+, $AGAIN}"
       ticket_body "$1" "$2" <<<"$ticket"
+      filed+="- $(jq -r .title <<<"$ticket")"$'\n'
     done < <(say -c '.[] | select(.call == "ticket")')
   else
     file_tickets "$1" "$2" || exit 1
@@ -106,7 +107,7 @@ split() {
   read_calls
   body=$(gh issue view "$2" --repo "$1" --json body --jq .body) || { echo "follow-ups: cannot read #$2" >&2; exit 1; }
   items=$(grep -cE "$ITEM\[ \]" <<<"$body")
-  [ "$items" != 0 ] || items=$(grep -E "$ITEM" <<<"$body" | grep -cvE "$ITEM\[[xX]\]")
+  [ "$items" != 0 ] || items=$(grep -E "$ITEM" <<<"$body" | grep '^[^[:space:]]' | grep -cvE "$ITEM\[[xX]\]")
   grep -qE "$ITEM" <<<"$body" || { echo "follow-ups: #$2 has no list of items, nothing filed" >&2; exit 1; }
   [ "$(say length)" -ge "$items" ] \
     || { echo "follow-ups: #$2 has $items items and only $(say length) were judged, nothing filed" >&2; exit 1; }

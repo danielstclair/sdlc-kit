@@ -57,6 +57,7 @@ for bad in "no line" "FOLLOW-UPS: [{" 'FOLLOW-UPS: [{"call":"maybe","item":"a","
 done
 say "$(ticket "Keep the draft")" | fu file o/r 5 --print > "$S/out"
 check "for another tracker the ticket is printed, not opened" 'lines created 0 && grep -q "^# Keep the draft" $S/out && grep -q "^AC1" $S/out && grep -qx "Labels: review-follow-up" $S/out'
+check "and the PR names it" 'grep -rqs -- "- Keep the draft" $S'
 say "$(ticket Minor)" "$(ticket Loss true)" | fu file o/r 5 --print --follow-up > "$S/out"
 check "and only a serious one when its own ticket was a follow-up" '! grep -q "^# Minor" $S/out && grep -q "^# Loss" $S/out && grep -q "^Labels: .*follow-up-of-follow-up" $S/out'
 
@@ -91,6 +92,8 @@ say "$(ticket One)" "$(ticket Two)" | fu split o/r 30 >/dev/null; code=$?
 check "a failed create leaves it open" '[ $code = 1 ] && lines created 1 && lines closed 0'
 fresh; issue 30 bug $'1. one\n2. two'; echo 'FOLLOW-UPS: []' | fu split o/r 30 >/dev/null; code=$?
 check "numbered items count too" '[ $code = 1 ] && lines closed 0'
+fresh; issue 30 bug $'1. one\n   - file: x\n2. two\n   - fix: y'; say "$(ticket One)" "$(ticket Two)" | fu split o/r 30 >/dev/null
+check "notes under an item are not items" 'lines closed 1'
 fresh; issue 30 bug 'Only prose.'; echo 'FOLLOW-UPS: []' | fu split o/r 30 >/dev/null; code=$?
 check "an issue without a list is left alone" '[ $code = 1 ] && lines closed 0'
 fresh; issue 30 bug $'- [x] one\n- [X] two'; echo 'FOLLOW-UPS: []' | fu split o/r 30 >/dev/null
