@@ -940,7 +940,9 @@ mergeable_head() {
   blocked=$(gh pr checks "$pr" --json bucket --jq 'map(.bucket) | unique | join(" ")' 2>&1)
   case "$blocked" in
     pass|"pass skipping") ;;
-    ""|skipping|*"no checks reported"*) blocked=$(local_checks "$repo" "$head" "$(jq -r .baseRefName <<<"$view")") || { code=$?; echo "$blocked"; return $code; } ;;
+    ""|skipping|*"no checks reported"*)
+      [ "$blocked" = skipping ] || ! awaits_github "$head" || { echo "GitHub's checks have not started on ${head:0:7}"; return 1; }
+      blocked=$(local_checks "$repo" "$head" "$(jq -r .baseRefName <<<"$view")") || { code=$?; echo "$blocked"; return $code; } ;;
     *) echo "checks: $blocked"; return 1 ;;
   esac
   blocked=$(bash "$PLUGIN_ROOT/skills/sdlc/asks.sh" check merge "$repo#$n" --sha "$head") || { echo "$blocked"; return 1; }
