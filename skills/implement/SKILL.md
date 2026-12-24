@@ -18,7 +18,7 @@ End-to-end workflow: a local `LOCAL-<n>` file ticket or a Jira, Linear, GitHub o
 
 **Arguments:** `$ARGUMENTS` — either:
 - `[KEY] [--worktree [repo-path]] [--no-prove]` → **ticket mode** (all steps; with `--worktree`, see [Modes](#modes); `--no-prove` skips step 9.6). `KEY` is a Jira, Linear or Sous key (`[A-Z]+-\d+`, e.g. `EXAMPLE-1234`), `LOCAL-<n>` for a file ticket in `.sdlc/tickets`, or `GH-<n>` for a GitHub issue, or
-- a failure diagnosis handed over by `deliver` → **fix mode**, or approved review items handed over by `pr-feedback` → **review mode** (see [Modes](#modes); ticket mode is the Steps below, and a mode file is read only when its trigger holds).
+- a failure diagnosis handed over by `deliver` → **fix mode**, or approved review items handed over by `pr-feedback` or `review --fix` → **review mode** (see [Modes](#modes); ticket mode is the Steps below, and a mode file is read only when its trigger holds).
 
 Runs in one checkout, `DIR`: the worktree from worktree mode, else the cwd's repo. It does not map a ticket to a repo or clone anything. Never rely on `cd` (a subagent's cwd resets between calls): use each tool's own dir flag (`git -C <DIR>`, `npm --prefix`, `pnpm -C`, `yarn --cwd`, `make -C`, `go -C`, `cargo --manifest-path`, `uv --directory`, `./gradlew -p`, `mvn -f`), absolute paths, or a `(cd <DIR> && …)` subshell when a tool has none.
 
@@ -28,7 +28,7 @@ One hard human gate: **plan approval** (before any code). Honor it even if the u
 | Mode | Trigger | Read |
 |---|---|---|
 | Fix | `deliver` hands over red local checks | [`modes/fix.md`](modes/fix.md) |
-| Review | `pr-feedback` hands over approved review items | [`modes/review.md`](modes/review.md) |
+| Review | `pr-feedback` or `review --fix` hands over approved review items | [`modes/review.md`](modes/review.md) |
 | Worktree | `--worktree` | [`modes/worktree.md`](modes/worktree.md) (W1–W3, after step 1.1) |
 | Unattended | inside an `sdlc` run past its gate | [`modes/unattended.md`](modes/unattended.md) (the fixed answer to every gate) |
 
