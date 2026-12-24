@@ -91,7 +91,7 @@ check_branch() {
   fetch_origin "$wt" || { echo "git cannot fetch origin in $wt"; return 1; }
   at_pr_head "$wt" "$branch" "$head" || { echo "$wt is not at the PR's latest commit on $branch"; return 1; }
   repo=$(sed -E 's#.*github\.com/([^/]+/[^/]+)/pull/.*#\1#' <<<"$pr")
-  git -C "$wt" merge-base --is-ancestor "origin/$base" "$head" || out=$(bash "$PLUGIN_ROOT/skills/sdlc/asks.sh" check push "$repo@$branch") \
+  git -C "$wt" merge-base --is-ancestor "origin/$base" "$head" || out=$(bash "$PLUGIN_ROOT/skills/sdlc/asks.sh" check push "$repo@$branch" --factory "$key") \
     || { echo "$base has moved, and your asks do not let the factory push $branch: $out"; return 1; }
   if ! git -C "$wt" merge-base --is-ancestor "origin/$base" HEAD; then
     merge_base_in "$wt" "$base" "$branch" || return 1
