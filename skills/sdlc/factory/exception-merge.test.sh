@@ -71,7 +71,7 @@ A=$(jq -cn '{words: "Do not push, open a pull request, or merge unless I ask", k
 asks except-factory "$A" --evidence "factory runs only, once local checks and review pass" >/dev/null
 
 echo "# checks, then a review of the factory's own"
-ready 1; review 1
+ready 1; review 1; edit_run 1 '.ended = now + 60'
 check "the local checks come first" 'grep -q "^recheck LOCAL-1 .*not run on" <<<"$(f merge)"'
 f recheck LOCAL-1 >/dev/null
 check "a review the cook recorded before it ended does not count" 'grep -q "^review LOCAL-1 https://github.com/org/app/pull/1: .*before the run ended" <<<"$(f merge)" && ! merged 1'
