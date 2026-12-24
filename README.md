@@ -112,6 +112,8 @@ The front door (`sdlc` and its modes) first, then parts you can call directly:
 
 ## More
 
+- [User guide](https://danielstclair.github.io/sdlc-kit/guide/): install, open your first PR, use individual skills, and operate the factory and its guards.
+
 - [docs/reference.md](docs/reference.md): agents, hooks and guards, Codex, prerequisites, trackers, skills map, every env var and config key, tests and eval coverage.
 - [docs/comparison.md](docs/comparison.md): how sdlc-kit differs from other skill kits, and when not to use it.
 - [CONTRIBUTING.md](CONTRIBUTING.md) and [CHANGELOG.md](CHANGELOG.md).

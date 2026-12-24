@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Use the skill that matches the PR’s current stage.">
+  <title>Pull requests &amp; release · sdlc-kit</title>
+  <link rel="stylesheet" href="guide.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="site-header">
+    <div class="wrap">
+      <a class="brand" href="../">sdlc<span>-kit</span></a>
+      <nav aria-label="Site">
+        <a href="../">Overview</a>
+        <a href="./" aria-current="page">Docs</a>
+        <a href="https://github.com/danielstclair/sdlc-kit">GitHub</a>
+      </nav>
+    </div>
+  </header>
+  <div class="wrap layout">
+    <aside>
+      <nav class="contents" aria-label="Documentation">
+        <p class="eyebrow">Documentation</p>
+        <ul>
+          <li><a href="./">Start here</a></li>
+          <li><a href="sdlc.html">SDLC modes</a></li>
+          <li><a href="tickets.html">Tickets &amp; implementation</a></li>
+          <li><a href="pull-requests.html" aria-current="page">Pull requests &amp; release</a></li>
+          <li><a href="exploration.html">Exploration &amp; triage</a></li>
+          <li><a href="factory.html">Factory &amp; dashboard</a></li>
+          <li><a href="guards.html">Guards &amp; approvals</a></li>
+          <li><a href="trackers.html">Trackers &amp; configuration</a></li>
+          <li><a href="troubleshooting.html">Troubleshooting</a></li>
+          <li><a href="reference.html">Reference</a></li>
+        </ul>
+      </nav>
+    </aside>
+    <main id="main" tabindex="-1">
+      <div class="intro">
+        <p class="eyebrow">Documentation / Pull requests &amp; release</p>
+        <h1>Pull requests &amp; release</h1>
+        <p class="lede">Use the skill that matches the PR’s current stage.</p>
+      </div>
+      <p class="syntax">Examples use short commands. <a href="./#install">See how to invoke skills in your client.</a></p>
+      <nav class="jumps" aria-label="Skills on this page"><a href="#deliver">/deliver</a> <a href="#check-pr">/check-pr</a> <a href="#pr-feedback">/pr-feedback</a> <a href="#review">/review</a> <a href="#pre-review">/pre-review</a> <a href="#prove-it">/prove-it</a> <a href="#release">/release</a></nav>
+      <section aria-labelledby="deliver">
+        <h2 id="deliver"><code>/deliver</code></h2>
+        <p>Run local checks and review, then commit, push and open a PR with available proof.</p>
+        <table data-skill="deliver">
+          <caption>/deliver interface</caption>
+          <thead><tr><th scope="col">Input</th><th scope="col">Behavior</th></tr></thead>
+          <tbody>
+            <tr><th scope="row"><code>/deliver</code></th><td>Deliver the current branch. No target argument needed.</td></tr>
+          </tbody>
+        </table>
+        <p class="source-link"><a href="https://github.com/danielstclair/sdlc-kit/blob/main/skills/deliver/SKILL.md">Full deliver reference ↗</a></p>
+      </section>
+      <section aria-labelledby="check-pr">
+        <h2 id="check-pr"><code>/check-pr</code></h2>
+        <p>Watch CI and fix actionable failures. Does not merge.</p>
+        <table data-skill="check-pr">
+          <caption>/check-pr interface</caption>
+          <thead><tr><th scope="col">Input</th><th scope="col">Behavior</th></tr></thead>
+          <tbody>
+            <tr><th scope="row"><code>/check-pr [PR number | PR URL]</code></th><td>Watch the specified PR or the PR for the current branch.</td></tr>
+          </tbody>
+        </table>
+        <p class="source-link"><a href="https://github.com/danielstclair/sdlc-kit/blob/main/skills/check-pr/SKILL.md">Full check-pr reference ↗</a></p>
+      </section>
+      <section aria-labelledby="pr-feedback">
+        <h2 id="pr-feedback"><code>/pr-feedback</code></h2>
+        <p>Verify review comments and address the valid ones.</p>
+        <table data-skill="pr-feedback">
+          <caption>/pr-feedback interface</caption>
+          <thead><tr><th scope="col">Input</th><th scope="col">Behavior</th></tr></thead>
+          <tbody>
+            <tr><th scope="row"><code>/pr-feedback [PR number | PR URL | KEY]</code></th><td>Find the PR and evaluate feedback. Defaults to the current branch.</td></tr>
+            <tr><th scope="row"><code>--dir &lt;checkout&gt;</code></th><td>Use the specified local checkout.</td></tr>
+          </tbody>
+        </table>
+        <p class="source-link"><a href="https://github.com/danielstclair/sdlc-kit/blob/main/skills/pr-feedback/SKILL.md">Full pr-feedback reference ↗</a></p>
+      </section>
+      <section aria-labelledby="review">
+        <h2 id="review"><code>/review</code></h2>
+        <p>Review a diff without publishing anything by default.</p>
+        <table data-skill="review">
+          <caption>/review interface</caption>
+          <thead><tr><th scope="col">Input</th><th scope="col">Behavior</th></tr></thead>
+          <tbody>
+            <tr><th scope="row"><code>/review [level] [PR | branch | path]</code></th><td>Review the target or the current branch diff.</td></tr>
+            <tr><th scope="row"><code>quick | standard | deep</code></th><td>Correctness; add spec and standards (default); or also add security and blast radius.</td></tr>
+            <tr><th scope="row"><code>--focus &lt;lens or text&gt;</code></th><td>Add a lens, such as <code>a11y</code>, <code>perf</code> or <code>design</code>. Repeatable.</td></tr>
+            <tr><th scope="row"><code>--comment</code></th><td>Draft a pending GitHub review. Does not submit it.</td></tr>
+            <tr><th scope="row"><code>--fix</code></th><td>Offer to pass findings to implementation.</td></tr>
+          </tbody>
+        </table>
+        <p class="source-link"><a href="https://github.com/danielstclair/sdlc-kit/blob/main/skills/review/SKILL.md">Full review reference ↗</a></p>
+      </section>
+      <section aria-labelledby="pre-review">
+        <h2 id="pre-review"><code>/pre-review</code></h2>
+        <p>Sous-only first pass: writes a risk summary and Focus / Skim / Skip brief. Never submits comments.</p>
+        <table data-skill="pre-review">
+          <caption>/pre-review interface</caption>
+          <thead><tr><th scope="col">Input</th><th scope="col">Behavior</th></tr></thead>
+          <tbody>
+            <tr><th scope="row"><code>/pre-review owner/repo#42</code></th><td>Read the PR through Sous MCP.</td></tr>
+            <tr><th scope="row"><code>--revision &lt;sha&gt;</code></th><td>Name the expected head. If it moved, review the current head and note the change.</td></tr>
+          </tbody>
+        </table>
+        <p class="source-link"><a href="https://github.com/danielstclair/sdlc-kit/blob/main/skills/pre-review/SKILL.md">Full pre-review reference ↗</a></p>
+      </section>
+      <section aria-labelledby="prove-it">
+        <h2 id="prove-it"><code>/prove-it</code></h2>
+        <p>Exercise the running change as a user would. Saves evidence under <code>~/.claude/sdlc-kit/proofs/</code>.</p>
+        <table data-skill="prove-it">
+          <caption>/prove-it interface</caption>
+          <thead><tr><th scope="col">Input</th><th scope="col">Behavior</th></tr></thead>
+          <tbody>
+            <tr><th scope="row"><code>/prove-it [KEY | "acceptance criteria"]</code></th><td>Prove the ticket or criteria provided.</td></tr>
+            <tr><th scope="row"><code>--base &lt;ref&gt;</code></th><td>Set the comparison base, e.g. <code>main</code>. Defaults to the remote default branch.</td></tr>
+            <tr><th scope="row"><code>--allow-qa-deploy</code></th><td>Authorize a QA deploy if needed. Never authorizes production.</td></tr>
+            <tr><th scope="row"><code>--post</code></th><td>Publish evidence to the PR instead of only saving it locally.</td></tr>
+          </tbody>
+        </table>
+        <p class="source-link"><a href="https://github.com/danielstclair/sdlc-kit/blob/main/skills/prove-it/SKILL.md">Full prove-it reference ↗</a></p>
+      </section>
+      <section aria-labelledby="release">
+        <h2 id="release"><code>/release</code></h2>
+        <p>Explicitly request a merge, configured versioning, and post-merge monitoring.</p>
+        <table data-skill="release">
+          <caption>/release interface</caption>
+          <thead><tr><th scope="col">Input</th><th scope="col">Behavior</th></tr></thead>
+          <tbody>
+            <tr><th scope="row"><code>/release [PR…]</code></th><td>Release one or more PRs by number or URL, in dependency order. Defaults to the current branch PR.</td></tr>
+            <tr><th scope="row"><code>--ready</code></th><td>Select your open PRs in this repo and filter to the ones that are ready.</td></tr>
+            <tr><th scope="row"><code>--no-review</code></th><td>Skip only the review requirement for this request. Other checks still apply.</td></tr>
+          </tbody>
+        </table>
+        <p class="source-link"><a href="https://github.com/danielstclair/sdlc-kit/blob/main/skills/release/SKILL.md">Full release reference ↗</a></p>
+      </section>
+    </main>
+  </div>
+  <footer class="wrap"><a href="../">Back to the landing page</a> · <a href="https://github.com/danielstclair/sdlc-kit/tree/main/docs/guide">Docs source on GitHub</a></footer>
+</body>
+</html>

@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Research a problem, decide what to work on, or audit an app as a user.">
+  <title>Exploration &amp; triage · sdlc-kit</title>
+  <link rel="stylesheet" href="guide.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="site-header">
+    <div class="wrap">
+      <a class="brand" href="../">sdlc<span>-kit</span></a>
+      <nav aria-label="Site">
+        <a href="../">Overview</a>
+        <a href="./" aria-current="page">Docs</a>
+        <a href="https://github.com/danielstclair/sdlc-kit">GitHub</a>
+      </nav>
+    </div>
+  </header>
+  <div class="wrap layout">
+    <aside>
+      <nav class="contents" aria-label="Documentation">
+        <p class="eyebrow">Documentation</p>
+        <ul>
+          <li><a href="./">Start here</a></li>
+          <li><a href="sdlc.html">SDLC modes</a></li>
+          <li><a href="tickets.html">Tickets &amp; implementation</a></li>
+          <li><a href="pull-requests.html">Pull requests &amp; release</a></li>
+          <li><a href="exploration.html" aria-current="page">Exploration &amp; triage</a></li>
+          <li><a href="factory.html">Factory &amp; dashboard</a></li>
+          <li><a href="guards.html">Guards &amp; approvals</a></li>
+          <li><a href="trackers.html">Trackers &amp; configuration</a></li>
+          <li><a href="troubleshooting.html">Troubleshooting</a></li>
+          <li><a href="reference.html">Reference</a></li>
+        </ul>
+      </nav>
+    </aside>
+    <main id="main" tabindex="-1">
+      <div class="intro">
+        <p class="eyebrow">Documentation / Exploration &amp; triage</p>
+        <h1>Exploration &amp; triage</h1>
+        <p class="lede">Research a problem, decide what to work on, or audit an app as a user.</p>
+      </div>
+      <p class="syntax">Examples use short commands. <a href="./#install">See how to invoke skills in your client.</a></p>
+      <nav class="jumps" aria-label="Skills on this page"><a href="#agent-team">/agent-team</a> <a href="#daily-triage">/daily-triage</a> <a href="#taste-test">/taste-test</a></nav>
+      <section aria-labelledby="agent-team">
+        <h2 id="agent-team"><code>/agent-team</code></h2>
+        <p>Coordinate specialists on a spike or a task that does not need a ticket or PR.</p>
+        <table data-skill="agent-team">
+          <caption>/agent-team interface</caption>
+          <thead><tr><th scope="col">Input</th><th scope="col">Behavior</th></tr></thead>
+          <tbody>
+            <tr><th scope="row"><code>/agent-team "task"</code></th><td>Run with check-ins at findings, planning, scope changes and completion.</td></tr>
+            <tr><th scope="row"><code>--away</code></th><td>Claude Code only. Continue without check-ins, with publishing guards active.</td></tr>
+          </tbody>
+        </table>
+        <p class="source-link"><a href="https://github.com/danielstclair/sdlc-kit/blob/main/skills/agent-team/SKILL.md">Full agent-team reference ↗</a></p>
+      </section>
+      <section aria-labelledby="daily-triage">
+        <h2 id="daily-triage"><code>/daily-triage</code></h2>
+        <p>Read-only shortlist of at most three next actions.</p>
+        <table data-skill="daily-triage">
+          <caption>/daily-triage interface</caption>
+          <thead><tr><th scope="col">Input</th><th scope="col">Behavior</th></tr></thead>
+          <tbody>
+            <tr><th scope="row"><code>/daily-triage</code></th><td>Rank available review requests, PRs, assigned work, factory runs and planning signals. No argument needed.</td></tr>
+          </tbody>
+        </table>
+        <p class="source-link"><a href="https://github.com/danielstclair/sdlc-kit/blob/main/skills/daily-triage/SKILL.md">Full daily-triage reference ↗</a></p>
+      </section>
+      <section aria-labelledby="taste-test">
+        <h2 id="taste-test"><code>/taste-test</code></h2>
+        <p>Audit user journeys. Saves findings, coverage and an HTML report under <code>.audits/</code>.</p>
+        <table data-skill="taste-test">
+          <caption>/taste-test interface</caption>
+          <thead><tr><th scope="col">Input</th><th scope="col">Behavior</th></tr></thead>
+          <tbody>
+            <tr><th scope="row"><code>/taste-test [mode] [scope]</code></th><td>Audit a feature or area, e.g. <code>/taste-test audit checkout</code>. Defaults to <code>audit</code>.</td></tr>
+            <tr><th scope="row"><code>map | audit | deep | ux | full</code></th><td>Map journeys, audit behavior, investigate deeper, focus on UX, or audit the full app.</td></tr>
+            <tr><th scope="row"><code>regression | verify</code></th><td>Compare with a prior run, or retest reported findings.</td></tr>
+            <tr><th scope="row"><code>fix</code></th><td>Explicitly authorize changing the app to address findings. Other modes are read-only.</td></tr>
+          </tbody>
+        </table>
+        <p class="source-link"><a href="https://github.com/danielstclair/sdlc-kit/blob/main/skills/taste-test/SKILL.md">Full taste-test reference ↗</a></p>
+      </section>
+    </main>
+  </div>
+  <footer class="wrap"><a href="../">Back to the landing page</a> · <a href="https://github.com/danielstclair/sdlc-kit/tree/main/docs/guide">Docs source on GitHub</a></footer>
+</body>
+</html>

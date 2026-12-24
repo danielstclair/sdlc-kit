@@ -57,7 +57,7 @@ nav .brand span { color: var(--auto); }
 nav .links { display: flex; gap: 22px; margin-left: auto; font-size: 14px; }
 nav .links a { color: var(--muted); }
 nav .links a:hover { color: var(--text); text-decoration: none; }
-@media (max-width: 720px) { nav .links a:not(.gh) { display: none; } }
+@media (max-width: 720px) { nav .links a:not(.gh):not(.docs) { display: none; } }
 
 .hero { padding: 96px 0 72px; border-top: 0; position: relative; overflow: hidden; }
 .hero::before {
@@ -306,6 +306,7 @@ footer .wrap { display: flex; justify-content: space-between; gap: 16px; flex-wr
       <a href="#factory">Factory</a>
       <a href="#safety">Guardrails</a>
       <a href="#install">Install</a>
+      <a class="docs" href="guide/">Docs</a>
       <a class="gh" href="https://github.com/danielstclair/sdlc-kit">GitHub ↗</a>
     </div>
   </div>
@@ -319,6 +320,7 @@ footer .wrap { display: flex; justify-content: space-between; gap: 16px; flex-wr
     <div class="cta">
       <a class="btn primary" href="#install">Install</a>
       <a class="btn" href="#flow">See how it works</a>
+      <a class="btn" href="guide/">Read the docs</a>
       <button class="copy" data-copy='/sdlc-kit:sdlc "Add &lt;behavior&gt; to &lt;component&gt;. Done when &lt;result&gt;."'>
         <span>$</span><b>/sdlc-kit:sdlc "Add …"</b><span class="hint">copy</span>
       </button>

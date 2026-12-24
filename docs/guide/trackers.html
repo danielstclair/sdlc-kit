@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Choose where tickets live and configure the target repo.">
+  <title>Trackers &amp; configuration · sdlc-kit</title>
+  <link rel="stylesheet" href="guide.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="site-header">
+    <div class="wrap">
+      <a class="brand" href="../">sdlc<span>-kit</span></a>
+      <nav aria-label="Site">
+        <a href="../">Overview</a>
+        <a href="./" aria-current="page">Docs</a>
+        <a href="https://github.com/danielstclair/sdlc-kit">GitHub</a>
+      </nav>
+    </div>
+  </header>
+  <div class="wrap layout">
+    <aside>
+      <nav class="contents" aria-label="Documentation">
+        <p class="eyebrow">Documentation</p>
+        <ul>
+          <li><a href="./">Start here</a></li>
+          <li><a href="sdlc.html">SDLC modes</a></li>
+          <li><a href="tickets.html">Tickets &amp; implementation</a></li>
+          <li><a href="pull-requests.html">Pull requests &amp; release</a></li>
+          <li><a href="exploration.html">Exploration &amp; triage</a></li>
+          <li><a href="factory.html">Factory &amp; dashboard</a></li>
+          <li><a href="guards.html">Guards &amp; approvals</a></li>
+          <li><a href="trackers.html" aria-current="page">Trackers &amp; configuration</a></li>
+          <li><a href="troubleshooting.html">Troubleshooting</a></li>
+          <li><a href="reference.html">Reference</a></li>
+        </ul>
+      </nav>
+    </aside>
+    <main id="main" tabindex="-1">
+      <div class="intro">
+        <p class="eyebrow">Documentation / Trackers &amp; configuration</p>
+        <h1>Trackers &amp; configuration</h1>
+        <p class="lede">Choose where tickets live and configure the target repo.</p>
+      </div>
+
+      <section aria-labelledby="tracker-options">
+        <h2 id="tracker-options">Tracker options</h2>
+        <table>
+          <caption>Tracker configuration</caption>
+          <thead><tr><th scope="col">Input</th><th scope="col">Behavior</th></tr></thead>
+          <tbody>
+            <tr><th scope="row"><code>file</code></th><td>No account. Tickets live in <code>.sdlc/tickets/</code>; keys look like <code>LOCAL-12</code>.</td></tr>
+            <tr><th scope="row"><code>github</code></th><td>Authenticated <code>gh</code>. Issue keys look like <code>GH-42</code>. A Projects board is optional.</td></tr>
+            <tr><th scope="row"><code>jira</code></th><td>Authenticated <code>acli</code> and Atlassian MCP.</td></tr>
+            <tr><th scope="row"><code>linear</code></th><td>Linear MCP.</td></tr>
+            <tr><th scope="row"><code>sous</code></th><td>Sous CLI and MCP.</td></tr>
+          </tbody>
+        </table>
+      </section>
+      <section aria-labelledby="repo-config">
+        <h2 id="repo-config">Set a tracker for this repo</h2>
+        <p>Save <code>.claude/sdlc.json</code> in the target repo. For GitHub Issues:</p>
+        <pre><code>{ "tracker": "github" }</code></pre>
+        <p>Preflight prints the chosen tracker and source. <a href="https://github.com/danielstclair/sdlc-kit/blob/main/docs/reference.md#trackers">See selection order</a> if it chooses the wrong one.</p>
+        <p><a href="https://github.com/danielstclair/sdlc-kit/blob/main/docs/reference.md#optional-config">All config keys and env vars ↗</a> · <a href="https://github.com/danielstclair/sdlc-kit/blob/main/docs/reference.md#github-projects">GitHub Projects setup ↗</a></p>
+      </section>
+    </main>
+  </div>
+  <footer class="wrap"><a href="../">Back to the landing page</a> · <a href="https://github.com/danielstclair/sdlc-kit/tree/main/docs/guide">Docs source on GitHub</a></footer>
+</body>
+</html>

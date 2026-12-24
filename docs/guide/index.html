@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Install sdlc-kit, run your first ticket, and learn every skill, factory control, and guardrail.">
+  <title>User guide · sdlc-kit</title>
+  <link rel="stylesheet" href="guide.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="site-header">
+    <div class="wrap">
+      <a class="brand" href="../">sdlc<span>-kit</span></a>
+      <nav aria-label="Site">
+        <a href="../">Overview</a>
+        <a href="./" aria-current="page">Docs</a>
+        <a href="https://github.com/danielstclair/sdlc-kit">GitHub</a>
+      </nav>
+    </div>
+  </header>
+  <div class="wrap layout">
+    <aside>
+      <nav class="contents" aria-label="Documentation">
+        <p class="eyebrow">Documentation</p>
+        <ul>
+          <li><a href="./" aria-current="page">Start here</a></li>
+          <li><a href="sdlc.html">SDLC modes</a></li>
+          <li><a href="tickets.html">Tickets &amp; implementation</a></li>
+          <li><a href="pull-requests.html">Pull requests &amp; release</a></li>
+          <li><a href="exploration.html">Exploration &amp; triage</a></li>
+          <li><a href="factory.html">Factory &amp; dashboard</a></li>
+          <li><a href="guards.html">Guards &amp; approvals</a></li>
+          <li><a href="trackers.html">Trackers &amp; configuration</a></li>
+          <li><a href="troubleshooting.html">Troubleshooting</a></li>
+          <li><a href="reference.html">Reference</a></li>
+        </ul>
+      </nav>
+    </aside>
+    <main id="main" tabindex="-1">
+      <div class="intro">
+        <p class="eyebrow">Documentation / User guide</p>
+        <h1>Use sdlc-kit</h1>
+        <p class="lede">Go from a ticket to a reviewed pull request, or run just the step you need. Start with one ticket, then learn how to review, release, or queue work across repos.</p>
+        <a class="button" href="#first-pr">Walk through your first PR ↓</a>
+      </div>
+
+      <section aria-labelledby="install">
+        <h2 id="install">Install &amp; invoke</h2>
+        <p>You'll need <code>gh</code> signed in (<code>gh auth status</code>), <code>jq</code> and <code>node</code>. Start your agent in the target git repo. The PR workflow needs a GitHub remote; local Markdown tickets do not need a separate tracker account.</p>
+        <div class="cards">
+          <article>
+            <h3>Claude Code</h3>
+            <p>Run in Claude Code:</p>
+            <pre><code>/plugin marketplace add danielstclair/sdlc-kit
+/plugin install sdlc-kit@sdlc-kit</code></pre>
+            <p>Use <code>/sdlc-kit:sdlc</code> (or <code>/sdlc-kit:review</code>, etc.). Remove any loose copies of the kit's skills or manually installed copies of its hooks before enabling the plugin.</p>
+          </article>
+          <article>
+            <h3>Codex</h3>
+            <p>Run in your terminal:</p>
+            <pre><code>codex plugin marketplace add danielstclair/sdlc-kit
+codex plugin add sdlc-kit@sdlc-kit</code></pre>
+            <p>Start a new chat, choose the skill from the <kbd>$</kbd> picker and supply the same arguments shown below. Review and trust the relevant hooks in Settings or CLI <code>/hooks</code>.</p>
+          </article>
+          <article>
+            <h3>Antigravity</h3>
+            <p>Run in your terminal from a local clone:</p>
+            <pre><code>agy plugin install /absolute/path/to/sdlc-kit</code></pre>
+            <p>Invoke skills directly as <code>/sdlc</code>, <code>/review</code> or <code>/check-pr</code>, without the plugin prefix.</p>
+          </article>
+        </div>
+        <p class="note"><strong>Reading the examples:</strong> This guide uses short names such as <code>/sdlc</code>. In Claude Code, type <code>/sdlc-kit:sdlc</code>; for any other skill, add the same <code>sdlc-kit:</code> prefix after the slash.</p>
+      </section>
+
+      <section aria-labelledby="first-pr">
+        <h2 id="first-pr">Your first PR</h2>
+        <ol>
+          <li><strong>Describe one small change.</strong> State the result, how to check it, and what isn't in scope. For example:
+            <pre><code>/sdlc "Show an empty state when the project list has no results. The list is unchanged when projects exist. No search changes."</code></pre>
+            Or run <code>/sdlc @ticket.md</code> with a filled-in <a href="https://github.com/danielstclair/sdlc-kit/blob/main/docs/example-ticket.md">example ticket</a>, or <code>/sdlc LOCAL-12</code> with an existing ticket key.</li>
+          <li><strong>Approve the ticket preview if prompted.</strong> Check the scope, acceptance criteria and test plan. A ticket that passes the quality check already has your approval by virtue of you running the command; it skips the preview.</li>
+          <li><strong>Follow the run.</strong> The kit makes a separate worktree, writes a failing test, implements the change, reviews it and tests it as a user would. It opens a PR with the proof, watches CI and verifies review comments before fixing them.</li>
+          <li><strong>Read the handoff.</strong> Look for <strong>Needs you</strong> first, then open the PR and read its <strong>Proof</strong> section. A completed run moves the ticket to In Review; it does not merge the PR. When you're ready to merge, use <a href="pull-requests.html#release"><code>/release</code></a> or review and merge it yourself.</li>
+        </ol>
+        <p>Need to stop? Say <strong>pause</strong> and keep the ticket key from the handoff. After resolving any blocker, run <code>/sdlc KEY</code> again to resume at the next unfinished stage.</p>
+      </section>
+
+      <section aria-labelledby="next">
+        <h2 id="next">What next?</h2>
+        <ul class="topic-list">
+          <li><a href="sdlc.html">Choose an SDLC mode</a> <span>One ticket, a batch, or a chain.</span></li>
+          <li><a href="tickets.html">Write or implement a ticket</a> <span>Run individual ticket and coding skills.</span></li>
+          <li><a href="pull-requests.html">Review, prove, or release a PR</a> <span>Pick a skill for the current stage.</span></li>
+          <li><a href="factory.html">Run a factory queue</a> <span>Start, monitor, and recover parallel work.</span></li>
+        </ul>
+      </section>
+    </main>
+  </div>
+  <footer class="wrap"><a href="../">Back to the landing page</a> · <a href="https://github.com/danielstclair/sdlc-kit/tree/main/docs/guide">Docs source on GitHub</a></footer>
+</body>
+</html>
