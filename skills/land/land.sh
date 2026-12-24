@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # The state and limits of /land, one PR at a time, in $SDLC_KIT_HOME/land/<owner>_<repo>_<N>.json. It never pushes.
 #   land.sh start <repo dir> <N> "<the user's words>" → finds or makes the checkout of the PR's branch and records the merge
-#       ask; an unfinished PR goes on where it was, a stopped one starts over. Prints {dir, branch, base, new, round, open, next},
-#       where next is the step to go on with: review, fix, push or merge
+#       ask; an unfinished PR goes on where it was, a stopped one starts over. Prints {dir, branch, base, new, dirty, round, open, next}:
+#       new = not set up yet, dirty = has uncommitted files, next = the step to go on with: review, fix, push, conflict or merge
 #   land.sh round <N> < {"earlier": [{"id", "verdict": "resolved|open", "evidence"}], "findings": [{"file", "line", "severity", "issue", "fix"}]}
 #       → records a review round of the checkout's HEAD: "clean", "fix" and the open findings (exit 1), or "stop: <why>" (exit 3)
 #   land.sh sync <N>   → merges the PR's latest base into the checkout: "synced <head>", to push next, or "conflict: <files>" (exit 1)
@@ -11,7 +11,8 @@
 #   land.sh finish <N> → after the merge: closes the ask and removes the checkout that start made
 #   land.sh report     → where each PR of this repo stands, merged ones for a day, and how to drop the ask of one that stopped
 # round, sync, gate and finish take the repo from the current folder, or from --dir <repo dir>. The first three print
-# "merged: …" (exit 1) when the PR is merged already, and "push: …" when it does not have the checkout's commits.
+# "merged: …" (exit 1) when the PR is merged already, "push: …" when it does not have the checkout's commits, and "retry: …"
+# when GitHub did not answer.
 set -uo pipefail
 PLUGIN_ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 . "$PLUGIN_ROOT/skills/sdlc/lib.sh"
@@ -23,7 +24,7 @@ MAX_ROUNDS=5
 MAX_FIXES=2
 STORE="${SDLC_KIT_HOME:-$HOME/.claude/sdlc-kit}/land"
 
-usage() { sed -n '3,15s/^# *//p' "$0" >&2; exit 2; }
+usage() { sed -n '3,16s/^# *//p' "$0" >&2; exit 2; }
 fail() { echo "$1"; exit 1; }
 field() { jq -r --arg f "$1" '.[$f] // empty' "$state"; }
 save() { mkdir -p "$STORE"; cat > "$state.tmp" && mv "$state.tmp" "$state"; }
@@ -51,21 +52,24 @@ ask_open() { bash "$ASKS" list --json --dir "$(field main)" | jq -e --arg id "$(
 
 look_again() {
   local view state_now
-  view=$(pr_view) && [ -n "$view" ] || refuse "cannot read $repo#$n"
+  view=$(pr_view) && [ -n "$view" ] || send_back "retry: cannot read $repo#$n"
   state_now=$(jq -r .state <<<"$view")
   [ "$state_now" != MERGED ] || fail "merged: run land.sh finish $n"
   [ "$state_now" = OPEN ] || stop "the PR was closed"
   ask_open || stop "the ask to merge it was withdrawn"
   [ "$(git -C "$dir" rev-parse --abbrev-ref HEAD)" = "$(field branch)" ] || refuse "$dir is no longer on $(field branch)"
-  git -C "$dir" fetch -q origin || refuse "cannot fetch origin"
+  bash "$ASKS" check push "$repo@$(field branch)" --dir "$dir" >/dev/null || stop "the user's asks do not allow a push to $(field branch)"
+  git -C "$dir" fetch -q origin || send_back "retry: cannot fetch origin"
   update --arg b "$(jq -r .baseRefName <<<"$view")" '.base = $b'
   pr_head=$(jq -r .headRefOid <<<"$view")
-  git -C "$dir" cat-file -e "$pr_head" || refuse "cannot fetch ${pr_head:0:7}"
-  if git -C "$dir" merge-base --is-ancestor HEAD "$pr_head"; then
+  git -C "$dir" cat-file -e "$pr_head" || send_back "retry: cannot fetch ${pr_head:0:7}"
+  if [ "$(head_of)" != "$pr_head" ] && git -C "$dir" merge-base --is-ancestor HEAD "$pr_head"; then
     git -C "$dir" merge -q --ff-only "$pr_head" >&2 || refuse "uncommitted files in $dir are in the way of the PR's new commits"
   fi
   git -C "$dir" merge-base --is-ancestor "$pr_head" HEAD || stop "$dir and the PR each have commits the other lacks"
 }
+
+merging() { git -C "$dir" rev-parse -q --verify MERGE_HEAD >/dev/null; }
 
 pushed() { [ "$pr_head" = "$(head_of)" ] || send_back "push: $(head_of | cut -c1-7) is not on the PR yet"; }
 
@@ -83,28 +87,31 @@ make_checkout() {
   exclude=$(git -C "$main" rev-parse --path-format=absolute --git-path info/exclude)
   git -C "$main" check-ignore -q .claude/worktrees/x || { mkdir -p "$(dirname "$exclude")"; echo ".claude/worktrees" >> "$exclude"; }
   git -C "$main" show-ref -q --verify "refs/heads/$branch" || git -C "$main" branch -q "$branch" "$3" || refuse "cannot create $branch"
-  git -C "$main" worktree add -q -f "$dir" "$branch" >&2 || refuse "cannot check out $branch"
+  jq -n --arg n "$n" --arg dir "$dir" --arg main "$main" '{pr: $n, dir: $dir, main: $main, made: true, new: true, round: 0, findings: [], low: [], stop: "start did not finish"}' | save
+  git -C "$main" worktree prune
+  git -C "$main" worktree add -q "$dir" "$branch" >&2 || refuse "cannot check out $branch"
 }
 
 describe() {
-  jq -c --arg head "$(head_of)" --arg pr "$pr_head" --argjson new "$1" '[.findings[] | select(.open)] as $open
-    | {dir, branch, base, new: $new, round, open: $open, next: (if $open != [] and .head == $head then "fix" elif $pr != $head then "push" elif .clean == null then "review" else "merge" end)}' "$state"
+  jq -c --arg head "$(head_of)" --arg pr "$pr_head" --argjson dirty "$(clean_tree && echo false || echo true)" --argjson merging "$(merging && echo true || echo false)" '[.findings[] | select(.open)] as $open
+    | {dir, branch, base, new, dirty: $dirty, round, open: $open, next: (if $merging then "conflict" elif $open != [] and .head == $head then "fix" elif $pr != $head then "push" elif .clean == null then "review" else "merge" end)}' "$state"
 }
 
 refuse_start() {
-  [ "$made" != true ] || [ -n "$known" ] || git -C "$main" worktree remove "$dir" >&2
+  [ "$made" != true ] || [ -n "$known" ] || { rm -f "$state"; git -C "$main" worktree remove "$dir" >&2; }
   refuse "$1"
 }
 
 start() {
-  local words=$1 view branch base fork main made=false known='' key ask
+  local words=$1 view branch base fork main made=false new=false known='' key ask deps
   if [ -f "$state" ] && [ -z "$(field stop)" ] && [ -z "$(field merged)" ] && [ -d "$(field dir)" ]; then
     dir=$(field dir)
     look_again
-    describe false
+    describe
     return
   fi
   view=$(pr_view) || refuse "cannot read $repo#$n"
+  [ ! -f "$state" ] || [ -n "$(field merged)" ] || [ "$(jq -r .state <<<"$view")" != MERGED ] || fail "merged: run land.sh finish $n"
   read -r branch base pr_head fork < <(jq -r '"\(.headRefName) \(.baseRefName) \(.headRefOid) \(.isCrossRepository)"' <<<"$view")
   [ "$(jq -r .state <<<"$view")" = OPEN ] || refuse "$repo#$n is not open"
   [ "$fork" = false ] || refuse "$repo#$n comes from a fork"
@@ -114,29 +121,31 @@ start() {
   main=$(main_checkout "$dir")
   dir=$(checkout_of "$main" "$branch")
   known=$dir
-  if [ -z "$dir" ]; then make_checkout "$main" "$branch" "$pr_head"; made=true
-  elif [ -f "$state" ] && [ "$(field dir)" = "$dir" ] && [ "$(field made)" = true ]; then made=true; fi
+  if [ -z "$dir" ]; then make_checkout "$main" "$branch" "$pr_head"; made=true new=true
+  elif [ -f "$state" ] && [ "$(field dir)" = "$dir" ]; then made=$(jq '.made == true' "$state") new=$(jq '.new == true' "$state") deps=$(field deps); fi
+  deps=${deps:-$(head_of)}
   key=$(branch_key "$dir")
   [ -z "$key" ] || [ -z "$(repo_marker "$dir" "factory-$key.run")" ] || refuse_start "a live factory run owns $branch"
   clean_tree || refuse_start "uncommitted files in $dir"
-  git -C "$dir" merge -q --ff-only "$pr_head" >&2 && [ "$(head_of)" = "$pr_head" ] || refuse_start "$dir has commits that are not on the PR"
+  [ "$(head_of)" = "$pr_head" ] || git -C "$dir" merge -q --ff-only "$pr_head" >&2
+  git -C "$dir" merge-base --is-ancestor "$pr_head" HEAD && { [ "$(head_of)" = "$pr_head" ] || { [ -n "$known" ] && [ "$made" = true ]; }; } || refuse_start "$dir has commits that are not on the PR"
   ask=$(bash "$ASKS" list --json --dir "$dir" | jq -r --arg t "$repo#$n" --arg c "$CONDITION" \
     '[.[] | select(.status == "open" and .targets == [$t] and any(.conditions[]; .text == $c)).id] | last // empty')
   [ -n "$ask" ] || ask=$(jq -cn --arg w "$words" --arg t "$repo#$n" --arg c "$CONDITION" \
     '{words: $w, kind: "approval", actions: ["merge"], targets: [$t], conditions: [$c]}' | bash "$ASKS" add --dir "$dir") || refuse_start "cannot record the ask"
-  jq -n --arg n "$n" --arg ask "$ask" --arg dir "$dir" --arg main "$main" --arg branch "$branch" --arg base "$base" --arg deps "$pr_head" --argjson made $made \
-    '{pr: $n, ask: $ask, dir: $dir, main: $main, branch: $branch, base: $base, made: $made, deps: $deps, round: 0, sent_back: 0, findings: [], low: []}' | save
+  jq -n --arg n "$n" --arg ask "$ask" --arg dir "$dir" --arg main "$main" --arg branch "$branch" --arg base "$base" --arg deps "$deps" --argjson made "$made" --argjson new "$new" \
+    '{pr: $n, ask: $ask, dir: $dir, main: $main, branch: $branch, base: $base, made: $made, new: $new, deps: $deps, round: 0, sent_back: 0, findings: [], low: []}' | save
   take_back
-  describe "$([ -n "$known" ] && echo false || echo true)"
+  describe
 }
 
 VALID='(.earlier | type == "array") and (.findings | type == "array")
   and all(.earlier[]; (.verdict | IN("resolved", "open")) and ((.evidence // "") | length > 0))
   and all(.findings[]; (.severity | IN("high", "medium", "low")) and ((.issue // "") | length > 0))'
 
-RECORD='.round += 1 | .head = $head
-  | .findings |= map(if .open then .fixes += 1 | .open = (.id as $id | any($in.earlier[]; .id == $id and .verdict == "open")) else . end)
-  | reduce ($in.findings[] | select(.severity != "low")) as $f (.;
+JUDGE='.round += 1 | .head = $head | .new = false
+  | .findings |= map(if .open then .fixes += 1 | .open = (.id as $id | any($in.earlier[]; .id == $id and .verdict == "open")) else . end)'
+RECORD='reduce ($in.findings[] | select(.severity != "low")) as $f (.;
       ([.findings[] | select(.file == $f.file and .issue == $f.issue).id] | first) as $known
       | if $known then .findings |= map(if .id == $known then .open = true else . end)
         else .findings += [$f + {id: "F\(.findings | length + 1)", fixes: 0, open: true}] end)
@@ -155,11 +164,11 @@ round() {
   bash "$REVIEWED" check "$repo" "$n" "$head" "" "$(bash "$REVIEWED" patch "$repo" "$n")" >/dev/null || { echo "no review is recorded at ${head:0:7}" >&2; exit 2; }
   open=$(jq '[.findings[] | select(.open)] | length' "$state")
   if [ "$open" != 0 ] && [ "$(field head)" = "$head" ]; then
-    update '.repeats += 1'
+    update --argjson in "$in" --arg head "$head" "(.repeats + 1) as \$again | $RECORD | .repeats = \$again"
     [ "$(field repeats)" -le "$MAX_FIXES" ] || stop "no fix was committed since round $(field round)"
     to_fix
   fi
-  update --argjson in "$in" --arg head "$head" "$RECORD"
+  update --argjson in "$in" --arg head "$head" "$JUDGE | $RECORD"
   survived=$(jq -r --argjson max $MAX_FIXES '[.findings[] | select(.open and .fixes >= $max).issue] | join("; ")' "$state")
   [ -z "$survived" ] || stop "still there after $MAX_FIXES fixes: $survived"
   [ "$(field round)" -le "$MAX_ROUNDS" ] || stop "more than $MAX_ROUNDS review rounds"
@@ -178,7 +187,7 @@ to_fix() {
 sync() {
   local base out conflicts
   conflicts=$(git -C "$dir" diff --name-only --diff-filter=U | paste -sd' ' -)
-  [ -z "$conflicts" ] || fail "conflict: $conflicts"
+  ! merging || fail "conflict: ${conflicts:-resolved, not committed yet}"
   look_again
   base=$(field base)
   if ! git -C "$dir" merge-base --is-ancestor "origin/$base" HEAD && ! out=$(git -C "$dir" merge -q --no-edit "origin/$base" 2>&1); then

@@ -57,6 +57,7 @@ echo "# start"
 pr 1
 out=$(start 1)
 check "it makes a checkout of the PR's branch and leaves the main one clean" '[ "$(jq -r .dir <<<"$out")" = "$(wt 1)" ] && [ "$(jq .new <<<"$out")" = true ] && [ -z "$(app status --porcelain)" ]'
+check "a session that died before the app setup is told to do it" '[ "$(start 1 | jq .new)" = true ]'
 check "the ask holds the merge until a round is clean" '! asks check merge org/app#1 --dir $T/app >/dev/null'
 for case in '{"state":"MERGED"}' '{"isCrossRepository":true}' '{"headRefName":"main"}'; do
   echo "$case" > "$T/pr/2"
@@ -86,8 +87,9 @@ check "a new start counts from zero" '[ "$(start 4 | jq .round)" = 0 ]'
 bug x | found | round 4 >/dev/null
 check "a session that died before the fix goes on with the fix" '[ "$(start 4 | jq -r .next)" = fix ]'
 check "a round without a new commit asks for the fix again, uncounted" 'grep -q "^fix$" <<<"$(verdict F1 resolved | round 4)" && [ "$(start 4 | jq .round)" = 1 ]'
-verdict F1 resolved | round 4 >/dev/null
-check "but not for ever" 'grep -q "^stop: no fix was committed" <<<"$(verdict F1 resolved | round 4)"'
+check "what that review found besides is kept" 'grep -q "found late" <<<"$(jq -cn --argjson f "$(bug "found late")" "{earlier: [{id: \"F1\", verdict: \"open\", evidence: \"x\"}], findings: [\$f]}" | round 4)"'
+both='{"earlier":[{"id":"F1","verdict":"open","evidence":"x"},{"id":"F2","verdict":"open","evidence":"x"}],"findings":[]}'
+check "but not for ever" 'grep -q "^stop: no fix was committed" <<<"$(round 4 <<<"$both")"'
 pr 5; start 5 >/dev/null
 for n in 1 2 3 4; do reviewed 5; jq -cn --argjson f "$(bug "new $n")" --argjson n $n '{earlier: (if $n > 1 then [{id: "F\($n - 1)", verdict: "resolved", evidence: "x"}] else [] end), findings: [$f]}' | round 5 >/dev/null; fix 5; done
 reviewed 5
@@ -115,12 +117,22 @@ check "a checkout deleted by hand is made again" '[ "$(start 10 | jq .new)" = tr
 pr 11; app branch -q b11 origin/b11; app checkout -q b11; app commit -q --allow-empty -m ahead; app checkout -q main
 check "a refused start leaves no checkout behind" 'grep -q "^stop: .*not on the PR" <<<"$(start 11)" && [ ! -d "$(wt 11)" ]'
 
+pr 13; app worktree add -q -b b13 "$T/mine13" origin/b13; git -C "$T/mate" fetch -q; git -C "$T/mate" checkout -q -B b13 origin/b13
+mkdir "$T/mate/bad"; echo '{' > "$T/mate/bad/package.json"; echo '{' > "$T/mate/bad/package-lock.json"; git -C "$T/mate" add -A; git -C "$T/mate" commit -qm lock; git -C "$T/mate" push -q origin b13
+start 13 >/dev/null
+check "a checkout that was behind gets its dependencies too" 'grep -q "^checks: dependencies" <<<"$(land sync 13)"'
+jq -cn '{words: "never push b13", kind: "prohibition", actions: ["push"], targets: ["org/app@b13"]}' | asks add --dir "$T/app" >/dev/null
+check "a push forbidden meanwhile stops it" 'grep -q "^stop: .*do not allow a push" <<<"$(start 13)"'
+
 echo "# before the merge"
 check "a clean PR is ready once its own checks pass, and the ask is met there" 'grep -q "^ready $(git -C $(wt 1) rev-parse HEAD)$" <<<"$(land gate 1)" && asks check merge org/app#1 --sha "$(git -C $(wt 1) rev-parse HEAD)" --dir $T/app >/dev/null'
 reviewed 1; bug late | found | round 1 >/dev/null
 check "a later round with a finding takes that back" '! asks check merge org/app#1 --sha "$(git -C $(wt 1) rev-parse HEAD)" --dir $T/app >/dev/null'
 fix 1; reviewed 1; verdict F1 resolved | round 1 >/dev/null
 main_moves
+echo half > "$(wt 1)/half"
+check "a fix left half made is reported" '[ "$(start 1 | jq -c "[.next, .dirty]")" = "[\"merge\",true]" ]'
+rm "$(wt 1)/half"
 check "a base that moved has to come in first" 'grep -q "^sync: main has moved" <<<"$(land gate 1)"'
 check "sync brings it in" 'grep -q "^synced " <<<"$(land sync 1)"'
 check "and it has to be pushed" 'grep -q "^push: .*not on the PR" <<<"$(land gate 1)"'
@@ -135,7 +147,9 @@ check "failing checks send it back" 'grep -q "^checks: .*test" <<<"$(land gate 1
 app rm -q broken; app commit -qm unbreak; app push -q origin main
 pr 6; start 6 >/dev/null; reviewed 6; found </dev/null | round 6 >/dev/null
 echo theirs > "$T/app/f6"; app add -A; app commit -qm clash; app push -q origin main
-check "a conflict names the files and stays open to be resolved" 'grep -q "^conflict: f6" <<<"$(land sync 6)" && grep -q "^conflict: f6" <<<"$(land sync 6)"'
+check "a conflict names the files and stays open to be resolved" 'grep -q "^conflict: f6" <<<"$(land sync 6)" && grep -q "^conflict: f6" <<<"$(land sync 6)" && [ "$(start 6 | jq -r .next)" = conflict ]'
+git -C "$(wt 6)" checkout -q --ours f6; git -C "$(wt 6)" add f6
+check "resolved is not committed yet" 'grep -q "^conflict: resolved" <<<"$(land sync 6)"'
 pr 12; start 12 >/dev/null; reviewed 12; found </dev/null | round 12 >/dev/null
 mkdir "$T/app/bad"; echo '{' > "$T/app/bad/package.json"; echo '{' > "$T/app/bad/package-lock.json"; app add -A; app commit -qm lock; app push -q origin main
 check "dependencies that did not install are tried again" 'grep -q "^checks: dependencies" <<<"$(land sync 12)" && grep -q "^checks: dependencies" <<<"$(land sync 12)"'
@@ -151,6 +165,9 @@ ask=$(jq -r .ask "$SDLC_KIT_HOME/land/org_app_1.json"); rm -rf "$(wt 1)"
 check "a merged one closes its ask, also without its checkout" 'land finish 1 >/dev/null && ! asks list --json --dir $T/app | jq -e --arg id "$ask" "any(.[]; .id == \$id)" >/dev/null'
 check "and the report still has its low findings" 'land report | grep -A9 "^#1 merged" | grep -q "low a.ts:1 typo"'
 echo '{"state":"MERGED"}' > "$T/pr/12"
+mv "$(wt 12)" "$T/aside"
+check "merged is seen without the checkout too" 'grep -q "^merged: " <<<"$(start 12)"'
+mv "$T/aside" "$(wt 12)"
 check "the checkout goes" 'land finish 12 >/dev/null && [ ! -d $(wt 12) ]'
 
 echo

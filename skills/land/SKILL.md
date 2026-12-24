@@ -17,11 +17,11 @@ A line `stop: <why>` from any call ends that PR: it is not merged, neither are P
 
 PRs = the arguments, else the current branch's PR (`gh pr view --json number`). A PR of another repo than the cwd's `origin` → leave it out and say so. Order: a PR whose base is another listed PR's branch comes after it, the rest as given.
 
-Per PR: `bash $LAND start . <N> "<the user's words>"`. It prints `dir`, the checkout all work on this PR happens in; `"new": true` → set it up as in [implement W3](../implement/modes/worktree.md#w3-app-setup). `next` is where to go on: `review` → step 2.1, `fix` → 2.3 with the `open` findings, `push` → push as in 2.3, then 2.1, `merge` → step 3. Any condition the user added goes into the ledger too ([Asks](../sdlc/SKILL.md#asks)).
+Per PR: `bash $LAND start . <N> "<the user's words>"`. It prints `dir`, the checkout all work on this PR happens in; `"new": true` → set it up as in [implement W3](../implement/modes/worktree.md#w3-app-setup). `next` is where to go on: `review` → step 2.1, `fix` → 2.3 with the `open` findings, `push` → push as in 2.3, then 2.1, `conflict` → the `conflict: …` row in step 3, `merge` → step 3. `"dirty": true` at any `next` but `conflict` is a fix that an earlier session left half made: `git -C <dir> stash push -u -m land` first, and name the stash in the report. Any condition the user added goes into the ledger too ([Asks](../sdlc/SKILL.md#asks)).
 
 ### 2. Review until clean
 
-One PR at a time. Uncommitted changes in `dir` at `fix` are an earlier session's half-made fix: `git -C <dir> stash push -u -m land` first, and name the stash in the report.
+One PR at a time.
 1. Load `sdlc-kit:review` with `standard <owner/repo#N>`, without `--fix`: a full review in round 1 whatever was reviewed before, only the new commits after that. Hand it every finding `round` left open, to check again.
 2. `bash $LAND round <N> <<'EOF'` with `{"earlier": [{"id", "verdict", "evidence"}], "findings": [{"file", "line", "severity", "issue", "fix"}]}`, then `EOF`. `earlier` has a verdict (`resolved` or `open`) with its evidence for every finding that was open; `findings` has every new one with the severity the review gave it.
 3. `clean` → next PR. `fix` → load `sdlc-kit:implement` in review mode for `dir` with exactly the findings it printed, then `git -C <dir> push origin HEAD:<branch>` as its own Bash call, and back to 1.
@@ -39,6 +39,7 @@ Anything else `sync` or `gate` print:
 |---|---|
 | `conflict: <files>` | resolve as in [`deliver`](../deliver/SKILL.md) step 2, commit, push, back to step 2 for a round. Both sides changed the same behavior in ways that can't both hold → `git -C <dir> merge --abort` and leave the PR out |
 | `sync: …`, `push: …` | do that step again, then `gate` (`round` when it printed the line) |
+| `retry: …` | wait a minute, then the same call again |
 | `merged: …` | `bash $LAND finish <N>` |
 | `review: …` | back to step 2 |
 | `checks: …` | fix the failure as `implement` review mode does, commit, push, back to step 2 |
