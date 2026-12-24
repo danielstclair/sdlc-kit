@@ -6,7 +6,7 @@ PLUGIN="$(cd "$(dirname "$0")/../../.." && pwd)"
 RUN="$PLUGIN/skills/sdlc/factory/run.sh"
 T="$(cd "$(mktemp -d)" && pwd -P)"
 H="$T/factory" G="$T/guard"
-export PLUGIN RUN T H G SDLC_KIT_HOME="$T/kit" SDLC_FACTORY_HOME="$H" SDLC_GUARD_DIR="$G" SDLC_FACTORY_NO_OPEN=1 SDLC_FACTORY_POLL=0.2 SDLC_FACTORY_RELEASE_WINDOW=2 SDLC_FACTORY_QUEUE_GRACE=0 PATH="$T/bin:$PATH"
+export PLUGIN RUN T H G SDLC_KIT_HOME="$T/kit" SDLC_FACTORY_HOME="$H" SDLC_GUARD_DIR="$G" SDLC_FACTORY_NO_OPEN=1 SDLC_FACTORY_POLL=0.2 SDLC_FACTORY_RELEASE_WINDOW=600 SDLC_FACTORY_QUEUE_GRACE=0 PATH="$T/bin:$PATH"
 unset CLAUDE_CODE_SESSION_ID SDLC_TRACKER SDLC_ASKS_LEDGER SDLC_MERGE_GATE
 fails=0
 check() { if eval "$2"; then echo "ok    $1"; else echo "FAIL  $1"; fails=$((fails + 1)); fi; }
@@ -178,7 +178,12 @@ echo "# release"
 asks() { f send "${3:-$1}" "$2" >/dev/null; as s1 intent "$1" release "$2" >/dev/null; }
 rel() { as s1 release "$@" >"$T/out" 2>&1; }
 says_out() { grep -q -- "$1" "$T/out"; }
-window_passes() { sleep 2.1; }
+window_passes() {
+  local f
+  for f in "$H/release"/*; do
+    [ ! -f "$f" ] || { jq -c 'if .due then .due = 0 else . end' "$f" > "$T/due" && cp "$T/due" "$f"; }
+  done
+}
 merges() { [ "$(wc -l 2>/dev/null < "$T/merges.log" | tr -d ' ')" = "$1" ]; }
 touch "$T/merges.log"
 f send GH-8 "too early to release it" >/dev/null
@@ -191,7 +196,7 @@ f send chef "ship all the ready ones" >/dev/null
 check "a word to the chef needs a run named" '! as s1 intent chef release "ship all" 2>/dev/null && as s1 intent GH-8 release "ship all the ready ones" >/dev/null'
 check "a release is announced, not made" 'rel GH-8 && says_out "^announced" && f messages GH-8 | grep -qE "factory: Releasing GH-8 \(https://github.com/org/app/pull/7\) at [0-9:]{8}\. Say stop to cancel\.$" && merges 0'
 check "nor made before the wait is over" 'rel GH-8 && says_out "^releasing GH-8 at" && merges 0'
-as s1 inbox >/dev/null; as s1 wait > "$T/woke"
+as s1 inbox >/dev/null; window_passes; as s1 wait > "$T/woke"
 check "the listener wakes when it is" 'grep -q "release due for GH-8" $T/woke'
 f send GH-8 "stop" >/dev/null
 check "a newer message is read first" '! rel GH-8 && says_out "newer message is not sorted yet: \"stop\"" && merges 0'

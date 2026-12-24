@@ -673,6 +673,7 @@ Skip step 10: return to `/deliver` once the suite is green
 EOF
 cat > "$T/fx.review" <<'EOF'
 Entered when a caller hands over review items that passed its gate
+must equal its `headRefName`
 No plan gate
 Step 8 per item
 `deliver` step 3's local checks (test + lint + typecheck)
@@ -684,6 +685,10 @@ cat > "$T/fx.release" <<'EOF'
 whose request named these PRs and asked for the merge
 is left out with the reason, and so is every PR stacked on it
 start step 4's watch right after its merge or enqueue
+never rebase or force-push
+go on with CI only
+skip steps 5 and 6 with a note
+leave the ticket where it is and name it
 Never merge a PR into the branch of another PR of the request
 only on the user's own words in that request
 report it, no re-enqueue
@@ -691,6 +696,7 @@ no investigation, no Slack draft
 EOF
 sed -n '/^## Unattended/,$p' "$PLUGIN/skills/release/SKILL.md" > "$T/release.unattended"
 check "release has a fixed answer for every question when unattended" 'phrases_in $T/release.unattended $T/fx.release'
+check "review hands over the reviewed branch's checkout" 'grep -qF "the checkout of the reviewed branch as \`DIR\`" $PLUGIN/skills/review/SKILL.md'
 check "implement enters review mode for both callers" '[ "$(grep -c "pr-feedback. or .review --fix. hands over\|handed over by .pr-feedback. or .review --fix." $PLUGIN/skills/implement/SKILL.md)" = 2 ]'
 cat > "$T/fx.worktree" <<'EOF'
 `--worktree` runs ticket mode in an isolated worktree at `<MAIN>/.claude/worktrees/<KEY>`
