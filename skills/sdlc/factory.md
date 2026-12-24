@@ -63,7 +63,7 @@ Anyone can write to a run or to you from any client or terminal: `bash $RUN send
 |---|---|
 | `live` | the cook is at work: `SendMessage(to: "cook-<KEY>")` with the text, then `bash $RUN say <KEY> "Passed on to the cook."` |
 | `ended`, and it answers a blocker or asks for more work | `bash $RUN resume <KEY>`, then claim (step 5) |
-| `ended`, and it asks for a review | run `sdlc-kit:review` on `pr` in a subagent (`standard`, unattended, no `--comment`, no `--fix`). High findings → `bash $RUN resume <KEY> "<the findings>"`. None → what the message says next: release, or `say` the result |
+| `ended`, and it asks for a review | run `sdlc-kit:review` on `pr` in a subagent (`model: "opus"`, `effort: "medium"`, since this session runs at low; `standard`, unattended, no `--comment`, no `--fix`). High findings → `bash $RUN resume <KEY> "<the findings>"`. None → what the message says next: release, or `say` the result |
 | `ended`, `release` | **Release** below, after the review when it asked for one. Said while the run was still at work → do this when `finish` prints `<KEY> ready, release asked for` |
 | any, `hold` or `cancel` | recording it stopped the release, and took the PR out of the merge queue if it was in one: `bash $RUN say <KEY> "Not releasing <KEY>."` It printed `STILL IN THE MERGE QUEUE` → say that instead, with the PR |
 | any, and it is a question | look it up, `bash $RUN say <KEY> "<answer>"` |
