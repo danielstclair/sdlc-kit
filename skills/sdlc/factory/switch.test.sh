@@ -279,6 +279,19 @@ gh issue -R org/pots edit 1 --add-label factory-ready
 gh -R org/pots issue edit 1 --add-label factory-ready
 gh issue create --title "a; b" --label factory-ready
 gh issue create -t t -lfactory-ready
+n="12"; gh issue edit "\$n" --add-label factory-ready
+echo "x" && gh issue edit 1 --title "y" --add-label factory-ready
+echo "it's" ; gh issue edit 1 --title 'x' --add-label factory-ready
+echo "x" && sous edit POT-1 --notes "y" --label factory-ready
+echo "a" && gh api "repos/org/pots/issues/1/labels" -f "labels[]=factory-ready"
+gh issue create --title "Fix" --body "one; two factory-ready" --label factory-ready
+gh issue edit \$(cat n) --add-label factory-ready
+gh issue edit \`cat n\` --add-label factory-ready
+gh issue edit 1 2>&1 --add-label factory-ready
+out="\$(gh issue edit "\$n" --title "x y" --add-label factory-ready)"
+bash -c 'gh issue edit 1 --add-label factory-ready'
+"\$(command -v sous)" edit POT-1 --add-label factory-ready
+echo 1 2 | xargs -I{} gh issue edit {} --add-label factory-ready
 gh api repos/org/pots/issues/1/labels -flabels[]=factory-ready
 echo '{"labels":["factory-ready"]}' | gh api repos/org/pots/issues/1/labels --input -
 bash \$RUN label "\$k@/x"
@@ -298,6 +311,10 @@ bash $RUN scope GH-1@/x
 gh issue list --label factory-ready
 gh issue list --label factory-ready && gh issue edit 9 --add-label bug
 gh api --method GET repos/org/pots/issues -f labels=factory-ready
+git commit -m "Pin label react@18"
+git commit -m "Say how gh issue edit 1 --add-label factory-ready works"
+gh pr create --title "label GH-1@/x" --body "run \\\`gh issue edit 1 --add-label factory-ready\\\` yourself; done"
+gh issue edit 9 --add-label bug # not factory-ready
 gh issue edit 1 --remove-label factory-ready
 gh api -X DELETE repos/org/pots/issues/1/labels/factory-ready
 gh issue create --title "explain factory-ready" --label docs
@@ -307,6 +324,10 @@ bash $PLUGIN/skills/sdlc/ticket-file.sh . labelled factory-ready
 EOF
 check "a run cannot approve tickets for the factory" '(while read -r c; do g "$c" "$T/pots" chef-1 | grep -q "\"deny\"" || { echo "allowed: $c"; exit 1; }; done < $T/approvals)'
 check "a run may read, remove and mention the label" '(while read -r c; do [ -z "$(g "$c" "$T/pots" chef-1)" ] || { echo "denied: $c"; exit 1; }; done < $T/harmless)'
+check "a heredoc body is prose, and what follows it is not" '[ -z "$(g "$(printf "gh pr create --body-file - <<\"EOF\"\ndon'"'"'t run gh issue edit 1 --add-label factory-ready\nEOF")" "$T/pots" chef-1)" ] && g "$(printf "git commit -m \"\$(cat <<\"EOF\"\nit isn'"'"'t\nEOF\n)\"\ngh issue edit 1 --add-label factory-ready")" "$T/pots" chef-1 | grep -q "\"deny\""'
+long=$(for _ in $(seq 900); do printf 'A line with "quotes", \047more\047 and factory-ready; then some | text\n'; done)
+start=$SECONDS
+check "a 60 KB command is checked well inside the hook timeout" 'g "$(printf "gh pr create --body \047%s\047" "$(tr -d "\047" <<<"$long")")" "$T/pots" chef-1 >/dev/null; [ $((SECONDS - start)) -lt 5 ]'
 check "a label flag on its own line is caught" 'g "gh issue edit 1 \\
   --add-label factory-ready" "$T/pots" chef-1 | grep -q "\"deny\""'
 check "a run cannot switch the factory or merging on, but can settle" 'g "bash $RUN on" "$T/pots" chef-1 | grep -q "\"deny\"" && g "bash $RUN automerge on" "$T/pots" chef-1 | grep -q "\"deny\"" && [ -z "$(g "bash $RUN settle" "$T/pots" chef-1)" ]'

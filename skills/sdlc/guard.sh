@@ -127,26 +127,19 @@ if [ ! -f "$mark.unattended" ]; then
   fi
 fi
 
-command_parts() {
-  local mark=$'\x01' text
-  text=$(tr '\n' ' ' <<<"$1" | sed "s/factory-ready/$mark/g")
-  sed -E "s/\"[^\"$mark]*[;&|][^\"$mark]*\"/Q/g; s/'[^'$mark]*[;&|][^'$mark]*'/Q/g; s/$mark/factory-ready/g" <<<"$text" | tr ';&|' '\n\n\n'
-}
-
 approves_for_factory() {
-  local flags='( +-[^ ]+( +[^- ][^ ]*)?)*' part
-  local label_flag="(--(add-)?labels?[ =]+| -l *=?)(\"[^\"]*|'[^']*|[^ \"']*)factory-ready"
-  local label_write="(gh$flags +(issue|pr)$flags +(create|edit)|sous[\"']? +(add|edit)|acli +jira +workitem +(create|edit))( |\$)"
-  grep -qE "((run\.sh|\\\$\{?RUN\}?)[\"']? +label([[:space:]]|\$)|[[:space:]]label +[\"']?[^ \"']+@)" <<<"$1" && return
+  local u=$'\x1f' words word="[^"$'\x1f'"]*" flags write api
+  grep -qE 'factory-ready|label' <<<"$1" || return 1
+  words=$(LC_ALL=C awk -f "$(dirname "$0")/command-words.awk" <<<"$1")
+  LC_ALL=C grep -qE "$u($word/run\.sh|run\.sh|\\\$\{?RUN\}?)${u}label$u|${u}label$u$word@[/\$~.]" <<<"$words" && return
   grep -q 'factory-ready' <<<"$1" || return 1
   grep -qE 'ticket-file\.sh["'\'']? .*[[:space:]]new[[:space:]]' <<<"$1" && grep -qE '^labels:.*factory-ready' <<<"$1" && return
-  while IFS= read -r part; do
-    grep -qE "$label_write" <<<"$part" && grep -qE -- "$label_flag" <<<"$part" && return
-    grep -qE 'ticket-file\.sh["'\'']? .* label .*factory-ready' <<<"$part" && return
-    grep -qE 'gh +api .*labels' <<<"$part" && grep -qE -- ' (-f|-F|--(raw-)?field|--input|-X|--method)' <<<"$part" \
-      && ! grep -qE -- '(-X|--method)[ =]*["'\'']?(GET|DELETE)' <<<"$part" && return
-  done < <(command_parts "$1")
-  return 1
+  LC_ALL=C grep -qE "ticket-file\.sh$u$word${u}label$u$word$u${word}factory-ready" <<<"$words" && return
+  flags="(-$word$u([^-$u]$word$u)?)*"
+  write="$u($word/)?gh$u$flags(issue|pr)$u$flags(create|edit)$u|$u${word}sous\)?$u(add|edit)$u|$u($word/)?acli${u}jira${u}workitem$u(create|edit)$u"
+  LC_ALL=C grep -E "$write" <<<"$words" | LC_ALL=C grep -qE "$u(--(add-)?labels?(=|$u)|-l=?$u?)${word}factory-ready" && return
+  api=$(LC_ALL=C grep -E "$u($word/)?gh$u${flags}api$u" <<<"$words" | grep labels)
+  LC_ALL=C grep -E "$u(-f|-F|--(raw-)?field|--input|-X|--method)" <<<"$api" | LC_ALL=C grep -qvE "$u(-X|--method)(=|$u)?(GET|DELETE)$u"
 }
 
 case "$tool" in
