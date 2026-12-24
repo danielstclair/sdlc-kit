@@ -4,10 +4,13 @@
 # refs/sdlc-recheck/<branch> is the base merge a recheck made, so one that died before its push can go on from it.
 LOCKFILES='(^|/)(package-lock\.json|pnpm-lock\.yaml|yarn\.lock|bun\.lockb?|uv\.lock|poetry\.lock|Gemfile\.lock|go\.mod|Cargo\.lock)$'
 
+CHECKS="${SDLC_KIT_HOME:-$HOME/.claude/sdlc-kit}/checks"
+
 local_checks() {
   local repo=$1 head=$2 base=$3 latest why
+  [ ! -f "$CHECKS/$head.ci" ] || { echo "GitHub's checks have not started on ${head:0:7}"; return 1; }
   latest=$(gh api "repos/$repo/commits/$base" --jq .sha 2>/dev/null) && [ -n "$latest" ] || { echo "cannot read $base of $repo"; return 1; }
-  why=$(bash "$PLUGIN_ROOT/skills/deliver/local-checks.sh" status "$repo" "$head" "$latest") || { echo "local checks: $why"; return 2; }
+  why=$(bash "$PLUGIN_ROOT/skills/deliver/local-checks.sh" status "$head" "$latest") || { echo "local checks: $why"; return 2; }
 }
 
 rechecking() { alive "$(cat "$H/recheck.pid" 2>/dev/null)"; }
@@ -25,6 +28,27 @@ worktree_of() {
   wt=$(jq -r '.pass.wt // empty' "$H/runs/$1.json")
   [ -n "$wt" ] || wt="$(dir_of "$1")/.claude/worktrees/$1"
   [ -d "$wt" ] && echo "$wt"
+}
+
+github_checked() { [ -f "$CHECKS/$2.ci" ] || [[ $(gh pr checks "$1" --json bucket --jq length 2>/dev/null) =~ ^[1-9] ]]; }
+
+fetch_origin() {
+  local _
+  for _ in 1 2 3; do
+    git -C "$1" fetch -q origin 2>/dev/null && return
+    sleep "${SDLC_FACTORY_SETTLE:-3}"
+  done
+  return 1
+}
+
+merge_base_in() {
+  local out conflicts
+  out=$(git -C "$1" merge -q --ff --no-edit "origin/$2" 2>&1) && return
+  conflicts=$(git -C "$1" diff --name-only --diff-filter=U)
+  git -C "$1" merge --abort 2>/dev/null
+  if [ -n "$conflicts" ]; then echo "$3 conflicts with $2 in $(paste -sd' ' - <<<"$conflicts")"
+  else echo "$2 does not merge into $3: $(tail -5 <<<"$out" | paste -sd' ' -)"; fi
+  return 1
 }
 
 can_recheck() {
@@ -55,13 +79,13 @@ check_branch() {
   read -r branch base head < <(gh pr view "$pr" --json headRefName,baseRefName,headRefOid --jq '"\(.headRefName) \(.baseRefName) \(.headRefOid)"')
   [ -n "$head" ] || { echo "the PR could not be read"; return 3; }
   wt=$(worktree_of "$key") || { echo "its worktree is gone, so its checks cannot run"; return 1; }
-  git -C "$wt" fetch -q origin 2>/dev/null || { echo "origin could not be fetched"; return 3; }
+  fetch_origin "$wt" || { echo "git cannot fetch origin in $wt"; return 1; }
   at_pr_head "$wt" "$branch" "$head" || { echo "$wt is not at the PR's latest commit on $branch"; return 1; }
-  repo=$(origin_repo "$wt")
+  repo=$(sed -E 's#.*github\.com/([^/]+/[^/]+)/pull/.*#\1#' <<<"$pr")
   git -C "$wt" merge-base --is-ancestor "origin/$base" "$head" || out=$(bash "$PLUGIN_ROOT/skills/sdlc/asks.sh" check push "$repo@$branch") \
     || { echo "$base has moved, and your asks do not let the factory push $branch: $out"; return 1; }
   if ! git -C "$wt" merge-base --is-ancestor "origin/$base" HEAD; then
-    git -C "$wt" merge -q --no-edit "origin/$base" >/dev/null 2>&1 || { git -C "$wt" merge --abort 2>/dev/null; echo "$branch conflicts with $base"; return 1; }
+    merge_base_in "$wt" "$base" "$branch" || return 1
     git -C "$wt" update-ref "refs/sdlc-recheck/$branch" HEAD
   fi
   out=$(refresh_deps "$wt" "$head" 2>&1) || { echo "dependencies do not install with the latest $base: $(tail -3 <<<"$out" | paste -sd' ' -)"; return 1; }
@@ -69,6 +93,7 @@ check_branch() {
   echo "$out"
   can_recheck "$key" || { echo "$key changed meanwhile: nothing pushed"; return 3; }
   [ "$(git -C "$wt" rev-parse HEAD)" = "$head" ] && return
+  ! github_checked "$pr" "$head" || touch "$CHECKS/$(git -C "$wt" rev-parse HEAD).ci"
   git -C "$wt" push -q origin "HEAD:$branch" 2>/dev/null || { echo "$branch could not be pushed with the latest $base"; return 1; }
   wait_for_github "$pr" "$(git -C "$wt" rev-parse HEAD)"
 }
@@ -87,6 +112,7 @@ recheck() {
   in_queue "$key" && can_recheck "$key" && pr=$(pr_of "$key") && [ -n "$pr" ] || { echo "$key has no PR to recheck"; return 1; }
   take_turn || { echo "another recheck is running"; return 1; }
   out=$(check_branch "$key" "$pr"); code=$?
+  rm -f "$H/recheck.pid"
   echo "$key: $out"
   case $code in
     0) echo "$key rechecked: merge can go on"; return ;;

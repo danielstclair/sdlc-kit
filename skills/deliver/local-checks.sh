@@ -3,26 +3,24 @@
 #   local-checks.sh run <dir> <base>                     → runs test, lint and typecheck (implement/detect-commands.sh) on
 #       <dir>'s HEAD, prints a line for each, and records the result; exit 1 when one fails or there is no test command,
 #       exit 2 when <dir> has uncommitted files, since the result would not be the commit's
-#   local-checks.sh status <owner/repo> <sha> <base sha> → "pass", or why not (exit 1): never run, failed, or run
+#   local-checks.sh status <sha> <base sha> → "pass", or why not (exit 1): never run, failed, or run
 #       without the base branch's latest commit
 set -uo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
-. "$here/../sdlc/lib.sh"
 store="${SDLC_KIT_HOME:-$HOME/.claude/sdlc-kit}/checks"
-usage() { echo "usage: local-checks.sh run <dir> <base> | status <owner/repo> <sha> <base sha>" >&2; exit 2; }
-record_of() { echo "$store/$(tr '/A-Z' '_a-z' <<<"$1")/$2"; }
+usage() { echo "usage: local-checks.sh run <dir> <base> | status <sha> <base sha>" >&2; exit 2; }
 
 uncommitted() { git -C "$1" status --porcelain -- ':(top,exclude).sdlc' ':(top,exclude).prove-it' ':(top,exclude)node_modules.relink'; }
 
 run() {
-  local dir=$1 base=$2 repo head included record commands name command code results='[]' stray
+  local dir=$1 base=$2 head included record commands name command code results='[]' stray
   dir=$(git -C "$dir" rev-parse --show-toplevel) || exit 2
   stray=$(uncommitted "$dir")
   [ -z "$stray" ] || { printf 'uncommitted files in %s:\n%s\n' "$dir" "$stray" >&2; exit 2; }
-  repo=$(origin_repo "$dir") head=$(git -C "$dir" rev-parse HEAD)
+  head=$(git -C "$dir" rev-parse HEAD)
   included=$(git -C "$dir" merge-base HEAD "origin/$base") || exit 2
-  record=$(record_of "$repo" "$head")
-  mkdir -p "$(dirname "$record")"
+  record="$store/$head"
+  mkdir -p "$store"
   : > "$record.log"
   commands=$(bash "$here/../implement/detect-commands.sh" "$dir") || exit 2
   for name in test lint typecheck; do
@@ -41,14 +39,14 @@ run() {
   fi
   jq -n --arg base "$included" --argjson results "$results" '{base: $base, at: now, results: $results}' > "$record.json"
   echo "log: $record.log"
-  status "$repo" "$head" "$included"
+  status "$head" "$included"
 }
 
 status() {
   local record verdict
-  record="$(record_of "$1" "$2").json"
-  [ -f "$record" ] || { echo "not run on ${2:0:7}"; return 1; }
-  verdict=$(jq -r --arg base "$3" '[.results[] | select(.exit != 0).name] as $failed
+  record="$store/$1.json"
+  [ -f "$record" ] || { echo "not run on ${1:0:7}"; return 1; }
+  verdict=$(jq -r --arg base "$2" '[.results[] | select(.exit != 0).name] as $failed
     | if all(.results[]; .name != "test") then "no test command: pin commands.test in .sdlc/config.json"
       elif $failed != [] then "failed: \($failed | join(", "))"
       elif .base != $base then "run before the latest commit on the base branch"
@@ -59,6 +57,6 @@ status() {
 
 case "${1:-}" in
   run) [ $# = 3 ] || usage; run "$2" "$3" ;;
-  status) [ $# = 4 ] || usage; status "$2" "$3" "$4" ;;
+  status) [ $# = 3 ] || usage; status "$2" "$3" ;;
   *) usage ;;
 esac
