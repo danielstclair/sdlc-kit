@@ -86,7 +86,7 @@ mark="$G/${key:-none}"
 GIT_OPTS='git( +-[^ ;&|]+( +[^- ;&|][^ ;&|]*)?)*'
 
 decide() {
-  [ "$1" = deny ] && echo "guard: $2" >> "$mark.denied"
+  [ "$1" = deny ] && [ -n "$mark" ] && echo "guard: $2" >> "$mark.denied"
   if [ "$runtime" = agy ]; then
     jq -cn --arg d "$1" --arg r "sdlc guard: $2. $3" '{decision:$d,reason:$r}'
   else

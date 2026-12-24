@@ -20,9 +20,10 @@
 #   asks.sh satisfy|withdraw <id> --evidence E [--ledger L] → close an ask (withdraw: evidence is the user's words)
 #   asks.sh check <action> <target> [--sha S] [--factory KEY] → every open ask, in any ledger, that names the action and covers the target;
 #       exit 1 when a prohibition matches that no `allow` covers or a condition is unmet for that target (or was met at another sha than S); none = nothing governs
+#   asks.sh limits <owner/repo> → ids of the open asks, in any ledger, that limit pushing, publishing or merging anywhere in it (exit 0), else none (exit 1)
 #   asks.sh hook                                        → SessionStart hook (resume, compact): open asks for the session's repo as context
 set -uo pipefail
-usage() { echo "usage: asks.sh add|list|open|meet|allow|except-factory|satisfy|withdraw|check|hook … (see the header of $0)" >&2; exit 2; }
+usage() { echo "usage: asks.sh add|list|open|meet|allow|except-factory|satisfy|withdraw|check|limits|hook … (see the header of $0)" >&2; exit 2; }
 home="${SDLC_KIT_HOME:-$HOME/.claude/sdlc-kit}/asks"
 now() { date -u +%Y-%m-%dT%H:%M:%SZ; }
 
@@ -169,6 +170,21 @@ case "$cmd" in
         end' $files) || exit 2
     echo "$out"
     [ "$(tail -1 <<<"$out")" != UNMET ]
+    ;;
+  limits)
+    [ ${#pos[@]} = 1 ] || usage
+    files=$(ls "$home"/*.json 2>/dev/null) || exit 1
+    # shellcheck disable=SC2086,SC2016
+    out=$(jq -rs --arg t "${pos[0]}" '
+      ($t | ascii_downcase) as $t
+      | [.[].asks[] | select(.status == "open" and (.kind == "prohibition" or (.conditions | length) > 0))
+        | select(any(.actions[]; IN("*", "push", "publish", "merge")))
+        | (.repo != null and (.repo | ascii_downcase) == $t) as $own
+        | select(if (.targets | length) == 0 then $own else any(.targets[]; ascii_downcase | sub("[#@].*$"; "")
+            | if . == "*" then $own else . == $t or (endswith("*") and (rtrimstr("*") as $p | $t | startswith($p))) end) end) | .id]
+      | if . == [] then "none" else .[] end' $files) || exit 2
+    echo "$out"
+    [ "$out" != none ]
     ;;
   hook)
     runtime="${pos[0]:-claude}"
