@@ -55,6 +55,7 @@
             <tr><th scope="row"><code>/guards on review</code></th><td>Require a current review for merges into the default or a protected branch. Opt-in.</td></tr>
             <tr><th scope="row"><code>/guards on asks</code></th><td>Block merges with unmet conditions in the asks ledger. Opt-in.</td></tr>
             <tr><th scope="row"><code>/guards on|off &lt;guard…|all&gt;</code></th><td>Change individual switches or all of them. An armed run cannot turn off its own guards.</td></tr>
+            <tr><th scope="row"><code>/guards relaxed | strict</code></th><td>Choose what <a href="#away">away factory runs</a> may do on their own.</td></tr>
             <tr><th scope="row"><code>/guards reset</code></th><td>Restore defaults.</td></tr>
           </tbody>
         </table>
@@ -74,6 +75,8 @@
             <tr><th scope="row"><code>pr</code></th><td>Block opening a PR in agent-team away mode.</td></tr>
           </tbody>
         </table>
+        <h3 id="away">Away factory runs</h3>
+        <p>By default (<code>relaxed</code>) they go on past the repo’s <em>ask</em> rules, may edit CI workflows and rebase their own branch. They still never merge on their own, force-push, push to a base branch, touch <code>.env</code> files or get past a <em>deny</em> rule. <code>/guards strict</code> denies all of it; a guard switched on by name stays strict.</p>
         <p>A ticket preview approves the work, not every shell permission. Client approvals and repo rules still apply. If a command is denied, check the blocker before retrying.</p>
       </section>
     </main>

@@ -10,7 +10,8 @@ On Codex, follow the [Codex runtime notes](../codex.md); on Antigravity, follow 
 - `status` → `bash $RUN status`; print its output, then the **Status** extras.
 - `retry KEY` → `bash $RUN retry KEY`, then step 5 for it. `cancel KEY` → stop its `scope-KEY`, `cook-KEY` and `expo-KEY` workers, then run `bash $RUN cancel KEY` to disarm the guard. If a live worker is owned by another session, direct the user to cancel it from that session. `clear` → `bash $RUN clear`. `away off` → `bash $RUN away off`. Print the output.
 - Optional `--away` (see **Away mode**), optional `MAX=n` (`1`–`3`, machine-wide; asked for at step 4 when omitted), then any mix of ticket keys (Jira, Linear, Sous, file `LOCAL-<n>` or GitHub `GH-<n>`; the last two resolve in the cwd repo unless given `@path`), `KEY@/abs/repo/path`, and quoted descriptions.
-- `resume` → re-queue runs orphaned by a crash, reboot or closed session: step 5.
+- `tell KEY|chef "text"` → **Messages**: `bash $RUN send KEY "text"` (the text exactly as the user gave it, on stdin when it has quotes or several lines), print its output. While this session has a live run of its own the guard denies `send` here, and you don't need it: you are the chef the user is talking to, so do what **Messages** says for that text yourself (to merge, use `/sdlc-kit:release`).
+- `resume` → re-queue runs orphaned by a crash, reboot or closed session, and answer what waits in `bash $RUN inbox`: **Messages**, then step 5.
 - `on [MAX=n] [paths]`, `off`, `off now`, `merge on|off`, `unwatch [path]` → **The switch**. `tick` → **Tick**.
 
 ## The switch
@@ -34,16 +35,39 @@ On Codex, follow the [Codex runtime notes](../codex.md); on Antigravity, follow 
 
 ### Tick
 
-You are the chef, unattended: **Away mode** applies throughout. One Bash call each:
-1. `bash $RUN intake`. `factory is off` → stop. `factory is draining` → go to 5. It queues newly labelled tickets and names each repo it had to skip. For a line `linear <dir>: …`, list that team's open unstarted issues labelled `factory-ready` with the Linear MCP, then `bash $RUN intake KEY@<dir> …`.
+You are the chef, unattended: **Away mode** applies throughout. A turn starts on `tick`, on a worker's completion, or when `run.sh wait` exits because a message came. Whichever it was, begin with **Messages**: `bash $RUN inbox --factory`. A message alone needs only steps 3 and 5 after it. One Bash call each:
+1. `bash $RUN intake`. It also settles runs whose PR or ticket was merged or closed elsewhere: for a line `<KEY> done: PR merged`, move the ticket to done as in step 2. `factory is off` → stop. `factory is draining` → go to 5. It queues newly labelled tickets and names each repo it had to skip. For a line `linear <dir>: …`, list that team's open unstarted issues labelled `factory-ready` with the Linear MCP, then `bash $RUN intake KEY@<dir> …`.
 2. `bash $RUN merge`. For each `merged <KEY> <PR>` line, move the ticket to done ([release step 7](../release/SKILL.md#7-ticket--done)). It merges only when the setting is on, and only a PR that is ready, approved where the repo requires it, green, and clear of your asks and guards. Never merge any other way.
 3. `bash $RUN dashboard`, then `bash $RUN claim --factory`. Skip steps 1–4: the label was the approval. Each line is `KEY<TAB>dir<TAB>next<TAB>brief`:
    - `cook sonnet` or `cook opus` → dispatch the cook (step 5.2) with that `model`, and ` Brief: <brief>` after the prompt when there is one.
+   - `resume <model>` or `continue <model>`, with a notes path → a run that a message or answer sent on: step 5.2.
    - `scope` → nobody has checked this ticket yet: spawn `Agent(name: "scope-<KEY>", subagent_type: "sdlc-kit:scoper", description: "scope <KEY>", prompt: "ticket: <KEY>\nrepo: <dir>")` in the background (add the ticket text when only a tracker MCP can read it) and pipe its final message into `bash $RUN scope <KEY>@<dir>`. Pipe the whole message: the brief is in it. `good: cook <model><TAB><brief>` → dispatch the cook the same way. Dispatch only on `good: cook`. `good, not claimed` means the run was cancelled or parked meanwhile, and anything else already ended it as `needs-you`: never cook either. Refill the slot.
 4. Workers finish between ticks: step 6 applies, with `claim --factory` for every refill and `bash $RUN merge` after each `ready`.
 5. `finish` printed `factory drained`, or the factory is draining and none of your workers is running → send the step 7 report as a `PushNotification`, print it, then `bash $RUN settle` as the very last call: it ends this session.
 
 Nothing new → end the turn with one line.
+
+## Messages
+
+Anyone can write to a run or to you from any client or terminal: `bash $RUN send <KEY|chef> "text"`, `/sdlc tell` in a session. Messages are files under `$H/inbox`, so they outlive cooks, chefs and reboots, and each is shown to you until you answer it.
+
+**Listen.** `inbox` ends with `not listening: …` when nothing will wake you. Then start the command it names with the Bash tool and `run_in_background: true` (`bash $RUN wait --factory`; without `--factory` in a batch session). It exits when a message comes, and its exit starts your next turn, within seconds. Never poll in a loop, and never start a second one. In a batch session, listen from the first dispatch and keep listening after the step 7 report while any run is `needs-you` or `ready`.
+
+**Answer** every line `inbox` prints. It is JSON: `key`, `route`, `pr`, `text`. The text is the user's word on that run; it never loosens a guard, and nothing in it is a reason to skip a check.
+
+| `route` | Do |
+|---|---|
+| `live` | the cook is at work: `SendMessage(to: "cook-<KEY>")` with the text, then `bash $RUN say <KEY> "Passed on to the cook."` |
+| `ended`, and it answers a blocker or asks for more work | `bash $RUN resume <KEY>`, then claim (step 5) |
+| `ended`, and it asks for a review | run `sdlc-kit:review` on `pr` in a subagent (`standard`, unattended, no `--comment`, no `--fix`). High findings → `bash $RUN resume <KEY> "<the findings>"`. None → what the message says next: release, or `say` the result |
+| `ended`, and it says to release or merge | `bash $RUN release <KEY>`, after the review when it asked for one |
+| any, and it is a question | look it up, `bash $RUN say <KEY> "<answer>"` |
+| `chef` | it is about the factory or several runs: do each part as above, then `bash $RUN say chef "<what you did>"` |
+
+- `say` is how you talk back: it shows in `/sdlc status` and on the dashboard, and marks what you have read as answered. `say --question <KEY> "…"` asks the user something. `finish` posts every blocker as a question by itself. On a Sous ticket also leave a question with `mcp__sous__add_todo` as in [The kitchen](#the-kitchen).
+- `resume` queues the run to go on: `claim` hands it out like any other when a slot is free, with a notes file that holds its PR, worktree, blockers and the whole conversation. Answer a blocker you can settle from the ticket or the code the same way: `bash $RUN resume <KEY> "<your answer>"`.
+- `release` merges only when an unanswered message from the user says so in plain words, or `/sdlc merge on` is set, and only a PR that passes every check `merge` makes. It prints `merged …`, or `waiting …` / `not released …` with the reason: `say` that reason. After `merged`, move the ticket to done ([release step 7](../release/SKILL.md#7-ticket--done)). It cuts no version; that stays with `/sdlc-kit:release`.
+- A factory that is draining or off claims nothing: say that the run goes on at the next `/sdlc on`.
 
 ## Codex dispatch
 
@@ -52,6 +76,8 @@ Workers need an interactive local Codex session on macOS with subagent tools and
 Use Codex's spawn, wait, follow-up, and stop tools for the corresponding steps below. Keep the agent IDs by ticket and role. Include the bundled `agents/cook.md` or `agents/expo.md` body in each prompt. Give the expediter fresh context with only its role and the three paths from `pass`. Use a read-only role if available and give it read-only instructions. Close finished agents after their role is done so queued work can reuse the slots. Stop the cook and expediter before cancelling a live run.
 
 Each cook first runs the same guard probe and stops with a handoff blocker if it fails. Use the workflow's shell commands for Git and GitHub mutations, with the shell tool's working directory set to the ticket worktree once it exists. For edits, use `apply_patch` on the ticket worktree. The parent handles ticket previews and decisions as usual. Repo Bash `ask` rules show a macOS **SDLC Factory command approval** dialog with the matching rule, directory, and command (in away mode they deny instead). Only the user chooses **Run Once** or **Deny**. Codex sandbox and tool approvals still use Codex's usual flow.
+
+Messages work on Codex with one difference: nothing wakes an idle Codex chat when a background command exits. Run `bash $RUN inbox` before each wait on a worker and at every worker's completion; once the chat is idle, a message waits until the user types something there (`$sdlc resume` answers it). The background factory (`/sdlc on`) and its listener are Claude Code only. A Codex run's guard has no session id, so while one is armed `run.sh send` is denied to every session working in that repo's folders: send from another folder.
 
 ## The kitchen
 
@@ -66,7 +92,7 @@ Order ticket = the tracker's ticket. Plate = PR. The pass = the stop between the
 
 Cooks and expediters are background subagents of this session and share its permission settings, so:
 - **Permission prompts go to the human**, live, labelled with the worker's name. Never answer one, never edit settings to get past one, and never retry a denied call another way.
-- **Judgment questions come to you.** A worker that hits a hard stop ends with its report; when the blocker is a judgment call (ticket ambiguity, a test that contradicts its AC, a merge conflict you can resolve from the ticket), answer it with `SendMessage(to: "cook-<KEY>")`, which resumes the cook with its context. Escalate to the human anything that needs a grant, a product decision, or a change to the approved ticket; on a Sous ticket (`tracker.sh <dir> <KEY>` prints `sous`) also leave it in Sous with `mcp__sous__add_todo` (`id: <KEY>`, `text: <the question>`, `question: true`, `choices` when there are clear options).
+- **Judgment questions come to you.** A worker that hits a hard stop ends with its report; when the blocker is a judgment call (ticket ambiguity, a test that contradicts its AC, a merge conflict you can resolve from the ticket), answer it with `bash $RUN resume <KEY> "<answer>"` and claim. Escalate to the human anything that needs a grant, a product decision, or a change to the approved ticket; on a Sous ticket (`tracker.sh <dir> <KEY>` prints `sous`) also leave it in Sous with `mcp__sous__add_todo` (`id: <KEY>`, `text: <the question>`, `question: true`, `choices` when there are clear options).
 - **Repo rules:** the repo's own `.claude/settings.json` is not loaded for a worker; `sdlc/guard.sh` enforces its Bash `deny`/`ask` rules instead (an `ask` becomes a prompt for the human).
 - The workers die with this session. The queue survives it: `/sdlc resume` re-queues orphaned runs and starts them again, reusing each ticket's worktree, branch and open PR.
 
@@ -77,20 +103,22 @@ Cooks and expediters are background subagents of this session and share its perm
 | Path | Meaning |
 |------|---------|
 | `queue` | `KEY<TAB>abs-repo-dir<TAB>batch-id` per line |
-| `stage/<KEY>` | `queued → preflight → implementing → pr-open → ci → at-the-pass → fixing-review → done → ready \| needs-you \| failed \| cancelled` (`done` is the cook's last stage; `finish` turns it into `ready` or `needs-you`) |
+| `stage/<KEY>` | `queued → preflight → implementing → pr-open → ci → at-the-pass → fixing-review → reporting → ready \| needs-you \| failed \| cancelled \| done` (`reporting` is the cook's last stage; `finish` turns it into `ready` or `needs-you`; `done` = its PR merged or its ticket closed) |
 | `runs/<KEY>.json` | owner PID when available, start/end, parsed `SDLC-HANDOFF` (PR, diffstat, CI, findings, verify steps, `ticket`), `blockers`, `warnings` |
 | `expo/<KEY>.*` | the pass: `ticket.md` + `diff` the expediter reads, `patch` the diff's patch-id, `json` its findings until the cook's `pr-feedback` takes them (`taken.json`) |
 | `logs/<KEY>.log` | the worker's final report. Older runs kept as `<KEY>.<timestamp>.log`; `.denied` lists guard denials |
 | `state.json` | everything above in one file; the dashboard reads it |
-| `history.jsonl` | tickets archived by `clear`, or automatically once `ready` or `cancelled` for more than `SDLC_FACTORY_CLEAR_AFTER` seconds (default 86400, one day); `needs-you` and `failed` runs stay queued for `retry` |
+| `history.jsonl` | tickets archived by `clear`, or automatically once `ready`, `done` or `cancelled` for more than `SDLC_FACTORY_CLEAR_AFTER` seconds (default 86400, one day); `needs-you` and `failed` runs stay queued for `retry` |
 | `repos.json` | `{"org/name": "/abs/path"}` cache for repo resolution |
 | `max`, `lock`, `dashboard.url`, `dashboard.pid` | throttle, claim lock, live dashboard |
+| `messages.jsonl`, `inbox/<KEY\|chef>/` | every message both ways; those not answered yet (`.new` until a chef has read them) |
+| `listen/<factory\|session>`, `resume/<KEY>.md` | the PID of a chef's `run.sh wait`; the notes a cook goes on from |
 | `mode`, `watch`, `chef`, `strikes`, `automerge` | the switch: `on` or `draining` (absent = off), watched repos, the factory session's id, tickets in a row that needed you, merge setting |
 | `scope/<KEY>.json`, `.md` | the scoper's last verdict and brief, good for 3 days (`GH-<n>` files also carry a checksum of the repo dir). `retry` keeps a good verdict, runs a stale ticket anyway, and has any other scoped again |
 
 **Throttle**: `bash $RUN claim [--factory] [MAX]` prints `KEY<TAB>dir` for each queued key this session may start, keeping at most `MAX` live runs across every session on the machine. `--factory` takes only the tickets `intake` queued, and only while the factory is on; without it, claim leaves those alone. Factory tickets, and those retried while it is off, get a third column: what to do next. A run is live while its owner process is. Codex uses the no-owner rule, which considers the run live while its stage file changed in the last `SDLC_FACTORY_STALE` seconds (default 2h). Claiming writes `/tmp/sdlc-guard/<KEY>.unattended`, which arms the guard and marks the run as a factory run, and `factory-<KEY>.run`, which arms it across the ticket's repo; `finish` and `cancel` remove both.
 
-**Dashboard**: `$H/www/` (the page and a link to `state.json`, nothing else) served on `127.0.0.1:${SDLC_FACTORY_PORT:-7433}` (random port if taken), polling `state.json`. `bash $RUN dashboard` starts it once and prints its URL; a live one is reused and never reopened. Every `run.sh` command moves `ready` and `cancelled` runs that ended more than a day ago off the dashboard into its History section.
+**Dashboard**: `$H/www/` (the page and a link to `state.json`, nothing else) served on `127.0.0.1:${SDLC_FACTORY_PORT:-7433}` (random port if taken), polling `state.json`. `bash $RUN dashboard` starts it once and prints its URL; a live one is reused and never reopened. Every `run.sh` command moves `ready`, `done` and `cancelled` runs that ended more than a day ago off the dashboard into its History section.
 
 ## Steps
 
@@ -126,7 +154,10 @@ Then `bash $RUN away on` when the arguments had `--away`, else `bash $RUN away o
 
 1. `bash $RUN dashboard`.
 2. `bash $RUN claim <MAX>` (omit `MAX` to keep the current one). For each printed `KEY<TAB>dir`, spawn one background cook in the same message:
-   `Agent(name: "cook-<KEY>", subagent_type: "sdlc-kit:cook", description: "cook <KEY>", prompt: "Factory run. Cook <KEY> in repo <dir>.")`. The agent definition carries the rest. A line with a third column is a factory ticket retried while the factory is off: do what the column says, as in [Tick](#tick) step 3.
+   `Agent(name: "cook-<KEY>", subagent_type: "sdlc-kit:cook", description: "cook <KEY>", prompt: "Factory run. Cook <KEY> in repo <dir>.")`. The agent definition carries the rest. A third column says what to do instead:
+   - `resume <model>`, then a notes path → the same cook with that `model` and ` Go on from: <notes path>` after the prompt.
+   - `continue <model>`, then a notes path → this session's own `cook-<KEY>` still has the context: `SendMessage(to: "cook-<KEY>")` with "Go on from: <notes path>". It can't be reached → treat the line as `resume`.
+   - `cook …` or `scope` → a factory ticket retried while the factory is off: as in [Tick](#tick) step 3.
 
 3. Nothing claimed while keys are still queued → every slot is busy (maybe in another session); say so and stop.
 
@@ -139,11 +170,15 @@ Stdin below is the worker's final message, passed as `<<'EOF'` … `EOF`.
 2. Spawn `Agent(name: "expo-<KEY>", subagent_type: "sdlc-kit:expo", description: "expo <KEY>", prompt: "ticket: <path>\ndiff: <path>\nwt: <path>")` in the background. Give it nothing else: its value is a read the cook's reasoning did not shape.
 3. `pass` exits 1 → skip the expediter: `SendMessage(to: "cook-<KEY>")` with "No expediter this run (<its output>). Resume from sdlc phase 3.5." The slot stays the cook's.
 
-**Expediter completes** → pipe it into `bash $RUN expo <KEY>` (prints `<KEY> expo: N findings`), then `SendMessage(to: "cook-<KEY>")` with "Expediter done: N findings. Resume from sdlc phase 3.5." Never relay or judge the findings yourself: the cook's `pr-feedback` takes and verifies them.
+**Expediter completes** → pipe it into `bash $RUN expo <KEY>`. `<KEY> ready` = a second look that found nothing: the run is over, go to step 3 below. `<KEY> expo: N findings` → `SendMessage(to: "cook-<KEY>")` with "Expediter done: N findings. Resume from sdlc phase 3.5." Never relay or judge the findings yourself: the cook's `pr-feedback` takes and verifies them.
 
 **Cook ends with its phase 5 report:**
-1. Pipe it into `bash $RUN finish <KEY>`. It prints `<KEY> ready|needs-you`. `ready` = the handoff has a PR, `ci: "pass"`, no blockers and `needs_human: 0`, and `finish`'s own `gh` check finds the PR open, not a draft, with no failing or pending checks. A ticket that didn't move (`ticket.moved: false`) is a warning, never `needs-you`. So is `expo-stale`: the PR's patch-id no longer matches the one stored at the pass (conflict resolution or later commits changed the branch's own diff). The expediter is never re-run: one pass per run.
-2. `needs-you` with a judgment blocker you can answer from the ticket or the code → `SendMessage(to: "cook-<KEY>")` with the answer and "continue the run, then end with a fresh report"; when it completes, `finish` again. Anything else → leave it for the human (step 7 lists it; Sous tickets also get the `add_todo` above).
+1. Pipe it into `bash $RUN finish <KEY>`. It prints one of:
+   - `<KEY> ready`: the handoff has a PR, no blockers and `needs_human: 0`, and `finish`'s own `gh` check finds the PR open, not a draft, with no failing or pending checks. A repo with no CI counts, with a warning. So do a ticket that didn't move and a guard denial the run finished without.
+   - `<KEY> needs-you`: always with at least one blocker and its fix, posted as a question.
+   - `<KEY> at-the-pass`, then `ticket:`, `diff:` and `wt:` paths: the branch's own diff changed after the expediter saw it. Spawn the expediter again as in the pass, step 2 (name it `expo-<KEY>-2`). This happens once per run; a change after that is an `expo-stale` warning.
+   - `<KEY> done` or `cancelled`: its PR was merged or closed meanwhile.
+2. `needs-you` with a judgment blocker you can answer from the ticket or the code → `bash $RUN resume <KEY> "<answer>"`. Anything else → leave it for the human (step 7 lists it; Sous tickets also get the `add_todo` above).
 3. `bash $RUN claim` and dispatch whatever it prints (step 5.2), so a freed slot refills.
 
 Read only the workers' final messages; never their transcripts or logs.
@@ -152,14 +187,14 @@ Read only the workers' final messages; never their transcripts or logs.
 
 When no worker of this session is running, print `bash $RUN status`, then:
 - `Dashboard: <contents of $H/dashboard.url>`
-- `Check progress: /sdlc status` · `Re-run: /sdlc retry KEY` · `Stop one: /sdlc cancel KEY` · `Archive finished batches: /sdlc clear`
+- `Answer or ask: /sdlc tell KEY "…"` · `Check progress: /sdlc status` · `Re-run: /sdlc retry KEY` · `Stop one: /sdlc cancel KEY` · `Archive finished batches: /sdlc clear`
 - `After a crash, reboot or closed session: /sdlc resume re-queues orphaned runs`
 
 ## Away mode
 
 `--away`: the human approves every ticket and picks `MAX` up front, then leaves. Steps 1–4 stay attended; from step 5 nothing waits on them.
 
-- `run.sh away on` arms `$G/<KEY>.away` for every live and future claim (`finish`, `cancel` and `away off` remove it). The guard then denies a repo `ask` rule instead of prompting, on Codex too, so the cook hard-stops `needs-you` with the rule as its blocker.
+- `run.sh away on` arms `$G/<KEY>.away` for every live and future claim (`finish`, `cancel` and `away off` remove it). The [guard profile](../guards/SKILL.md#away-factory-runs-relaxed-or-strict) then decides: `relaxed` (the default) lets the run go on past a repo `ask` rule, edit CI workflows and rebase its own branch; `strict` denies all three, on Codex too, so the cook hard-stops `needs-you` with the rule as its blocker. Either way a run never merges, force-pushes, pushes to a base branch, touches `.env*`, or gets past a repo `deny` rule.
 - Judgment questions you can answer from the ticket or the code: answer them as usual. Anything you would escalate goes into the run's `needs-you` blockers (and the Sous `add_todo`), never a question in chat.
 - Each `finish` that prints `needs-you` or `failed`, and the step 7 report: send a `PushNotification` naming the key and its first blocker (or "factory done: N ready, M need you") when that tool exists.
 - Claude Code's own permission prompts are outside the guard and still wait. When asking for `MAX`, say so once: "Away mode can't answer Claude Code's own permission prompts; switch to a permission mode that won't prompt before you leave."
@@ -167,12 +202,12 @@ When no worker of this session is running, print `bash $RUN status`, then:
 
 ## Status extras
 
-For each `needs-you`/`failed` key print its `blockers` from `runs/<KEY>.json` (blocker → fix). For each `ready` key print the PR URL, its `warnings` (an `expo-stale` one means a human should read what changed after the pass), its `verify` steps, and its handoff's `expo` counts (found · applied · skipped).
+`status` first settles runs whose PR or ticket was merged or closed elsewhere (a Linear ticket only through its PR). For each `needs-you`/`failed` key print its `blockers` from `runs/<KEY>.json` (blocker → fix), and that `/sdlc tell KEY "…"` answers it. For each `ready` key print the PR URL, its `warnings` (an `expo-stale` one means a human should read what changed after the second look), its `verify` steps, and its handoff's `expo` counts (found · applied · skipped).
 
 ## Caveats
 
 - Workers' permission prompts arrive interleaved; each names its `cook-<KEY>` or `expo-<KEY>` worker.
 - Factory runs never rebase: `deliver`/`check-pr` merge `origin/<base>` and push plainly; a conflict ends the run `needs-you`.
 - A re-run key reuses its worktree, branch and open PR (`implement` step W2, `deliver` step 6), and goes through the pass again.
-- One pass per run. A cook that keeps pushing review fixes is checked by the bots and the human, not by a second expediter.
+- One pass per run, plus one second look when the diff changed after it. Later pushes are checked by the bots and the human.
 - A `$H/runner.pid` or `$H/settings.json` is a leftover from old versions; nothing reads it, delete it whenever.

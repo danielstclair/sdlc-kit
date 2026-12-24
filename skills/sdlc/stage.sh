@@ -6,7 +6,9 @@
 G="${SDLC_GUARD_DIR:-/tmp/sdlc-guard}"
 if [ -f "$G/$2.unattended" ]; then
   H="${SDLC_FACTORY_HOME:-$HOME/.claude/sdlc-factory}"
-  mkdir -p "$H/stage" && echo "$1" > "$H/stage/$2"
+  reached=$1
+  [ "$reached" != "done" ] || reached=reporting
+  mkdir -p "$H/stage" && echo "$reached" > "$H/stage/$2"
 fi
 python3 -I - "$@" <<'PY' 2>/dev/null
 import json, os, re, subprocess, sys, time

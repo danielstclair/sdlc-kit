@@ -97,6 +97,12 @@ deny() {
   decide deny "$2" "Unattended runs never do this while the '$1' guard is on: hard-stop and name it under 'Needs you' in the report."
 }
 
+relaxed() { [ -f "$mark.unattended" ] && [ -f "$mark.away" ] && [ "$(guard_profile)" = relaxed ] && [ "$(cat "$(guard_switches)/$1" 2>/dev/null)" != on ]; }
+on_base_branch() { case "$(git -C "$dir" rev-parse --abbrev-ref HEAD 2>/dev/null)" in main|master|dev) return 0 ;; esac; return 1; }
+stages_env_file() {
+  grep -E "$GIT_OPTS +add([[:space:]]|\$)" <<<"$cmd" | grep -oE "(^|[[:space:]/\"'])\.env[^[:space:]\"';&|]*" | grep -qvE '\.(example|sample|template|dist)$'
+}
+
 if [ ! -f "$mark.unattended" ]; then
   factory="$(repo_marker "$dir" 'factory-*.run' "$session")"
   [ -n "$factory" ] || [ "$tool" != Bash ] || factory="$(named_repo_marker "$cmd" "$session")"
@@ -146,18 +152,19 @@ approves_for_factory() {
 
 case "$tool" in
   Bash)
-    grep -qE 'guards\.sh["'\'']? +(off|reset)' <<<"$cmd" && decide deny "switching guards off during a run" "Only the user does this, from their own terminal or a session with no run armed."
+    grep -qE 'guards\.sh["'\'']? +(off|reset|relaxed)' <<<"$cmd" && decide deny "switching guards off during a run" "Only the user does this, from their own terminal or a session with no run armed."
     grep -qE 'factory/run\.sh["'\'']? +(on|automerge +on)([[:space:]]|$)' <<<"$cmd" && decide deny "switching the factory or its merge setting on during a run" "Only the user does this, from their own terminal or a session with no run armed."
     approves_for_factory "$cmd" && decide deny "approving a ticket for the factory during a run" "Only the user puts factory-ready on a ticket."
+    grep -qE '(run\.sh|\$\{?RUN\}?)["'\'']? +send([[:space:]]|$)' <<<"$cmd" && decide deny "messaging the factory as the user during a run" "Only the user sends messages, from a terminal or a session with no run armed. A run answers with run.sh say."
+    stages_env_file && deny files "staging an .env file"
     grep -qE 'gh +pr +merge' <<<"$cmd" && deny merge "merging a PR"
     grep -qE 'gh +api\b.*pulls/[0-9]+/merge' <<<"$cmd" && deny merge "merging a PR via the API"
-    grep -qE "$GIT_OPTS +(rebase|pull +(.* )?(--rebase|-r)\b)" <<<"$cmd" && deny rebase "rebasing (factory runs sync with git merge origin/<base>)"
+    grep -qE "$GIT_OPTS +(rebase|pull +(.* )?(--rebase|-r)\b)" <<<"$cmd" && { on_base_branch || ! relaxed rebase; } && deny rebase "rebasing (factory runs sync with git merge origin/<base>)"
     while IFS= read -r push; do
       [ -n "$push" ] || continue
       grep -qE -- '(--force|--mirror|(^|[[:space:]])-f([[:space:]]|$)|[[:space:]]\+[^[:space:]]+)' <<<"$push" && deny push "force or mirror push"
       grep -qE '([[:space:]:]|refs/heads/)(main|master|dev)([[:space:]]|$)' <<<"$push" && deny push "pushing to a base branch"
-      branch="$(git -C "$dir" rev-parse --abbrev-ref HEAD 2>/dev/null || true)"
-      case "$branch" in main|master|dev) deny push "pushing while on $branch" ;; esac
+      on_base_branch && deny push "pushing while on a base branch"
     done < <(grep -oE "$GIT_OPTS +push[^;&|<]*" <<<"$cmd")
     guard_on rules || allow
     repo_settings="$(git -C "$dir" rev-parse --show-toplevel 2>/dev/null)/.claude/settings.json"
@@ -167,6 +174,7 @@ case "$tool" in
       while IFS= read -r seg; do
         [ -n "$seg" ] && rule_matches "$body" "$seg" || continue
         [ "$kind" = deny ] && deny rules "repo rule $rule in $repo_settings"
+        relaxed rules && continue
         [ -f "$mark.away" ] && decide deny "repo rule $rule in $repo_settings needs a human, and the factory is in away mode" "Hard-stop and name it under 'Needs you' in the report."
         if [ "$runtime" = codex ]; then
           python3 "$(dirname "$0")/confirm.py" "$repo_settings" "$rule" "$dir" "$cmd" && exit 0
@@ -180,7 +188,7 @@ case "$tool" in
   Edit|Write|MultiEdit|NotebookEdit)
     case "$(basename "$path")" in .env*) deny files "editing $path" ;; esac
     case "$path" in
-      */.github/workflows/*) [ -f "$mark.allow-workflows" ] || deny files "editing CI workflow $path (ticket Pointers don't list it)" ;;
+      */.github/workflows/*) [ -f "$mark.allow-workflows" ] || relaxed files || deny files "editing CI workflow $path (ticket Pointers don't list it)" ;;
     esac
     ;;
 esac

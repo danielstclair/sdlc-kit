@@ -126,7 +126,15 @@ check "repo deny rule honored" 'g "rm -rf $WT/x" "$WT" | grep -q "\"deny\".*Bash
 check "repo ask rule matches git -C x commit" 'g "git -C $WT commit -F -" | grep -q "\"ask\".*git commit"'
 check "(cd <wt> && …) resolves the worktree and its rules" 'g "(cd $WT && git commit -F -)" "$A" | grep -q "\"ask\".*git commit"'
 touch "$SDLC_GUARD_DIR/A-1.away"
-check "away mode: repo ask rule denies instead of prompting" 'g "git -C $WT commit -F -" | grep -q "\"deny\".*away mode" && grep -q "away mode" $SDLC_GUARD_DIR/A-1.denied'
+profile() { bash "$PLUGIN/skills/guards/guards.sh" "$1" >/dev/null; }
+check "away mode goes on past a repo ask rule, a workflow edit and a rebase" '[ -z "$(g "git -C $WT commit -F -")" ] && [ -z "$(e "$WT/.github/workflows/ci.yml")" ] && [ -z "$(g "git -C $WT rebase origin/main")" ]'
+check "away mode keeps the hard lines" 'g "git -C $WT push --force" | grep -q force && g "git -C $WT push origin HEAD:main" | grep -q "base branch" && g "git -C $WT rm x && rm -rf y" | grep -q "Bash(rm" && g "gh pr merge 1" "$WT" | grep -q merging && e "$WT/.env" | grep -q deny'
+check "staging an .env file is denied, its example is not" 'g "git -C $WT add -f app/.env.local" | grep -q "staging an .env" && g "git -C $WT add x .env" | grep -q "staging an .env" && [ -z "$(g "git -C $WT add .env.example src/a.env.ts")" ]'
+check "a rebase with main checked out stays denied" 'g "git -C $A rebase origin/x && git -C $WT status" "$A" >/dev/null; touch $SDLC_GUARD_DIR/factory-A-1.run; git -C $A rev-parse --path-format=absolute --git-common-dir > $SDLC_GUARD_DIR/factory-A-1.run; g "git -C $A rebase origin/x" | grep -q rebasing; rc=$?; rm $SDLC_GUARD_DIR/factory-A-1.run; [ $rc = 0 ]'
+bash "$PLUGIN/skills/guards/guards.sh" on rules >/dev/null
+check "a guard switched on by name beats the relaxed profile" 'g "git -C $WT commit -F -" | grep -q "\"deny\".*away mode"'
+profile strict
+check "strict profile: away mode denies a repo ask rule instead of prompting" 'g "git -C $WT commit -F -" | grep -q "\"deny\".*away mode" && grep -q "away mode" $SDLC_GUARD_DIR/A-1.denied'
 rm -f "$SDLC_GUARD_DIR/A-1.away"
 check "go -C <wt> resolves the worktree; later segments checked" 'g "go -C $WT vet ./... && rm -rf $WT/x" "$A" | grep -q "\"deny\".*Bash(rm \*)"'
 check "cargo --manifest-path resolves the worktree" 'g "cargo test --manifest-path $WT/Cargo.toml && rm -rf $WT/x" "$A" | grep -q "\"deny\""'
@@ -175,11 +183,13 @@ check "Antigravity guard allows safe command with {}" '[ "$(agy_guard "git -C $W
 check "Antigravity guard denies rebase with protojson" 'agy_guard "git -C $WT rebase main" | jq -e ".decision == \"deny\" and (.reason | contains(\"rebasing\")) and (has(\"hookSpecificOutput\") | not)" >/dev/null'
 check "Antigravity guard prompts natively on repo ask rule" 'agy_guard "git -C $WT commit -F -" | jq -e ".decision == \"ask\" and (.reason | contains(\"git commit\"))" >/dev/null'
 touch "$SDLC_GUARD_DIR/A-1.away"
-check "Antigravity away mode denies repo ask rule" 'agy_guard "git -C $WT commit -F -" | jq -e ".decision == \"deny\" and (.reason | contains(\"away mode\"))" >/dev/null'
+check "Antigravity away mode, strict: denies repo ask rule" 'agy_guard "git -C $WT commit -F -" | jq -e ".decision == \"deny\" and (.reason | contains(\"away mode\"))" >/dev/null'
 rm -f "$SDLC_GUARD_DIR/A-1.away"
 check "Antigravity edit_file denies .env*" 'agy_edit "$WT/app/.env.local" edit_file | jq -e ".decision == \"deny\"" >/dev/null'
 check "Antigravity write_file denies workflow edit without marker" 'agy_edit "$WT/.github/workflows/ci.yml" write_file | jq -e ".decision == \"deny\"" >/dev/null'
 rm -f "$SDLC_GUARD_DIR"/A-1.*
+
+profile relaxed
 
 echo "# on-pr-create"
 p() { jq -cn --arg c "$1" --arg d "$A" '{tool_input: {command: $c}, tool_response: "https://github.com/org/a/pull/9", cwd: $d}' | bash "$PLUGIN/skills/check-pr/on-pr-create.sh"; }
@@ -308,7 +318,8 @@ pr_is OPEN true
 check "draft PR → needs-you" '[ "$(fin "")" = "A-1 needs-you" ] && [ "$(run A-1 blockers[0].blocker)" = "PR is draft" ]'
 check "needs-you keeps CI signatures and patch-id" '[ -s $SDLC_KIT_HOME/ci-sig/org_a-7 ] && [ -s $SDLC_KIT_HOME/patch-id/A-1 ]'
 pr_is CLOSED
-check "closed PR → needs-you" '[ "$(fin "")" = "A-1 needs-you" ] && [ "$(run A-1 blockers[0].blocker)" = "PR is closed" ]'
+check "closed PR → cancelled" '[ "$(fin "")" = "A-1 cancelled" ] && [ "$(run A-1 closed_by)" = "PR closed" ]'
+echo reporting > "$SDLC_FACTORY_HOME/stage/A-1"
 pr_is OPEN false fail
 check "failing check → needs-you" '[ "$(fin "")" = "A-1 needs-you" ] && [ "$(run A-1 blockers[0].blocker)" = "CI failing on the PR head" ]'
 pr_is OPEN false pending
