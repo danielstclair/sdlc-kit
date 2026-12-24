@@ -31,7 +31,7 @@ transcript_of() {
   [ ${#hits[@]} -gt 0 ] || return 0
   local f
   grep -lF -e "chain/run.sh on $1 " -e "stc-mode/run.sh on $1 " "${hits[@]}" 2>/dev/null | while IFS= read -r f; do
-    printf '%s\t%s\n' "$(stat -f %m "$f" 2>/dev/null || stat -c %Y "$f")" "$f"
+    printf '%s\t%s\n' "$(stat -c %Y "$f" 2>/dev/null || stat -f %m "$f")" "$f"
   done | sort -rn | head -1 | cut -f2-
 }
 
