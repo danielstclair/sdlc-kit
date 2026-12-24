@@ -36,10 +36,12 @@ covers_merge() {
 }
 
 reviewed_by_factory() {
-  local key=$1 repo=$2 n=$3 head=$4 merge_base out level at
+  local key=$1 repo=$2 n=$3 head=$4 merge_base patch out level at
   merge_base=$(gh api "repos/$repo/compare/$5...$head" --jq .merge_base_commit.sha 2>/dev/null)
   [ -n "$merge_base" ] || { echo "cannot compare $repo#$n with $5"; return 1; }
-  out=$(bash "$PLUGIN_ROOT/skills/review/reviewed.sh" check "$repo" "$n" "$head" "$merge_base" "$(bash "$PLUGIN_ROOT/skills/review/reviewed.sh" patch "$repo" "$n")") \
+  patch=$(bash "$PLUGIN_ROOT/skills/review/reviewed.sh" patch "$repo" "$n")
+  [ -n "$patch" ] || { echo "cannot read the diff of $repo#$n"; return 1; }
+  out=$(bash "$PLUGIN_ROOT/skills/review/reviewed.sh" check "$repo" "$n" "$head" "$merge_base" "$patch") \
     || { echo "no review: $out"; return 3; }
   read -r level at _ <<<"$out"
   case "$level" in standard|deep) ;; *) echo "a $level review is not enough"; return 3 ;; esac
@@ -53,6 +55,11 @@ being_reviewed() {
   asked=$(run_field "$1" review_asked)
   [ $(($(date +%s) - ${asked:-0})) -lt "${SDLC_FACTORY_REVIEW_WAIT:-1800}" ] && [[ $2 =~ github\.com/([^/]+)/([^/]+)/pull/([0-9]+) ]] \
     && [ "$(mtime "${SDLC_KIT_HOME:-$HOME/.claude/sdlc-kit}/reviewed/${BASH_REMATCH[1]}_${BASH_REMATCH[2]}_${BASH_REMATCH[3]}")" -lt "$asked" ]
+}
+
+ask_recheck() {
+  if being_reviewed "$1" "$2"; then echo "waiting $1 $2: its review comes first, then $3"; return 1; fi
+  echo "recheck $1 $2: $3"
 }
 
 ask_review() {

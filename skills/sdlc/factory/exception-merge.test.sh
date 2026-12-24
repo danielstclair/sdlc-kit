@@ -28,8 +28,11 @@ case "$*" in
   "pr view "*"id,baseRefName"*) echo "PR main" ;;
   "pr view"*) jq -n --arg b "LOCAL-$n" --arg h "$(remote "LOCAL-$n")" '{headRefName: (env.HEAD_BRANCH // $b), isCrossRepository: (env.FORK == "1"), baseRefName: (env.BASE // "main"), headRefOid: $h, state: "OPEN", isDraft: false, mergeable: (env.MERGEABLE // "MERGEABLE"), reviewDecision: ""}' | jq -r "$filter" ;;
   "pr checks"*) [ ! -f "$T/down" ] || { echo "HTTP 502" >&2; exit 1; }; if [ -f "$T/ci" ]; then jq -r "$filter" "$T/ci"; else echo "no checks reported on the 'x' branch" >&2; exit 1; fi ;;
-  "pr diff"*) git --git-dir "$T/remotes/org/app.git" diff "main...LOCAL-$3" ;;
+  "pr diff"*) [ ! -f "$T/no-diff" ] || exit 1; git --git-dir "$T/remotes/org/app.git" diff "main...LOCAL-$3" ;;
   "pr merge"*) echo "$*" >> "$T/merges" ;;
+  "api graphql"*mergeQueue\(*) [ ! -f "$T/merge-queue" ] || echo q1 ;;
+  "api graphql"*isInMergeQueue*) echo false ;;
+  "api graphql"*enqueuePullRequest*) echo x >> "$T/enqueued"; echo 1 ;;
   "api graphql"*) ;;
   "api repos/org/app/commits/main"*) remote main ;;
   "api repos/org/app/compare/"*) range=${2##*/}; git --git-dir "$T/remotes/org/app.git" merge-base "${range%...*}" "${range#*...}" ;;
@@ -113,6 +116,10 @@ check "a review that is running is not cut off by a new base" 'grep -q "^waiting
 sleep 1; ended_before_now 6; review 6
 check "once it is in, the base comes in and the PR merges" 'grep -q "^recheck LOCAL-6 " <<<"$(f merge)" && f recheck LOCAL-6 >/dev/null && grep -q "^merged LOCAL-6 " <<<"$(f merge)"'
 
+touch "$T/no-diff"; ready 7; f recheck LOCAL-7 >/dev/null; ended_before_now 7; review 7
+check "a diff GitHub does not give is no reason for another review" 'grep -q "^waiting LOCAL-7 .*cannot read the diff" <<<"$(f merge)"'
+rm "$T/no-diff"; f merge >/dev/null
+
 echo "# it ends"
 ready 3; f recheck LOCAL-3 >/dev/null
 for n in 1 2 3; do
@@ -128,8 +135,19 @@ f cancel LOCAL-4 >/dev/null
 echo "# a release asked for after a stop"
 f send LOCAL-3 "release LOCAL-3" >/dev/null; f intent LOCAL-3 release "release LOCAL-3" >/dev/null
 check "it needs the same review" 'grep -q "^review LOCAL-3 " <<<"$(f release LOCAL-3)"'
-ended_before_now 3; review 3
+main_moves
+check "which a new base does not cut off either" 'grep -q "^waiting LOCAL-3 .*review comes first" <<<"$(f release LOCAL-3)"'
+sleep 1; ended_before_now 3; review 3; f recheck LOCAL-3 >/dev/null
 check "and then goes ahead" 'grep -q "^announced" <<<"$(f release LOCAL-3)"'
+
+touch "$T/merge-queue"
+export SDLC_FACTORY_QUEUE_GRACE=0
+queued_times() { [ "$(wc -l < "$T/enqueued" | tr -d ' ')" = "$1" ]; }
+f release LOCAL-3 --now > "$T/out"; f status >/dev/null
+check "dropped by a merge queue, it is put back once" 'grep -q "^queued LOCAL-3" $T/out && queued_times 2'
+f send LOCAL-3 "wait" >/dev/null; f intent LOCAL-3 hold "wait" >/dev/null; f status >/dev/null
+check "but not after a hold" 'queued_times 2 && ! merged 3'
+rm "$T/merge-queue"
 
 echo "# without an exception nothing changes"
 asks withdraw "$A" --evidence test >/dev/null
