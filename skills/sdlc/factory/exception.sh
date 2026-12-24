@@ -36,12 +36,10 @@ covers_merge() {
 }
 
 reviewed_by_factory() {
-  local key=$1 repo=$2 n=$3 head=$4 merge_base patch out level at
+  local key=$1 repo=$2 n=$3 head=$4 merge_base out level at
   merge_base=$(gh api "repos/$repo/compare/$5...$head" --jq .merge_base_commit.sha 2>/dev/null)
   [ -n "$merge_base" ] || { echo "cannot compare $repo#$n with $5"; return 1; }
-  patch=$(bash "$PLUGIN_ROOT/skills/review/reviewed.sh" patch "$repo" "$n")
-  [ -n "$patch" ] || { echo "cannot read the diff of $repo#$n"; return 1; }
-  out=$(bash "$PLUGIN_ROOT/skills/review/reviewed.sh" check "$repo" "$n" "$head" "$merge_base" "$patch") \
+  out=$(bash "$PLUGIN_ROOT/skills/review/reviewed.sh" check "$repo" "$n" "$head" "$merge_base" "$(bash "$PLUGIN_ROOT/skills/review/reviewed.sh" patch "$repo" "$n")") \
     || { echo "no review: $out"; return 3; }
   read -r level at _ <<<"$out"
   case "$level" in standard|deep) ;; *) echo "a $level review is not enough"; return 3 ;; esac
