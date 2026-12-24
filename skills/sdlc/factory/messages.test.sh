@@ -39,15 +39,18 @@ case "$*" in
   "api graphql"*dequeuePullRequest*) [ ! -e "$T/stuck" ] || { echo "no permission" >&2; exit 1; }; echo "$*" >> "$T/dequeued.log" ;;
   "api graphql"*isInMergeQueue*) cat "$T/in-queue" ;;
   "api graphql"*) cat "$T/merge-queue" 2>/dev/null || true ;;
+  "api repos/"*/commits/main*) echo base1 ;;
   "api repos/"*) echo squash ;;
 esac
 STUB
 printf '#!/bin/sh\ncase "$*" in *ppid=*) echo 4242 ;; *comm=*) echo "claude bg-spare" ;; esac\n' > "$T/ps"
 chmod +x "$T/bin/"* "$T/ps"
-pr() { jq -n --arg s "$1" '{headRefOid:"aaa1",state:$s,isDraft:false,mergeable:"MERGEABLE",reviewDecision:""}' > "$T/pr.json"; }
+pr() { jq -n --arg s "$1" '{headRefOid:"aaa1",baseRefName:"main",state:$s,isDraft:false,mergeable:"MERGEABLE",reviewDecision:""}' > "$T/pr.json"; }
 issue() { jq -n --arg s "$1" --arg r "${2:-}" '{state:$s,stateReason:$r,title:"t",body:"b"}' > "$T/issue.json"; }
 checks() { echo "$1" > "$T/checks"; }
 pr OPEN; issue OPEN; checks pass
+mkdir -p "$SDLC_KIT_HOME/checks"
+echo '{"base":"base1","results":[{"name":"test","exit":0}]}' > "$SDLC_KIT_HOME/checks/aaa1.json"
 A="$T/app" WT="$T/wt"
 git init -q -b main "$A"
 git -C "$A" remote add origin git@github.com:org/app.git

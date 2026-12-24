@@ -31,7 +31,7 @@ max() { cat "$H/max" 2>/dev/null || echo 2; }
 is_away() { [ -f "$H/away" ]; }
 mode() { cat "$H/mode" 2>/dev/null || echo off; }
 batch_of() { awk -F'\t' -v k="$1" '$1 == k { b = $3 } END { print b }' "$H/queue"; }
-mtime() { stat -f %m "$1" 2>/dev/null || stat -c %Y "$1" 2>/dev/null || echo 0; }
+mtime() { stat -c %Y "$1" 2>/dev/null || stat -f %m "$1" 2>/dev/null || echo 0; }
 
 # The Claude Code process running the calling session: its workers die with it.
 claude_pid() {
@@ -410,9 +410,7 @@ resume_run() {
 go_on() {
   local key=$1 notes="$H/resume/$1.md" dir wt how="resume"
   dir=$(dir_of "$key")
-  wt=$(jq -r '.pass.wt // empty' "$H/runs/$key.json")
-  [ -n "$wt" ] || wt="$dir/.claude/worktrees/$key"
-  [ -d "$wt" ] || wt="none yet"
+  wt=$(worktree_of "$key") || wt="none yet"
   {
     echo "# Go on with $key"
     echo "PR: $(pr_of "$key" | grep . || echo "none yet")"
@@ -906,7 +904,8 @@ automerge() {
 merge() {
   continue_releases
   [ -f "$H/automerge" ] || { automerge; return; }
-  local key pr why head
+  local key pr why head code turn=
+  ! rechecking || turn=taken
   for key in $(factory_keys); do
     [ "$(stage_of "$key")" = ready ] || continue
     pr=$(jq -r 'select(.enqueued == null and .ejected == null) | .handoff.pr // empty' "$H/runs/$key.json")
@@ -915,23 +914,37 @@ merge() {
     elif [ -e "$H/release/$key" ]; then continue
     elif asked_to_release "$key"; then echo "waiting $key $pr: the user asked for this release: run release $key"
     elif unanswered "$key" || unanswered chef || [ -n "$(unsorted_message "$key" "$(lapsed_at "$key")")" ]; then echo "waiting $key $pr: a message is not answered yet"
-    elif head=$(mergeable_head "$pr"); then merge_head "$key" "$pr" "$head"
-    else echo "waiting $key $pr: $head"; fi
+    else
+      head=$(mergeable_head "$pr"); code=$?
+      case "$code$turn" in
+        0*) merge_head "$key" "$pr" "$head" ;;
+        2) echo "recheck $key $pr: $head"; turn=taken ;;
+        *) echo "waiting $key $pr: $head" ;;
+      esac
+    fi
   done
   write_state
 }
 
+# Prints the head to merge, or why not. Exit 2: `recheck` settles it.
 mergeable_head() {
-  local pr=$1 repo n view head blocked
+  local pr=$1 repo n view head blocked code
   [[ $pr =~ github\.com/([^/]+/[^/]+)/pull/([0-9]+) ]] || { echo "not a GitHub PR"; return 1; }
   repo=${BASH_REMATCH[1]} n=${BASH_REMATCH[2]}
-  view=$(gh pr view "$pr" --json headRefOid,state,isDraft,mergeable,reviewDecision --jq .) && [ -n "$view" ] || { echo "PR unreadable"; return 1; }
+  view=$(gh pr view "$pr" --json headRefOid,state,isDraft,mergeable,reviewDecision,baseRefName --jq .) && [ -n "$view" ] || { echo "PR unreadable"; return 1; }
   blocked=$(jq -r 'if .state != "OPEN" then "PR is \(.state)" elif .isDraft then "PR is a draft" elif .mergeable != "MERGEABLE" then "GitHub says \(.mergeable)"
     elif (.reviewDecision // "" | IN("", "APPROVED") | not) then "review: \(.reviewDecision)" else empty end' <<<"$view")
+  [ "$blocked" != "GitHub says CONFLICTING" ] || { echo "$blocked"; return 2; }
   [ -z "$blocked" ] || { echo "$blocked"; return 1; }
   head=$(jq -r .headRefOid <<<"$view")
-  blocked=$(gh pr checks "$pr" --json bucket --jq 'map(.bucket) | unique | map(select(IN("pass", "skipping") | not)) | join(" ")' 2>&1)
-  [ -z "$blocked" ] || grep -q "no checks reported" <<<"$blocked" || { echo "checks: $blocked"; return 1; }
+  blocked=$(gh pr checks "$pr" --json bucket --jq 'map(.bucket) | unique | join(" ")' 2>&1)
+  case "$blocked" in
+    pass|"pass skipping") ;;
+    ""|skipping|*"no checks reported"*)
+      ! awaits_github "$head" || { echo "GitHub's checks have not started on ${head:0:7}"; return 1; }
+      blocked=$(local_checks "$repo" "$head" "$(jq -r .baseRefName <<<"$view")") || { code=$?; echo "$blocked"; return $code; } ;;
+    *) echo "checks: $blocked"; return 1 ;;
+  esac
   blocked=$(bash "$PLUGIN_ROOT/skills/sdlc/asks.sh" check merge "$repo#$n" --sha "$head") || { echo "$blocked"; return 1; }
   blocked=$(jq -cn --arg c "merge.sh $repo $n --head $head" --arg d "$H" '{tool_name: "Bash", tool_input: {command: $c}, cwd: $d}' | bash "$PLUGIN_ROOT/skills/sdlc/merge-gate.sh")
   [ -z "$blocked" ] || { jq -r .hookSpecificOutput.permissionDecisionReason <<<"$blocked"; return 1; }
@@ -956,6 +969,7 @@ clear_done() {
 
 . "$PLUGIN_ROOT/skills/sdlc/factory/messages.sh"
 . "$PLUGIN_ROOT/skills/sdlc/factory/releases.sh"
+. "$PLUGIN_ROOT/skills/sdlc/factory/recheck.sh"
 . "$PLUGIN_ROOT/skills/sdlc/factory/order.sh"
 
 cmd=${1:-status}
@@ -983,6 +997,7 @@ case "$cmd" in
   intake) intake "$@" ;;
   automerge) automerge "$@" ;;
   merge) merge ;;
+  recheck) recheck "$@" ;;
   release) release_run "$@" ;;
   intent) intent "$@" ;;
   send) send "$@" ;;
@@ -994,5 +1009,5 @@ case "$cmd" in
   backlog) backlog "$@" ;;
   scope) scope "$@" ;;
   label) label "$@" ;;
-  *) echo "usage: run.sh enqueue KEY@DIR... | repo org/name | preflight DIR [KEY] | claim [--factory] [MAX] | pass KEY <cook-report | expo KEY <expo-report | expo-take KEY | finish KEY <report | dashboard | status | retry KEY | cancel KEY | clear | away [on|off] | on [MAX=n] [DIR...] | off [now] | settle | unwatch [DIR] | intake [KEY@DIR...] | automerge [on|off] | merge | release KEY [--now] | intent KEY|chef release|hold|cancel|answer|unclear QUOTE | send KEY|chef TEXT | inbox [--factory] | wait [--factory] | say [--question] KEY|chef TEXT | messages [KEY] | resume KEY [TEXT] | backlog [DIR...] | scope KEY@DIR <scoper-report | label KEY@DIR..." >&2; exit 2 ;;
+  *) echo "usage: run.sh enqueue KEY@DIR... | repo org/name | preflight DIR [KEY] | claim [--factory] [MAX] | pass KEY <cook-report | expo KEY <expo-report | expo-take KEY | finish KEY <report | dashboard | status | retry KEY | cancel KEY | clear | away [on|off] | on [MAX=n] [DIR...] | off [now] | settle | unwatch [DIR] | intake [KEY@DIR...] | automerge [on|off] | merge | recheck KEY | release KEY [--now] | intent KEY|chef release|hold|cancel|answer|unclear QUOTE | send KEY|chef TEXT | inbox [--factory] | wait [--factory] | say [--question] KEY|chef TEXT | messages [KEY] | resume KEY [TEXT] | backlog [DIR...] | scope KEY@DIR <scoper-report | label KEY@DIR..." >&2; exit 2 ;;
 esac
