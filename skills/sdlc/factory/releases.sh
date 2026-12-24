@@ -122,10 +122,12 @@ release_run() {
   fi
   asked_to_release "$key" || { stop_countdown "$key"; echo "not released: $(held "$key" || echo "the user has not said to release $key since it last stopped")"; return 1; }
   id=$(last_word "$key" | jq .id)
-  head=$(mergeable_head "$pr"); code=$?
+  head=$(mergeable_head "$key" "$pr"); code=$?
   if [ $code != 0 ]; then
     countdown "$key" "$id" null
-    if [ $code = 2 ] && ! rechecking; then echo "recheck $key $pr: $head"; else echo "waiting $key $pr: $head"; fi
+    if [ $code = 2 ] && ! rechecking; then echo "recheck $key $pr: $head"
+    elif [ $code = 3 ]; then ask_review "$key" "$pr" "$head"
+    else echo "waiting $key $pr: $head"; fi
     return 1
   fi
   newer=$(unsorted_message "$key" "$id")
@@ -176,7 +178,7 @@ check_queue() {
   mkdir "$H/release/.$key.$at" 2>/dev/null || return 0
   if [ "$tries" -ge 2 ]; then why="it was put back once already"
   elif why=$(held "$key"); then :
-  elif head=$(mergeable_head "$pr"); then
+  elif head=$(mergeable_head "$key" "$pr"); then
     log_message "$key" factory false "GitHub took $pr out of the merge queue: putting it back once" >/dev/null
     why=$(merge_head "$key" "$pr" "$head") && { echo "$why"; return 0; }
   else why=$head; fi

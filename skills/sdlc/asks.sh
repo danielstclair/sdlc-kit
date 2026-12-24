@@ -16,7 +16,7 @@
 #       prohibition leaves to them ("never merge unless I ask"): that action on that one target, at S when given. Refused
 #       for any other prohibition ("never merge", "never without green CI"); those only the user can withdraw
 #   asks.sh except-factory <id> [off] --evidence "<the user's words>" [--ledger L] → factory runs may push their own branch
-#       although this prohibition stands. Only `check … --factory KEY` sees it, and it asks the factory whether KEY is such a run
+#       and have their PR merged although this prohibition stands. Only `check … --factory KEY` sees it, and it asks the factory whether KEY is such a run
 #   asks.sh satisfy|withdraw <id> --evidence E [--ledger L] → close an ask (withdraw: evidence is the user's words)
 #   asks.sh check <action> <target> [--sha S] [--factory KEY] → every open ask, in any ledger, that names the action and covers the target;
 #       exit 1 when a prohibition matches that no `allow` covers or a condition is unmet for that target (or was met at another sha than S); none = nothing governs
@@ -61,7 +61,7 @@ need_open() {
 FMT='def fmt: "\(.id) \(.kind) [\(.ledger)]: \(.words | tojson)"
     + (if (.actions | length) > 0 or (.targets | length) > 0 then "\n  scope: \((.actions | join(",")) // "") \(.targets | join(" "))" else "" end)
     + ([.conditions[] | "\n  condition: \(.text)" + ([.met | to_entries[] | " | met for \(.key): \(.value.evidence)"] | join(""))] | join(""))
-    + (if .factory then "\n  except factory runs, for their own branch: \(.factory.evidence | tojson)" else "" end)
+    + (if .factory then "\n  except factory runs, for their own branch and PR: \(.factory.evidence | tojson)" else "" end)
     + (if .status != "open" then "\n  \(.status): \(.evidence)" else "" end);'
 
 case "$cmd" in
@@ -139,7 +139,7 @@ case "$cmd" in
     why=""
     # shellcheck disable=SC2086
     if [ -n "$run" ] && jq -es 'any(.[].asks[]; .status == "open" and .factory != null)' $files >/dev/null; then
-      if why=$(bash "$(dirname "$0")/factory/run.sh" covers "$run" "${pos[0]}" "${pos[1]}" 2>/dev/null); then why=""; else why=${why:-the factory did not answer}; fi
+      if why=$(bash "$(dirname "$0")/factory/run.sh" covers "$run" "${pos[0]}" "${pos[1]}" "$sha" 2>/dev/null); then why=""; else why=${why:-the factory did not answer}; fi
     fi
     # shellcheck disable=SC2086,SC2016
     out=$(jq -rs --arg a "${pos[0]}" --arg t "${pos[1]}" --arg s "$sha" --arg run "$run" --arg why "$why" '

@@ -221,7 +221,7 @@ claim() {
     next=
     if [ "$(run_field "$key" continue)" = true ]; then next=$(go_on "$key")
     elif needs_scoping "$key"; then next=$(scoped "$key"); fi
-    merge_run "$key" '(if .continue then {continue, pass, handoff: {pr: $pr}} else {} end)
+    merge_run "$key" '(if .continue then {continue, pass, reviews, handoff: {pr: $pr}} else {} end)
       + {started: now, owner: (if $o == "" then null else ($o | tonumber) end), session: (if $s == "" then null else $s end)}' \
       --arg o "$owner" --arg s "${CLAUDE_CODE_SESSION_ID:-}" --arg pr "$(pr_of "$key")"
     disarm "$key"
@@ -916,10 +916,11 @@ merge() {
     elif asked_to_release "$key"; then echo "waiting $key $pr: the user asked for this release: run release $key"
     elif unanswered "$key" || unanswered chef || [ -n "$(unsorted_message "$key" "$(lapsed_at "$key")")" ]; then echo "waiting $key $pr: a message is not answered yet"
     else
-      head=$(mergeable_head "$pr"); code=$?
+      head=$(mergeable_head "$key" "$pr"); code=$?
       case "$code$turn" in
         0*) merge_head "$key" "$pr" "$head" ;;
         2) echo "recheck $key $pr: $head"; turn=taken ;;
+        3*) ask_review "$key" "$pr" "$head" ;;
         *) echo "waiting $key $pr: $head" ;;
       esac
     fi
@@ -927,9 +928,9 @@ merge() {
   write_state
 }
 
-# Prints the head to merge, or why not. Exit 2: `recheck` settles it.
+# Prints the head to merge, or why not. Exit 2: `recheck` settles it; 3: a review does.
 mergeable_head() {
-  local pr=$1 repo n view head blocked code
+  local key=$1 pr=$2 repo n view head blocked code
   [[ $pr =~ github\.com/([^/]+/[^/]+)/pull/([0-9]+) ]] || { echo "not a GitHub PR"; return 1; }
   repo=${BASH_REMATCH[1]} n=${BASH_REMATCH[2]}
   view=$(gh pr view "$pr" --json headRefOid,state,isDraft,mergeable,reviewDecision,baseRefName --jq .) && [ -n "$view" ] || { echo "PR unreadable"; return 1; }
@@ -946,7 +947,16 @@ mergeable_head() {
       blocked=$(local_checks "$repo" "$head" "$(jq -r .baseRefName <<<"$view")") || { code=$?; echo "$blocked"; return $code; } ;;
     *) echo "checks: $blocked"; return 1 ;;
   esac
-  blocked=$(bash "$PLUGIN_ROOT/skills/sdlc/asks.sh" check merge "$repo#$n" --sha "$head") || { echo "$blocked"; return 1; }
+  if ! blocked=$(bash "$PLUGIN_ROOT/skills/sdlc/asks.sh" check merge "$repo#$n" --sha "$head" --factory "$key"); then
+    if grep -q "also for factory run" <<<"$blocked" && ! grep -qE '^  (prohibited$|unmet)' <<<"$blocked"; then
+      blocked=$(covers "$key" merge "$repo#$n" "$head"); code=$?
+      [ $code = 0 ] || { echo "$blocked"; return $code; }
+      blocked="the factory's own checks changed meanwhile"
+    fi
+    echo "$blocked"
+    return 1
+  fi
+  ! grep -q "allowed for factory run" <<<"$blocked" || { echo "$head"; return; }
   blocked=$(jq -cn --arg c "merge.sh $repo $n --head $head" --arg d "$H" '{tool_name: "Bash", tool_input: {command: $c}, cwd: $d}' | bash "$PLUGIN_ROOT/skills/sdlc/merge-gate.sh")
   [ -z "$blocked" ] || { jq -r .hookSpecificOutput.permissionDecisionReason <<<"$blocked"; return 1; }
   echo "$head"
