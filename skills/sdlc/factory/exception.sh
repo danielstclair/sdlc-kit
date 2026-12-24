@@ -23,7 +23,7 @@ covers() {
 
 covers_merge() {
   local key=$1 target=$2 head=$3 pr repo n view base
-  can_recheck "$key" || { echo "$key is not ready to merge"; return 1; }
+  can_recheck "$key" || { [ -n "$(run_field "$key" enqueued)" ] && ! held "$key" >/dev/null; } || { echo "$key is not ready to merge"; return 1; }
   pr=$(pr_of "$key")
   [[ $pr =~ github\.com/([^/]+/[^/]+)/pull/([0-9]+) ]] || { echo "$key has no PR"; return 1; }
   repo=${BASH_REMATCH[1]} n=${BASH_REMATCH[2]}
@@ -46,6 +46,13 @@ reviewed_by_factory() {
   jq -e --arg at "$at" '.ended != null and ($at | fromdateiso8601) > (.ended | floor)' "$H/runs/$key.json" >/dev/null \
     || { echo "its review is from before the run ended, so it is the run's own"; return 3; }
   [[ $out == *" high:0" ]] || { echo "the review left high findings open (${out##* })"; return 3; }
+}
+
+being_reviewed() {
+  local asked
+  asked=$(run_field "$1" review_asked)
+  [ $(($(date +%s) - ${asked:-0})) -lt "${SDLC_FACTORY_REVIEW_WAIT:-1800}" ] && [[ $2 =~ github\.com/([^/]+)/([^/]+)/pull/([0-9]+) ]] \
+    && [ "$(mtime "${SDLC_KIT_HOME:-$HOME/.claude/sdlc-kit}/reviewed/${BASH_REMATCH[1]}_${BASH_REMATCH[2]}_${BASH_REMATCH[3]}")" -lt "$asked" ]
 }
 
 ask_review() {

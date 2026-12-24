@@ -135,11 +135,11 @@ dashboard() {
 # The lock dir holds its owner's PID; a waiter takes it over only once that process is gone.
 # shortcut: two waiters seeing the same dead holder can race on the takeover; fine while holders rarely die mid-lock.
 lock() {
-  local holder
+  local holder since
   while :; do
     if mkdir "$H/lock" 2>/dev/null; then echo $$ > "$H/lock/pid"; return; fi
     holder=$(cat "$H/lock/pid" 2>/dev/null)
-    if { [ -n "$holder" ] && ! alive "$holder" && [ "$(cat "$H/lock/pid" 2>/dev/null)" = "$holder" ]; } || { [ -z "$holder" ] && [ $(($(date +%s) - $(mtime "$H/lock"))) -gt 10 ]; }; then
+    if { [ -n "$holder" ] && ! alive "$holder" && [ "$(cat "$H/lock/pid" 2>/dev/null)" = "$holder" ]; } || { [ -z "$holder" ] && since=$(mtime "$H/lock") && [ "$since" != 0 ] && [ $(($(date +%s) - since)) -gt 10 ]; }; then
       rm -rf "$H/lock"; continue
     fi
     sleep 0.1
@@ -919,7 +919,7 @@ merge() {
       head=$(mergeable_head "$key" "$pr"); code=$?
       case "$code$turn" in
         0*) merge_head "$key" "$pr" "$head" ;;
-        2) echo "recheck $key $pr: $head"; turn=taken ;;
+        2) if being_reviewed "$key" "$pr"; then echo "waiting $key $pr: its review comes first, then $head"; else echo "recheck $key $pr: $head"; turn=taken; fi ;;
         3*) ask_review "$key" "$pr" "$head" ;;
         *) echo "waiting $key $pr: $head" ;;
       esac
@@ -948,7 +948,7 @@ mergeable_head() {
     *) echo "checks: $blocked"; return 1 ;;
   esac
   if ! blocked=$(bash "$PLUGIN_ROOT/skills/sdlc/asks.sh" check merge "$repo#$n" --sha "$head" --factory "$key"); then
-    if grep -q "also for factory run" <<<"$blocked" && ! grep -qE '^  (prohibited$|unmet)' <<<"$blocked"; then
+    if grep -qE "^  prohibited, also for factory run $key: " <<<"$blocked" && ! grep -qE '^  (prohibited$|unmet)' <<<"$blocked"; then
       blocked=$(covers "$key" merge "$repo#$n" "$head"); code=$?
       [ $code = 0 ] || { echo "$blocked"; return $code; }
       blocked="the factory's own checks changed meanwhile"
@@ -956,7 +956,7 @@ mergeable_head() {
     echo "$blocked"
     return 1
   fi
-  ! grep -q "allowed for factory run" <<<"$blocked" || { echo "$head"; return; }
+  ! grep -qE "^  allowed for factory run $key: " <<<"$blocked" || { echo "$head"; return; }
   blocked=$(jq -cn --arg c "merge.sh $repo $n --head $head" --arg d "$H" '{tool_name: "Bash", tool_input: {command: $c}, cwd: $d}' | bash "$PLUGIN_ROOT/skills/sdlc/merge-gate.sh")
   [ -z "$blocked" ] || { jq -r .hookSpecificOutput.permissionDecisionReason <<<"$blocked"; return 1; }
   echo "$head"

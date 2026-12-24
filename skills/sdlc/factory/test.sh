@@ -411,6 +411,25 @@ SDLC_FACTORY_HOME=$H2 bash "$RUN" status >/dev/null 2>&1; SDLC_FACTORY_HOME=$H2 
 check "several expired runs leave the queue together, once" '! grep -qE "^A-1[23]" $H2/queue && [ "$(grep -cE "\"A-1[23]\"" $H2/history.jsonl)" = 2 ]'
 check "an old needs-you run stays queued and retryable" 'SDLC_FACTORY_HOME=$H2 bash $RUN retry A-11 | grep -q "requeued A-11"'
 
+echo "# the lock"
+mkdir "$T/locking"
+sed -n '/^mtime()/p; /^lock() {/,/^unlock()/p' "$RUN" > "$T/lock.sh"
+cat > "$T/holder.sh" <<'EOF'
+H="$T/locking"
+alive() { [ -n "${1:-}" ] && kill -0 "$1" 2>/dev/null; }
+sleep() { command sleep 0.002; }
+. "$T/lock.sh"
+for _ in 1 2 3 4 5; do
+  lock
+  mkdir "$T/held" 2>/dev/null || echo overlap >> "$T/overlaps"
+  rmdir "$T/held" 2>/dev/null
+  unlock
+done
+EOF
+export T
+holders=(); for _ in $(seq 60); do bash "$T/holder.sh" 2>/dev/null & holders+=($!); done; wait "${holders[@]}"
+check "never has two holders at once" '[ ! -e $T/overlaps ]'
+
 echo
 [ "$fails" -eq 0 ] && echo "all passed" || echo "$fails failed"
 exit "$fails"

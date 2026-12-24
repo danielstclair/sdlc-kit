@@ -33,6 +33,7 @@ case "$*" in
   "api graphql"*) ;;
   "api repos/org/app/commits/main"*) remote main ;;
   "api repos/org/app/compare/"*) range=${2##*/}; git --git-dir "$T/remotes/org/app.git" merge-base "${range%...*}" "${range#*...}" ;;
+  "api repos/org/app/pulls/"*) jq -n --arg n "${2##*/}" --arg h "$(remote "LOCAL-${2##*/}")" '{number: ($n | tonumber), html_url: "https://github.com/org/app/pull/\($n)", head: {sha: $h}, base: {ref: "main"}}' | jq -r "$filter" ;;
   "api repos/org/app --jq .default_branch"*) echo main ;;
   "api repos/"*) echo squash ;;
 esac
@@ -106,6 +107,12 @@ main_moves
 f recheck LOCAL-2 >/dev/null
 check "the review still counts when the change is the same" 'grep -q "^merged LOCAL-2 " <<<"$(f merge)"'
 
+ready 6; f recheck LOCAL-6 >/dev/null; f merge >/dev/null
+main_moves
+check "a review that is running is not cut off by a new base" 'grep -q "^waiting LOCAL-6 .*review comes first" <<<"$(f merge)"'
+sleep 1; ended_before_now 6; review 6
+check "once it is in, the base comes in and the PR merges" 'grep -q "^recheck LOCAL-6 " <<<"$(f merge)" && f recheck LOCAL-6 >/dev/null && grep -q "^merged LOCAL-6 " <<<"$(f merge)"'
+
 echo "# it ends"
 ready 3; f recheck LOCAL-3 >/dev/null
 for n in 1 2 3; do
@@ -127,6 +134,10 @@ check "and then goes ahead" 'grep -q "^announced" <<<"$(f release LOCAL-3)"'
 echo "# without an exception nothing changes"
 asks withdraw "$A" --evidence test >/dev/null
 ready 5; f recheck LOCAL-5 >/dev/null
+jq -cn '{words: "Merging is allowed for factory runs", kind: "approval", actions: ["merge"], targets: ["org/app"]}' | asks add >/dev/null
+SDLC_CONFIG_HOME="$T/userconfig" bash "$PLUGIN/skills/guards/guards.sh" on review >/dev/null 2>&1
+check "an ask that only talks about factory runs does not skip the merge gate" 'grep -q "^waiting LOCAL-5 " <<<"$(f merge)" && ! merged 5'
+SDLC_CONFIG_HOME="$T/userconfig" bash "$PLUGIN/skills/guards/guards.sh" off review >/dev/null 2>&1
 check "no review of the factory's own is needed" 'grep -q "^merged LOCAL-5 " <<<"$(f merge)"'
 
 echo
