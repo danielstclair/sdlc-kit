@@ -113,7 +113,7 @@ with one object for every reported finding with severity `medium` or `high`. The
 
 ### 7. `--fix`
 
-Show the reported findings as a numbered table (`# │ axis │ file:line │ severity │ confidence │ fix`); `high`/`medium` with `high`/`medium` confidence default to apply, the rest to skip. One gate (AskUserQuestion: "Apply the defaults?" apply / edit / skip all). Invoke `sdlc-kit:implement` in **review mode** with the approved items (id, file:line, fix). It returns after green local checks and a local commit. Pushing it is a gate action when the branch is shared and the user did not ask for the push: `asks.sh check push <owner/repo>@<branch>` first ([Asks](../sdlc/SKILL.md#asks)).
+Show the reported findings as a numbered table (`# │ axis │ file:line │ severity │ confidence │ fix`); `high`/`medium` with `high`/`medium` confidence default to apply, the rest to skip. One gate (AskUserQuestion: "Apply the defaults?" apply / edit / skip all). Invoke `sdlc-kit:implement` in **review mode** with the checkout of the reviewed branch as `DIR` (never step 1's detached source tree), its base and the approved items (id, file:line, fix). It returns after green local checks and a local commit. Pushing it is a gate action when the branch is shared and the user did not ask for the push: `asks.sh check push <owner/repo>@<branch>` first ([Asks](../sdlc/SKILL.md#asks)).
 
 ## Unattended
 
