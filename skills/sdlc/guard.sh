@@ -156,6 +156,7 @@ case "$tool" in
     grep -qE 'factory/run\.sh["'\'']? +(on|automerge +on)([[:space:]]|$)' <<<"$cmd" && decide deny "switching the factory or its merge setting on during a run" "Only the user does this, from their own terminal or a session with no run armed."
     approves_for_factory "$cmd" && decide deny "approving a ticket for the factory during a run" "Only the user puts factory-ready on a ticket."
     grep -qE '(run\.sh|\$\{?RUN\}?)["'\'']? +send([[:space:]]|$)' <<<"$cmd" && decide deny "messaging the factory as the user during a run" "Only the user sends messages, from a terminal or a session with no run armed. A run answers with run.sh say."
+    grep -qE '(run\.sh|\$\{?RUN\}?)["'\'']? +release[[:space:]][^;&|]*--now' <<<"$cmd" && decide deny "releasing without the wait during a run" "Only the user skips the wait, by typing /sdlc release <KEY> in a session with no run armed. A run is released with run.sh release <KEY>."
     stages_env_file && deny files "staging an .env file"
     grep -qE 'gh +pr +merge' <<<"$cmd" && deny merge "merging a PR"
     grep -qE 'gh +api\b.*pulls/[0-9]+/merge' <<<"$cmd" && deny merge "merging a PR via the API"

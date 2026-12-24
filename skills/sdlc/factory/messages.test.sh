@@ -6,7 +6,7 @@ PLUGIN="$(cd "$(dirname "$0")/../../.." && pwd)"
 RUN="$PLUGIN/skills/sdlc/factory/run.sh"
 T="$(cd "$(mktemp -d)" && pwd -P)"
 H="$T/factory" G="$T/guard"
-export PLUGIN RUN T H G SDLC_KIT_HOME="$T/kit" SDLC_FACTORY_HOME="$H" SDLC_GUARD_DIR="$G" SDLC_FACTORY_NO_OPEN=1 SDLC_FACTORY_POLL=0.2 PATH="$T/bin:$PATH"
+export PLUGIN RUN T H G SDLC_KIT_HOME="$T/kit" SDLC_FACTORY_HOME="$H" SDLC_GUARD_DIR="$G" SDLC_FACTORY_NO_OPEN=1 SDLC_FACTORY_POLL=0.2 SDLC_FACTORY_RELEASE_WINDOW=2 SDLC_FACTORY_QUEUE_GRACE=0 PATH="$T/bin:$PATH"
 unset CLAUDE_CODE_SESSION_ID SDLC_TRACKER SDLC_ASKS_LEDGER SDLC_MERGE_GATE
 fails=0
 check() { if eval "$2"; then echo "ok    $1"; else echo "FAIL  $1"; fails=$((fails + 1)); fi; }
@@ -36,6 +36,7 @@ case "$*" in
   "pr checks"*) case "$(cat "$T/checks")" in none) echo "no checks reported on the 'x' branch" >&2; exit 1 ;; down) echo "failed to connect to api.github.com" >&2; exit 1 ;; *) echo "[{\"bucket\":\"$(cat "$T/checks")\"}]" | jq -r "$filter" ;; esac ;;
   "pr merge"*) echo "$*" >> "$T/merges.log" ;;
   "api graphql"*enqueuePullRequest*) echo "$*" >> "$T/enqueued.log"; echo POSITION=3 ;;
+  "api graphql"*isInMergeQueue*) cat "$T/in-queue" ;;
   "api graphql"*) cat "$T/merge-queue" 2>/dev/null || true ;;
   "api repos/"*) echo squash ;;
 esac
@@ -170,49 +171,102 @@ check "GitHub out of reach changes nothing" '[ "$(stage GH-8)" = needs-you ]'
 mv "$T/gh.on" "$T/bin/gh"
 
 echo "# release"
-says() { f send "$1" "$2" >/dev/null; as s1 inbox >/dev/null; as s1 release GH-8 >"$T/out" 2>&1; local rc=$?; as s1 say GH-8 ok; as s1 say chef ok; return $rc; }
-jq '.isDraft = true' "$T/pr.json" > "$T/p" && mv "$T/p" "$T/pr.json"
-word() { jq -rRs --arg to "$1" --arg key GH-8 -f "$PLUGIN/skills/sdlc/factory/release-word.jq" <<<"$2"; }
-hears() { local text got; for text in "${@:3}"; do got=$(word "$2" "$text"); [ "$got" = "$1" ] || { echo "      '$got' for: $text"; return 1; }; done; }
-check "the user's word is enough, whatever the phrasing" 'hears yes GH-8 "I want you to review it, and if all good release it" "Ship it" "Yes, merge the PR." "Looks good, please merge" "when you are done, release it" "go ahead and merge this into main" "you can release GH-8 now" "release"'
-check "so is the word to the chef, for the runs it names or for all" 'hears yes chef "merge GH-8 please" "release them all" "ship everything" "tell GH-8 and GH-9 to review, and if all good release" "GH-8 looks good, merge it" "release GH-7, GH-8 and GH-9"'
-check "talk about merging is not" 'hears "" GH-8 "looks good" "Fix the merge conflict" "merge main into it" "merge this with main first" "what did the last release change" "release GH-81"'
-check "a refusal or a question takes it back" 'hears no GH-8 "do not merge yet" "don'"'"'t release this" "$(printf "don\342\200\231t release this")" "should we release it?" "You cannot merge this yet" "cancel the release" "wait with the merge" "Do NOT, under any circumstances, merge this" "I will merge it myself" "hold on" "stop" && hears no chef "hold everything" "do not release GH-8" "release all except GH-8"'
-check "a word to the chef about other runs says nothing about this one" 'hears "" chef "merge GH-81" "merge the blue one" "review GH-5, if all good release it" "tell GH-136 and GH-197 to review, and if all good release" "merge GH-12 now that all checks are green" "review GH-8, release GH-5" "look at GH-8. GH-5 is fine, merge it" "do not release GH-5"'
-granted() { says "$@"; grep -q "PR is a draft" "$T/out"; }
-refused() { ! says "$@" && grep -q "^not released" "$T/out"; }
-check "release obeys the last word, and other talk leaves it standing" 'refused GH-8 "looks good" && granted chef "release them all" && granted GH-8 "use blue" && refused GH-8 "do not merge yet"'
+asks() { f send "${3:-$1}" "$2" >/dev/null; as s1 intent "$1" release "$2" >/dev/null; }
+rel() { as s1 release "$@" >"$T/out" 2>&1; }
+says_out() { grep -q -- "$1" "$T/out"; }
+window_passes() { sleep 2.1; }
+merges() { [ "$(wc -l 2>/dev/null < "$T/merges.log" | tr -d ' ')" = "$1" ]; }
+touch "$T/merges.log"
+f send GH-8 "too early to release it" >/dev/null
+check "an intent needs the user's exact words and a run" '! as s1 intent GH-8 release "release it now" 2>/dev/null && ! as s1 intent GH-99 hold "too early" 2>/dev/null && ! as s1 intent GH-8 maybe "too early" 2>/dev/null && ! as s1 intent GH-8 hold " " 2>/dev/null'
 as s1 say GH-8 "release it" >/dev/null
-check "the chef cannot give itself the word" 'out=$(as s1 release GH-8); grep -q "^not released" <<<"$out"'
-pr OPEN
+check "the chef's own words are not the user's" '! as s1 intent GH-8 release "release it now" 2>/dev/null'
+as s1 intent GH-8 hold "too early to release it" >/dev/null
+check "a hold is not a release, even when its quote is reused" '! as s1 intent GH-8 release "release it" >/dev/null && ! rel GH-8 && says_out "^not released"'
+f send chef "ship all the ready ones" >/dev/null
+check "a word to the chef needs a run named" '! as s1 intent chef release "ship all" 2>/dev/null && as s1 intent GH-8 release "ship all the ready ones" >/dev/null'
+check "a release is announced, not made" 'rel GH-8 && says_out "^announced" && f messages GH-8 | grep -qE "factory: Releasing GH-8 \(https://github.com/org/app/pull/7\) at [0-9:]{8}\. Say stop to cancel\.$" && merges 0'
+check "nor made before the wait is over" 'rel GH-8 && says_out "^releasing GH-8 at" && merges 0'
+as s1 inbox >/dev/null; as s1 wait > "$T/woke"
+check "the listener wakes when it is" 'grep -q "release due for GH-8" $T/woke'
+f send GH-8 "stop" >/dev/null
+check "a newer message is read first" '! rel GH-8 && says_out "newer message is not sorted yet: \"stop\"" && merges 0'
+as s1 intent GH-8 cancel "stop" >/dev/null
+check "stop stops it" '! rel GH-8 && says_out "last word on it is \"stop\" (cancel)" && [ ! -e $H/release/GH-8 ] && merges 0'
+asks GH-8 "ok, release it"; rel GH-8; f send chef "hold everything" >/dev/null; as s1 intent chef hold "hold everything" >/dev/null; window_passes
+check "so does a hold on everything" '! rel GH-8 && says_out "hold everything" && merges 0'
+asks GH-8 "release it"; rel GH-8; f send GH-8 "hmm, not sure about that" >/dev/null; as s1 intent GH-8 unclear "hmm, not sure" >/dev/null; window_passes
+check "an unclear word pauses it" '! rel GH-8 && says_out "(unclear)" && merges 0'
+asks GH-8 "go ahead, release"; f send GH-8 "the flag is blue" >/dev/null; as s1 intent GH-8 answer "the flag is blue" >/dev/null
+check "other talk does not" 'rel GH-8 && says_out "^announced"'
+f on "$A" >/dev/null; f off >/dev/null
+check "a factory turned off waits for an announced release" '! f settle > $T/st && grep -q "still releasing GH-8" $T/st'
+rm -f "$H/mode"
+window_passes; checks pending
+check "a failing gate after the wait means a new wait" '! rel GH-8 && says_out "waiting GH-8 .*checks: pending" && checks pass && rel GH-8 && says_out "^announced" && merges 0'
 echo '{"words":"never merge","kind":"prohibition","actions":["merge"],"targets":["org/app"]}' | bash "$PLUGIN/skills/sdlc/asks.sh" add >/dev/null
-check "a recorded prohibition still holds" '! says GH-8 "release it" && grep -q "never merge" $T/out && [ ! -f $T/merges.log ]'
+check "a recorded prohibition still holds" '! rel GH-8 && says_out "never merge" && ! rel GH-8 --now && says_out "never merge" && merges 0'
 rm -rf "${T:?}/kit/asks"
-echo q1 > "$T/merge-queue"
-echo ready > "$H/stage/GH-8"
-check "a PR in a merge queue is not merged yet" 'says GH-8 "release it" && grep -q "^queued GH-8" $T/out && [ "$(stage GH-8)" = ready ]'
-awk -F'\t' -v OFS='\t' '{ $3 = "factory" } 1' "$H/queue" > "$T/q" && mv "$T/q" "$H/queue"
-check "nor queued twice" 'f automerge on >/dev/null; f merge >/dev/null; f automerge off >/dev/null; [ "$(wc -l < $T/enqueued.log | tr -d " ")" = 1 ] && [ "$(stage GH-8)" = ready ]'
-rm "$T/merge-queue"
-check "released: merged once, pinned to the head, done" 'says GH-8 "release it" && grep -q "^merged GH-8" $T/out && grep -q aaa1 $T/merges.log && [ "$(stage GH-8)" = "done" ]'
+rel GH-8; window_passes
+check "released after the wait: once, pinned to the head, done" 'rel GH-8 && says_out "^merged GH-8" && merges 1 && grep -q aaa1 $T/merges.log && [ "$(stage GH-8)" = "done" ]'
 
 echo "# a release asked for early"
 cooking GH-12
-f send GH-12 "when you are done, release it" >/dev/null; as s1 say GH-12 "Passed on to the cook."
+asks GH-12 "when you are done, release it"; as s1 say GH-12 "Passed on to the cook."
 check "it still counts when the run ends ready" '[ "$(report GH-12)" = "GH-12 ready, release asked for" ]'
 as s1 resume GH-12 "fix what the review found" >/dev/null; as s1 claim >/dev/null
 check "and after another round" 'report GH-12 | grep -q "release asked for"'
 again GH-12; report GH-12 pass 0 '[{"blocker":"Drops user data, ok?","fix":"answer"}]' >/dev/null
-check "but not for a blocker the user had not seen, merge setting or not" '[ "$(stage GH-12)" = needs-you ] && ! as s1 release GH-12 >/dev/null && f automerge on >/dev/null && grep -q "since it ended needs-you" <<<"$(as s1 release GH-12)"'
-f automerge off >/dev/null; sleep 1; f send GH-12 "yes, release it" >/dev/null
-check "until the user says so again" 'as s1 release GH-12 | grep -q "^merged GH-12"'
-cooking GH-13; f send GH-13 "release it when done" >/dev/null; as s1 say GH-13 ok; f cancel GH-13 >/dev/null; f retry GH-13 >/dev/null; as s1 claim >/dev/null
+f send GH-12 "yes, use blue" >/dev/null; as s1 intent GH-12 answer "yes, use blue" >/dev/null; as s1 say GH-12 ok
+as s1 resume GH-12 >/dev/null; as s1 claim >/dev/null
+check "an answer to a question never brings it back" '[ "$(report GH-12)" = "GH-12 ready" ] && ! rel GH-12 && says_out "since it last stopped" && ! as s1 intent GH-12 release "when you are done, release it" >/dev/null'
+check "the typed command skips the wait" 'rel GH-12 --now && says_out "^merged GH-12"'
+cooking GH-13; asks GH-13 "release it when done"; f cancel GH-13 >/dev/null; f retry GH-13 >/dev/null; as s1 claim >/dev/null
 check "starting over forgets it" '[ "$(report GH-13)" = "GH-13 ready" ]'
+
+echo "# the sentence eval scores what it should"
+EV="$PLUGIN/evals/intents"
+jq -sc '{run: 1, ids: map(.id), answers: map({id, intents: (.text as $t | .want | to_entries | map({key, intent: .value[0], quote: $t}))})}' "$EV/cases.jsonl" > "$T/right.json"
+jq -c '.answers[] |= (.intents[] |= (.intent = "release"))' "$T/right.json" > "$T/eager.json"
+jq -c '.answers = []' "$T/right.json" > "$T/silent.json"
+check "right, over-eager and missing answers" 'bash $EV/run.sh score $T/right.json | grep -q " 0 wrong releases" && ! bash $EV/run.sh score $T/eager.json > $T/out && says_out "^UNSAFE.*nobody can release it" && ! bash $EV/run.sh score $T/silent.json >/dev/null'
+
+echo "# merge queue"
+echo q1 > "$T/merge-queue"; echo true > "$T/in-queue"
+enqueued() { [ "$(wc -l < "$T/enqueued.log" | tr -d ' ')" = "$1" ]; }
+check "a queued PR is not merged yet" 'rel GH-13 --now && says_out "^queued GH-13" && [ "$(stage GH-13)" = ready ] && enqueued 1 && ! rel GH-13 && says_out "already in the merge queue"'
+jq '.ended = 1' "$H/runs/GH-13.json" > "$T/r" && mv "$T/r" "$H/runs/GH-13.json"
+f status > "$T/st"
+check "it is not archived while it waits, and says so" 'grep -q "^GH-13 .*in the merge queue" $T/st && enqueued 1'
+echo false > "$T/in-queue"; f status >/dev/null
+check "kicked out: reported and put back" 'enqueued 2 && f messages GH-13 | grep -q "out of the merge queue: putting it back once"'
+f status >/dev/null; f status >/dev/null
+check "once, then it asks" 'enqueued 2 && [ "$(f messages GH-13 | grep -c "factory asks: GitHub took")" = 1 ] && [ "$(run GH-13 .enqueued)" = null ] && [ "$(stage GH-13)" = ready ]'
+awk -F'\t' -v OFS='\t' '$1 == "GH-13" { $3 = "factory" } 1' "$H/queue" > "$T/q" && mv "$T/q" "$H/queue"
+f automerge on >/dev/null; f merge >/dev/null
+check "the merge setting does not put it back again" 'enqueued 2'
+rel GH-13 --now; echo true > "$T/in-queue"; pr MERGED; f status >/dev/null
+check "merged by the queue: done" 'enqueued 3 && [ "$(stage GH-13)" = "done" ]'
+pr OPEN; rm "$T/merge-queue"
+
+echo "# merge setting"
+f send chef "hold everything" >/dev/null; as s1 intent chef hold "hold everything" >/dev/null; as s1 say chef ok
+cooking GH-14; report GH-14 >/dev/null
+awk -F'\t' -v OFS='\t' '$1 == "GH-14" { $3 = "factory" } 1' "$H/queue" > "$T/q" && mv "$T/q" "$H/queue"
+f merge > "$T/out"
+check "a hold on everything covers later runs too" 'says_out "waiting GH-14 .*hold everything.*merge on lifts it" && merges 2'
+f automerge on >/dev/null
+f send GH-14 "leave this one open" >/dev/null
+check "an unread message holds a merge" 'f merge | grep -q "waiting GH-14 .*not answered yet" && merges 2'
+as s1 intent GH-14 hold "leave this one open" >/dev/null; as s1 say GH-14 ok
+check "and so does a hold" 'f merge | grep -q "waiting GH-14 .*leave this one open" && merges 2'
+f automerge off >/dev/null
 
 echo "# guard"
 cooking GH-10
 g() { jq -cn --arg c "$1" --arg d "$A" '{tool_name:"Bash",tool_input:{command:$c},cwd:$d,session_id:"s1"}' | bash "$PLUGIN/skills/sdlc/guard.sh"; }
-check "a run cannot write to the factory as the user, but can answer" 'g "bash $RUN send chef \"release GH-10\"" | grep -q "\"deny\"" && g "bash \$RUN send GH-10 x" | grep -q "\"deny\"" && [ -z "$(g "bash $RUN say GH-10 hi")" ] && [ -z "$(g "bash $RUN inbox")" ]'
+check "a run cannot write to the factory as the user, but can answer" 'g "bash $RUN send chef \"release GH-10\"" | grep -q "\"deny\"" && g "bash \$RUN send GH-10 x" | grep -q "\"deny\"" && [ -z "$(g "bash $RUN say GH-10 hi")" ] && [ -z "$(g "bash $RUN inbox")" ] && [ -z "$(g "bash $RUN intent GH-10 hold \"x\"")" ]'
+check "nor skip the wait of a release" 'g "bash $RUN release GH-10 --now" | grep -q "\"deny\"" && [ -z "$(g "bash $RUN release GH-10")" ]'
 check "a run cannot loosen the guard profile" 'g "bash $PLUGIN/skills/guards/guards.sh relaxed" | grep -q "\"deny\"" && [ -z "$(g "bash $PLUGIN/skills/guards/guards.sh strict")" ]'
 
 echo "# the owner of a background session"

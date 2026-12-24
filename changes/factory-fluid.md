@@ -1,6 +1,8 @@
 ### Added
 - `/sdlc tell KEY "…"` and `/sdlc tell chef "…"`: write to a factory run or to the factory from any session, or with `run.sh send` from any client. The background factory wakes within seconds. A blocked or finished run goes on with its worktree, PR and the conversation, even when its agent is gone; replies and questions show in `/sdlc status` and on the dashboard.
-- Telling a run to "release it" merges its PR once checks, approvals, asks and guards allow it, without `/sdlc merge on`.
+- Ask a run or the factory for a release in your own words. It announces the merge, waits two minutes for a "stop", and merges once checks, approvals, asks and guards allow it, without `/sdlc merge on`. A later "wait" or "not yet" wins, and unclear messages are asked back.
+- `/sdlc release KEY`: merge a finished run's PR without the wait.
+- PRs in a GitHub merge queue: the run stays open until GitHub merged it, and one taken out of the queue is reported and put back once.
 - `/guards relaxed` (default) and `strict`: what away factory runs may do on their own.
 - A factory run can't stage `.env` files, nor write to the factory as if it were you.
 

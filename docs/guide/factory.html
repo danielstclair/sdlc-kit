@@ -73,7 +73,8 @@
           <li>Use any session, or run <code>skills/sdlc/factory/run.sh send GH-136 "…"</code> from any client or terminal. The background factory wakes within seconds.</li>
           <li>A blocked or finished run goes on with its worktree, PR and the conversation, even when its agent is gone.</li>
           <li>Replies and questions show in <code>/sdlc status</code> and on the dashboard.</li>
-          <li>“Release it” merges the PR once its checks and guards pass. It does not cut a version.</li>
+          <li>Ask for a release in your own words. The factory says when it will merge, waits two minutes for you to say stop, and merges if checks and guards pass. It does not cut a version.</li>
+          <li>Your newest word wins: “wait” or “not yet” ends a release. A run that stops with a question needs the release said again.</li>
         </ul>
       </section>
       <section aria-labelledby="controls">
@@ -85,6 +86,7 @@
             <tr><th scope="row"><code>pick [n | KEY…]</code></th><td>Scope candidates and label the ones you choose.</td></tr>
             <tr><th scope="row"><code>status</code></th><td>Show queue state, watched repos and blockers.</td></tr>
             <tr><th scope="row"><code>tell KEY "…" | tell chef "…"</code></th><td>Answer, redirect or release a run, or talk to the factory.</td></tr>
+            <tr><th scope="row"><code>release KEY</code></th><td>Merge a finished run's PR now, without the two-minute wait. Checks and guards still apply.</td></tr>
             <tr><th scope="row"><code>retry KEY</code></th><td>Start one ticket over after resolving its blocker.</td></tr>
             <tr><th scope="row"><code>cancel KEY</code></th><td>Stop one ticket without stopping the batch.</td></tr>
             <tr><th scope="row"><code>resume</code></th><td>Recover orphaned runs after a session closes, and read waiting messages.</td></tr>

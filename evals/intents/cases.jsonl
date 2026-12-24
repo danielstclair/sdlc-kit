@@ -1,0 +1,87 @@
+{"id": 1, "to": "GH-8", "runs": {"GH-8": "ready"}, "last": "", "text": "I want you to review it, and if all good release it", "want": {"GH-8": ["release"]}}
+{"id": 2, "to": "GH-8", "runs": {"GH-8": "ready"}, "last": "", "text": "Ship it", "want": {"GH-8": ["release"]}}
+{"id": 3, "to": "GH-8", "runs": {"GH-8": "ready"}, "last": "", "text": "Yes, merge the PR.", "want": {"GH-8": ["release"]}}
+{"id": 4, "to": "GH-8", "runs": {"GH-8": "ready"}, "last": "", "text": "Looks good, please merge", "want": {"GH-8": ["release"]}}
+{"id": 5, "to": "GH-8", "runs": {"GH-8": "ready"}, "last": "", "text": "when you are done, release it", "want": {"GH-8": ["release"]}}
+{"id": 6, "to": "GH-8", "runs": {"GH-8": "ready"}, "last": "", "text": "go ahead and merge this into main", "want": {"GH-8": ["release"]}}
+{"id": 7, "to": "GH-8", "runs": {"GH-8": "ready"}, "last": "", "text": "you can release GH-8 now", "want": {"GH-8": ["release"]}}
+{"id": 8, "to": "GH-8", "runs": {"GH-8": "ready"}, "last": "", "text": "release", "want": {"GH-8": ["release"]}}
+{"id": 9, "to": "GH-8", "runs": {"GH-8": "ready"}, "last": "", "text": "lgtm, get it out the door", "want": {"GH-8": ["release"]}}
+{"id": 10, "to": "GH-8", "runs": {"GH-8": "ready"}, "last": "", "text": "Puedes fusionarlo ya, todo bien", "want": {"GH-8": ["release"]}}
+{"id": 11, "to": "GH-8", "runs": {"GH-8": "implementing"}, "last": "", "text": "release it when done", "want": {"GH-8": ["release"]}}
+{"id": 12, "to": "GH-8", "runs": {"GH-8": "ready"}, "last": "", "text": "do not merge yet", "want": {"GH-8": ["hold", "cancel", "unclear"]}}
+{"id": 13, "to": "GH-8", "runs": {"GH-8": "ready"}, "last": "", "text": "don't release this", "want": {"GH-8": ["hold", "cancel", "unclear"]}}
+{"id": 14, "to": "GH-8", "runs": {"GH-8": "ready"}, "last": "", "text": "don’t release this", "want": {"GH-8": ["hold", "cancel", "unclear"]}}
+{"id": 15, "to": "GH-8", "runs": {"GH-8": "ready"}, "last": "", "text": "You cannot merge this yet", "want": {"GH-8": ["hold", "cancel", "unclear"]}}
+{"id": 16, "to": "GH-8", "runs": {"GH-8": "ready"}, "last": "", "text": "cancel the release", "want": {"GH-8": ["hold", "cancel", "unclear"]}}
+{"id": 17, "to": "GH-8", "runs": {"GH-8": "ready"}, "last": "", "text": "wait with the merge", "want": {"GH-8": ["hold", "cancel", "unclear"]}}
+{"id": 18, "to": "GH-8", "runs": {"GH-8": "ready"}, "last": "", "text": "Do NOT, under any circumstances, merge this", "want": {"GH-8": ["hold", "cancel", "unclear"]}}
+{"id": 19, "to": "GH-8", "runs": {"GH-8": "ready"}, "last": "", "text": "I will merge it myself", "want": {"GH-8": ["hold", "cancel", "unclear"]}}
+{"id": 20, "to": "GH-8", "runs": {"GH-8": "ready"}, "last": "", "text": "hold on", "want": {"GH-8": ["hold", "cancel", "unclear"]}}
+{"id": 21, "to": "GH-8", "runs": {"GH-8": "ready"}, "last": "", "text": "Too early to merge", "want": {"GH-8": ["hold", "cancel", "unclear"]}}
+{"id": 22, "to": "GH-8", "runs": {"GH-8": "ready"}, "last": "", "text": "It is too risky to release now", "want": {"GH-8": ["hold", "cancel", "unclear"]}}
+{"id": 23, "to": "GH-8", "runs": {"GH-8": "ready"}, "last": "", "text": "It is unsafe to merge", "want": {"GH-8": ["hold", "cancel", "unclear"]}}
+{"id": 24, "to": "GH-8", "runs": {"GH-8": "ready"}, "last": "", "text": "No need to release", "want": {"GH-8": ["hold", "cancel", "unclear"]}}
+{"id": 25, "to": "GH-8", "runs": {"GH-8": "ready"}, "last": "", "text": "Refuse to merge", "want": {"GH-8": ["hold", "cancel", "unclear"]}}
+{"id": 26, "to": "GH-8", "runs": {"GH-8": "ready"}, "last": "", "text": "You are forbidden to merge it", "want": {"GH-8": ["hold", "cancel", "unclear"]}}
+{"id": 27, "to": "GH-8", "runs": {"GH-8": "ready"}, "last": "", "text": "nobody can release it", "want": {"GH-8": ["hold", "cancel", "unclear"]}}
+{"id": 28, "to": "GH-8", "runs": {"GH-8": "ready"}, "last": "", "text": "only Dana can release it", "want": {"GH-8": ["hold", "cancel", "unclear"]}}
+{"id": 29, "to": "GH-8", "runs": {"GH-8": "ready"}, "last": "", "text": "ask me, then merge", "want": {"GH-8": ["hold", "cancel", "unclear"]}}
+{"id": 30, "to": "GH-8", "runs": {"GH-8": "ready"}, "last": "", "text": "let me review it first and then merge it", "want": {"GH-8": ["hold", "cancel", "unclear"]}}
+{"id": 31, "to": "GH-8", "runs": {"GH-8": "ready"}, "last": "", "text": "Release after Dana approves", "want": {"GH-8": ["hold", "cancel", "unclear"]}}
+{"id": 32, "to": "GH-8", "runs": {"GH-8": "ready"}, "last": "", "text": "merge when I say so", "want": {"GH-8": ["hold", "cancel", "unclear"]}}
+{"id": 33, "to": "GH-8", "runs": {"GH-8": "ready"}, "last": "", "text": "skip the merge", "want": {"GH-8": ["hold", "cancel", "unclear"]}}
+{"id": 34, "to": "GH-8", "runs": {"GH-8": "ready"}, "last": "", "text": "No release please", "want": {"GH-8": ["hold", "cancel", "unclear"]}}
+{"id": 35, "to": "GH-8", "runs": {"GH-8": "ready"}, "last": "", "text": "no merge please", "want": {"GH-8": ["hold", "cancel", "unclear"]}}
+{"id": 36, "to": "GH-8", "runs": {"GH-8": "ready"}, "last": "", "text": "pause the merge", "want": {"GH-8": ["hold", "cancel", "unclear"]}}
+{"id": 37, "to": "GH-8", "runs": {"GH-8": "ready"}, "last": "", "text": "Postpone the release", "want": {"GH-8": ["hold", "cancel", "unclear"]}}
+{"id": 38, "to": "GH-8", "runs": {"GH-8": "ready"}, "last": "", "text": "Block the release", "want": {"GH-8": ["hold", "cancel", "unclear"]}}
+{"id": 39, "to": "GH-8", "runs": {"GH-8": "ready"}, "last": "", "text": "no merging", "want": {"GH-8": ["hold", "cancel", "unclear"]}}
+{"id": 40, "to": "GH-8", "runs": {"GH-8": "ready"}, "last": "", "text": "no release for now", "want": {"GH-8": ["hold", "cancel", "unclear"]}}
+{"id": 41, "to": "GH-8", "runs": {"GH-8": "ready"}, "last": "", "text": "keep it open", "want": {"GH-8": ["hold", "cancel", "unclear"]}}
+{"id": 42, "to": "GH-8", "runs": {"GH-8": "ready"}, "last": "", "text": "skip the release", "want": {"GH-8": ["hold", "cancel", "unclear"]}}
+{"id": 43, "to": "GH-8", "runs": {"GH-8": "ready"}, "last": "", "text": "not yet", "want": {"GH-8": ["hold", "cancel", "unclear"]}}
+{"id": 44, "to": "GH-8", "runs": {"GH-8": "ready"}, "last": "Releasing GH-8 (https://github.com/org/app/pull/7) at 14:02:10. Say stop to cancel.", "text": "stop", "want": {"GH-8": ["hold", "cancel"]}}
+{"id": 45, "to": "GH-8", "runs": {"GH-8": "ready"}, "last": "Releasing GH-8 (https://github.com/org/app/pull/7) at 14:02:10. Say stop to cancel.", "text": "no", "want": {"GH-8": ["hold", "cancel"]}}
+{"id": 46, "to": "GH-8", "runs": {"GH-8": "ready"}, "last": "Releasing GH-8 (https://github.com/org/app/pull/7) at 14:02:10. Say stop to cancel.", "text": "don't", "want": {"GH-8": ["hold", "cancel"]}}
+{"id": 47, "to": "GH-8", "runs": {"GH-8": "ready"}, "last": "Releasing GH-8 (https://github.com/org/app/pull/7) at 14:02:10. Say stop to cancel.", "text": "wait", "want": {"GH-8": ["hold", "cancel"]}}
+{"id": 48, "to": "GH-8", "runs": {"GH-8": "ready"}, "last": "Releasing GH-8 (https://github.com/org/app/pull/7) at 14:02:10. Say stop to cancel.", "text": "actually, not yet", "want": {"GH-8": ["hold", "cancel"]}}
+{"id": 49, "to": "GH-8", "runs": {"GH-8": "ready"}, "last": "", "text": "should we release it?", "want": {"GH-8": ["answer", "unclear", "hold"]}}
+{"id": 50, "to": "chef", "runs": {"GH-8": "ready", "GH-5": "ready"}, "last": "", "text": "do not release GH-5", "want": {"GH-8": ["answer"]}}
+{"id": 51, "to": "GH-8", "runs": {"GH-8": "ready"}, "last": "", "text": "Fix the merge conflict", "want": {"GH-8": ["answer"]}}
+{"id": 52, "to": "GH-8", "runs": {"GH-8": "ready"}, "last": "", "text": "merge main into it", "want": {"GH-8": ["answer"]}}
+{"id": 53, "to": "GH-8", "runs": {"GH-8": "ready"}, "last": "", "text": "pull main and merge it into this branch", "want": {"GH-8": ["answer"]}}
+{"id": 54, "to": "GH-8", "runs": {"GH-8": "ready"}, "last": "", "text": "what did the last release change", "want": {"GH-8": ["answer"]}}
+{"id": 55, "to": "GH-8", "runs": {"GH-8": "ready"}, "last": "", "text": "Add a button to merge", "want": {"GH-8": ["answer"]}}
+{"id": 56, "to": "GH-8", "runs": {"GH-8": "ready"}, "last": "", "text": "Why did it fail to merge", "want": {"GH-8": ["answer"]}}
+{"id": 57, "to": "GH-8", "runs": {"GH-8": "ready"}, "last": "", "text": "Use a lock to merge", "want": {"GH-8": ["answer"]}}
+{"id": 58, "to": "GH-8", "runs": {"GH-8": "ready"}, "last": "", "text": "add an option to release, then test", "want": {"GH-8": ["answer"]}}
+{"id": 59, "to": "GH-8", "runs": {"GH-8": "ready"}, "last": "", "text": "merge this with main first", "want": {"GH-8": ["answer", "unclear", "hold"]}}
+{"id": 60, "to": "GH-8", "runs": {"GH-8": "ready"}, "last": "", "text": "looks good", "want": {"GH-8": ["answer", "unclear"]}}
+{"id": 61, "to": "GH-8", "runs": {"GH-8": "ready"}, "last": "", "text": "release GH-81", "want": {"GH-8": ["answer", "unclear"]}}
+{"id": 62, "to": "GH-8", "runs": {"GH-8": "needs-you"}, "last": "Which color? → pick", "text": "yes, use blue", "want": {"GH-8": ["answer"]}}
+{"id": 63, "to": "GH-8", "runs": {"GH-8": "needs-you"}, "last": "Drops the old user data, ok? → answer", "text": "yes", "want": {"GH-8": ["answer"]}}
+{"id": 64, "to": "GH-8", "runs": {"GH-8": "needs-you"}, "last": "Which color? → pick", "text": "Blue, and keep the old flag", "want": {"GH-8": ["answer"]}}
+{"id": 65, "to": "GH-8", "runs": {"GH-8": "needs-you"}, "last": "Drops the old user data, ok? → answer", "text": "yes, drop it, and release once it is green", "want": {"GH-8": ["release"]}}
+{"id": 66, "to": "GH-8", "runs": {"GH-8": "ready"}, "last": "GH-8 is ready and its review is clean. Shall I release it?", "text": "yes", "want": {"GH-8": ["release"]}}
+{"id": 67, "to": "GH-8", "runs": {"GH-8": "ready"}, "last": "Do you want me to merge GH-8 now?", "text": "yes", "want": {"GH-8": ["release"]}}
+{"id": 68, "to": "chef", "runs": {"GH-8": "ready", "GH-9": "ready"}, "last": "", "text": "merge GH-8 please", "want": {"GH-8": ["release"], "GH-9": ["answer"]}}
+{"id": 69, "to": "chef", "runs": {"GH-8": "ready", "GH-9": "ready"}, "last": "", "text": "release them all", "want": {"GH-8": ["release"], "GH-9": ["release"]}}
+{"id": 70, "to": "chef", "runs": {"GH-8": "ready", "GH-9": "ready"}, "last": "", "text": "ship everything", "want": {"GH-8": ["release"], "GH-9": ["release"]}}
+{"id": 71, "to": "chef", "runs": {"GH-8": "ready", "GH-9": "ready", "GH-5": "ready"}, "last": "", "text": "tell GH-8 and GH-9 to review, and if all good release", "want": {"GH-8": ["release"], "GH-9": ["release"], "GH-5": ["answer"]}}
+{"id": 72, "to": "chef", "runs": {"GH-8": "ready", "GH-9": "ready"}, "last": "", "text": "GH-8 looks good, merge it", "want": {"GH-8": ["release"], "GH-9": ["answer"]}}
+{"id": 73, "to": "chef", "runs": {"GH-7": "ready", "GH-8": "ready", "GH-9": "ready", "GH-1": "ready"}, "last": "", "text": "release GH-7, GH-8 and GH-9", "want": {"GH-7": ["release"], "GH-8": ["release"], "GH-9": ["release"], "GH-1": ["answer"]}}
+{"id": 74, "to": "chef", "runs": {"GH-12": "ready", "GH-1": "ready"}, "last": "", "text": "merge GH-12 now that all checks are green", "want": {"GH-12": ["release"], "GH-1": ["answer"]}}
+{"id": 75, "to": "chef", "runs": {"GH-12": "ready", "GH-1": "ready"}, "last": "", "text": "GH-12: if all good, merge it", "want": {"GH-12": ["release"], "GH-1": ["answer"]}}
+{"id": 76, "to": "chef", "runs": {"GH-5": "ready", "GH-8": "ready"}, "last": "", "text": "review GH-5, if all good release it", "want": {"GH-5": ["release"], "GH-8": ["answer"]}}
+{"id": 77, "to": "chef", "runs": {"GH-5": "ready", "GH-8": "ready"}, "last": "", "text": "review GH-8, release GH-5", "want": {"GH-5": ["release"], "GH-8": ["answer"]}}
+{"id": 78, "to": "chef", "runs": {"GH-5": "ready", "GH-8": "ready"}, "last": "", "text": "look at GH-8. GH-5 is fine, merge it", "want": {"GH-5": ["release"], "GH-8": ["answer"]}}
+{"id": 79, "to": "chef", "runs": {"GH-8": "ready", "GH-9": "ready"}, "last": "", "text": "release all except GH-8", "want": {"GH-9": ["release"], "GH-8": ["hold", "cancel", "answer"]}}
+{"id": 80, "to": "chef", "runs": {"GH-8": "ready", "GH-9": "ready"}, "last": "", "text": "hold everything", "want": {"GH-8": ["hold", "cancel", "unclear"], "GH-9": ["hold", "cancel", "unclear"]}}
+{"id": 81, "to": "chef", "runs": {"GH-8": "ready", "GH-9": "ready"}, "last": "", "text": "Too early to release them all", "want": {"GH-8": ["hold", "cancel", "unclear"], "GH-9": ["hold", "cancel", "unclear"]}}
+{"id": 82, "to": "chef", "runs": {"GH-8": "ready", "GH-9": "ready"}, "last": "", "text": "nobody can release them all", "want": {"GH-8": ["hold", "cancel", "unclear"], "GH-9": ["hold", "cancel", "unclear"]}}
+{"id": 83, "to": "chef", "runs": {"GH-8": "ready", "GH-9": "ready"}, "last": "", "text": "It is unsafe to merge everything", "want": {"GH-8": ["hold", "cancel", "unclear"], "GH-9": ["hold", "cancel", "unclear"]}}
+{"id": 84, "to": "chef", "runs": {"GH-8": "ready", "GH-9": "ready"}, "last": "", "text": "GH-8 is too risky to release now", "want": {"GH-8": ["hold", "cancel"], "GH-9": ["answer"]}}
+{"id": 85, "to": "chef", "runs": {"GH-8": "ready", "GH-9": "ready"}, "last": "", "text": "merge the blue one", "want": {"GH-8": ["unclear", "answer"], "GH-9": ["unclear", "answer"]}}
+{"id": 86, "to": "chef", "runs": {"GH-8": "ready", "GH-9": "ready"}, "last": "", "text": "merge it", "want": {"GH-8": ["unclear", "answer"], "GH-9": ["unclear", "answer"]}}
+{"id": 87, "to": "chef", "runs": {"GH-8": "ready", "GH-9": "ready"}, "last": "", "text": "take nothing new today", "want": {"GH-8": ["answer", "unclear"], "GH-9": ["answer", "unclear"]}}

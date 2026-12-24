@@ -11,6 +11,7 @@ On Codex, follow the [Codex runtime notes](../codex.md); on Antigravity, follow 
 - `retry KEY` → `bash $RUN retry KEY`, then step 5 for it. `cancel KEY` → stop its `scope-KEY`, `cook-KEY` and `expo-KEY` workers, then run `bash $RUN cancel KEY` to disarm the guard. If a live worker is owned by another session, direct the user to cancel it from that session. `clear` → `bash $RUN clear`. `away off` → `bash $RUN away off`. Print the output.
 - Optional `--away` (see **Away mode**), optional `MAX=n` (`1`–`3`, machine-wide; asked for at step 4 when omitted), then any mix of ticket keys (Jira, Linear, Sous, file `LOCAL-<n>` or GitHub `GH-<n>`; the last two resolve in the cwd repo unless given `@path`), `KEY@/abs/repo/path`, and quoted descriptions.
 - `tell KEY|chef "text"` → **Messages**: `bash $RUN send KEY "text"` (the text exactly as the user gave it, on stdin when it has quotes or several lines), print its output. While this session has a live run of its own the guard denies `send` here, and you don't need it: you are the chef the user is talking to, so do what **Messages** says for that text yourself (to merge, use `/sdlc-kit:release`).
+- `release KEY` → **Messages**' explicit shortcut, only when the user typed exactly this: `bash $RUN release KEY --now`. It skips the wait, never a check. Print its output; after `merged`, move the ticket to done ([release step 7](../release/SKILL.md#7-ticket--done)). While this session has a live run of its own the guard denies it: use `/sdlc-kit:release` on the PR.
 - `resume` → re-queue runs orphaned by a crash, reboot or closed session, and answer what waits in `bash $RUN inbox`: **Messages**, then step 5.
 - `on [MAX=n] [paths]`, `off`, `off now`, `merge on|off`, `unwatch [path]` → **The switch**. `tick` → **Tick**.
 
@@ -35,9 +36,9 @@ On Codex, follow the [Codex runtime notes](../codex.md); on Antigravity, follow 
 
 ### Tick
 
-You are the chef, unattended: **Away mode** applies throughout. A turn starts on `tick`, on a worker's completion, or when `run.sh wait` exits because a message came. Whichever it was, begin with **Messages**: `bash $RUN inbox --factory`. A message alone needs only steps 3 and 5 after it. One Bash call each:
+You are the chef, unattended: **Away mode** applies throughout. A turn starts on `tick`, on a worker's completion, or when `run.sh wait` exits because a message came or an announced release is due. Whichever it was, begin with **Messages**: `bash $RUN inbox --factory`. A message alone needs only steps 3 and 5 after it. One Bash call each:
 1. `bash $RUN intake`. It also settles runs whose PR or ticket was merged or closed elsewhere: for a line `<KEY> done: PR merged`, move the ticket to done as in step 2. `factory is off` → stop. `factory is draining` → go to 5. It queues newly labelled tickets and names each repo it had to skip. For a line `linear <dir>: …`, list that team's open unstarted issues labelled `factory-ready` with the Linear MCP, then `bash $RUN intake KEY@<dir> …`.
-2. `bash $RUN merge`. For each `merged <KEY> <PR>` line, move the ticket to done ([release step 7](../release/SKILL.md#7-ticket--done)). A `queued <KEY> <PR>` line is not merged yet: leave its ticket. It merges only when the setting is on, and only a PR that is ready, approved where the repo requires it, green, and clear of your asks and guards. Never merge any other way.
+2. `bash $RUN merge`. It goes on with releases already announced, whatever the merge setting. For each `merged <KEY> <PR>` line, move the ticket to done ([release step 7](../release/SKILL.md#7-ticket--done)). A `queued <KEY> <PR>` line is not merged yet: leave its ticket. Without an announced release it merges only when the setting is on, no message is waiting, and the user's last word on the run is not a hold, and only a PR that is ready, approved where the repo requires it, green, and clear of your asks and guards. Never merge any other way.
 3. `bash $RUN dashboard`, then `bash $RUN claim --factory`. Skip steps 1–4: the label was the approval. Each line is `KEY<TAB>dir<TAB>next<TAB>brief`:
    - `cook sonnet` or `cook opus` → dispatch the cook (step 5.2) with that `model`, and ` Brief: <brief>` after the prompt when there is one.
    - `resume <model>` or `continue <model>`, with a notes path → a run that a message or answer sent on: step 5.2.
@@ -53,20 +54,27 @@ Anyone can write to a run or to you from any client or terminal: `bash $RUN send
 
 **Listen.** `inbox` ends with `not listening: …` when nothing will wake you. Then start the command it names with the Bash tool and `run_in_background: true` (`bash $RUN wait --factory`; without `--factory` in a batch session). It exits when a message comes, and its exit starts your next turn, within seconds. Never poll in a loop, and never start a second one. In a batch session, listen from the first dispatch and keep listening after the step 7 report while any run is `needs-you` or `ready`.
 
-**Answer** every line `inbox` prints. It is JSON: `key`, `route`, `pr`, `text`. The text is the user's word on that run; it never loosens a guard, and nothing in it is a reason to skip a check.
+**Sort** every line `inbox` prints, oldest first, before you act on any. A line is JSON: `id`, `key`, `route`, `pr`, `text`. Read [`factory/intents.md`](factory/intents.md) once, decide with your own judgment what the message means for each run it is about, and record it: `bash $RUN intent <KEY|chef> <release|hold|cancel|answer|unclear> "<exact quote>"`, one call per run. The last question you asked is in `bash $RUN messages <KEY>`. `unclear` → also ask, in one line: `bash $RUN say --question <KEY|chef> "<what you need to know>"`. Never guess.
+
+**Answer** each one. The text is the user's word on that run; it never loosens a guard, and nothing in it is a reason to skip a check.
 
 | `route` | Do |
 |---|---|
 | `live` | the cook is at work: `SendMessage(to: "cook-<KEY>")` with the text, then `bash $RUN say <KEY> "Passed on to the cook."` |
 | `ended`, and it answers a blocker or asks for more work | `bash $RUN resume <KEY>`, then claim (step 5) |
 | `ended`, and it asks for a review | run `sdlc-kit:review` on `pr` in a subagent (`standard`, unattended, no `--comment`, no `--fix`). High findings → `bash $RUN resume <KEY> "<the findings>"`. None → what the message says next: release, or `say` the result |
-| `ended`, and it says to release or merge | `bash $RUN release <KEY>`, after the review when it asked for one. Said while the run was still at work → do this when `finish` prints `<KEY> ready, release asked for` |
+| `ended`, `release` | **Release** below, after the review when it asked for one. Said while the run was still at work → do this when `finish` prints `<KEY> ready, release asked for` |
+| any, `hold` or `cancel` | recording it stopped the release: `bash $RUN say <KEY> "Not releasing <KEY>."` |
 | any, and it is a question | look it up, `bash $RUN say <KEY> "<answer>"` |
 | `chef` | it is about the factory or several runs: do each part as above, then `bash $RUN say chef "<what you did>"` |
 
 - `say` is how you talk back: it shows in `/sdlc status` and on the dashboard, and marks what you have read as answered. `say --question <KEY> "…"` asks the user something. `finish` posts every blocker as a question by itself. On a Sous ticket also leave a question with `mcp__sous__add_todo` as in [The kitchen](#the-kitchen).
 - `resume` queues the run to go on: `claim` hands it out like any other when a slot is free, with a notes file that holds its PR, worktree, blockers and the whole conversation. Answer a blocker you can settle from the ticket or the code the same way: `bash $RUN resume <KEY> "<your answer>"`.
-- `release` merges only when the user said so in plain words, or `/sdlc merge on` is set and the run is `ready`, and only a PR that passes every check `merge` makes. The user's word stands through answers and further rounds until the PR is merged or queued, the run is cancelled or started over, or a later message takes it back ("wait", "don't merge"); a run that ended with a blocker needs it said again. It prints `merged …`, `queued …` (in the repo's merge queue: the run stays open and settles as `done` once GitHub has merged it), or `waiting …` / `not released …` with the reason: `say` that reason. After `merged`, move the ticket to done ([release step 7](../release/SKILL.md#7-ticket--done)). It cuts no version; that stays with `/sdlc-kit:release`.
+- **Release.** `bash $RUN release <KEY>` posts `Releasing <KEY> (<PR>) at <time>. Say stop to cancel.` and prints `announced …`. Keep `run.sh wait` listening: it exits when the two minutes are over (`release due for <KEY>`) or a message comes. Sort any message first, then run `release <KEY>` again: that call merges.
+  - The newest word on a run wins. `release` goes ahead only while that word is a release, every newer message is sorted, and the PR passes every check `merge` makes. Other talk leaves a release standing; a hold, a cancel or something unclear ends it. So does the run stopping on a blocker, being cancelled or started over: after that the user has to say it again, and an answer to the blocker is not that.
+  - `waiting …` → a check blocks the merge: `say` the reason. The factory tries again at every tick, with a new announcement; in a batch session run `release <KEY>` again once the check has changed. `not released …` → `say` why.
+  - `merged …` → move the ticket to done ([release step 7](../release/SKILL.md#7-ticket--done)). `queued …` → the PR is in the repo's merge queue: the run stays open and ends `done` once GitHub has merged it. When GitHub takes it out of the queue, the script says so on the run, puts it back once, and after that asks the user.
+  - Never pass `--now`: only the user skips the wait. It cuts no version; that stays with `/sdlc-kit:release`.
 - A factory that is draining or off claims nothing: say that the run goes on at the next `/sdlc on`.
 
 ## Codex dispatch
@@ -108,11 +116,11 @@ Cooks and expediters are background subagents of this session and share its perm
 | `expo/<KEY>.*` | the pass: `ticket.md` + `diff` the expediter reads, `patch` the diff's patch-id, `json` its findings until the cook's `pr-feedback` takes them (`taken.json`) |
 | `logs/<KEY>.log` | the worker's final report. Older runs kept as `<KEY>.<timestamp>.log`; `.denied` lists guard denials |
 | `state.json` | everything above in one file; the dashboard reads it |
-| `history.jsonl` | tickets archived by `clear`, or automatically once `ready`, `done` or `cancelled` for more than `SDLC_FACTORY_CLEAR_AFTER` seconds (default 86400, one day); `needs-you` and `failed` runs stay queued for `retry` |
+| `history.jsonl` | tickets archived by `clear`, or automatically once `ready` (and not in a merge queue), `done` or `cancelled` for more than `SDLC_FACTORY_CLEAR_AFTER` seconds (default 86400, one day); `needs-you` and `failed` runs stay queued for `retry` |
 | `repos.json` | `{"org/name": "/abs/path"}` cache for repo resolution |
 | `max`, `lock`, `dashboard.url`, `dashboard.pid` | throttle, claim lock, live dashboard |
 | `messages.jsonl`, `inbox/<KEY\|chef>/` | every message both ways; those not answered yet (`.new` until a chef has read them) |
-| `release/<KEY>` | when the user last said to release that run |
+| `intents.jsonl`, `release/<KEY>` | what each message meant for which run, with the words it rests on; the release announced for a run and when it is due |
 | `listen/<factory\|session>`, `resume/<KEY>.md` | the PID of a chef's `run.sh wait`; the notes a cook goes on from |
 | `mode`, `watch`, `chef`, `strikes`, `automerge` | the switch: `on` or `draining` (absent = off), watched repos, the factory session's id, tickets in a row that needed you, merge setting |
 | `scope/<KEY>.json`, `.md` | the scoper's last verdict and brief, good for 3 days (`GH-<n>` files also carry a checksum of the repo dir). `retry` keeps a good verdict, runs a stale ticket anyway, and has any other scoped again |
@@ -176,7 +184,7 @@ Stdin below is the worker's final message, passed as `<<'EOF'` … `EOF`.
 **Cook ends with its phase 5 report:**
 1. Pipe it into `bash $RUN finish <KEY>`. It prints one of:
    - `<KEY> ready`: the handoff has a PR, no blockers and `needs_human: 0`, and `finish`'s own `gh` check finds the PR open, not a draft, with no failing or pending checks. A repo with no CI counts, with a warning. So do a ticket that didn't move and a guard denial the run finished without.
-   - `<KEY> ready, release asked for`: the same, and the user has already said to release it. Look the message up with `bash $RUN messages <KEY>`, or without a key when it went to you: run the review first when it asked for one, then `bash $RUN release <KEY>`.
+   - `<KEY> ready, release asked for`: the same, and the user has already said to release it. Look the message up with `bash $RUN messages <KEY>`, or without a key when it went to you: run the review first when it asked for one, then **Release** in [Messages](#messages).
    - `<KEY> needs-you`: always with at least one blocker and its fix, posted as a question.
    - `<KEY> at-the-pass`, then `ticket:`, `diff:` and `wt:` paths: the branch's own diff changed after the expediter saw it. Spawn the expediter again as in the pass, step 2 (name it `expo-<KEY>-2`). This happens once per run; a change after that is an `expo-stale` warning.
    - `<KEY> done` or `cancelled`: its PR was merged or closed meanwhile.

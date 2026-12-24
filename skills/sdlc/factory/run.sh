@@ -172,7 +172,7 @@ archive() {
   done
   for dir in "$H/release"/*; do
     key=$(basename "$dir")
-    [ ! -e "$dir" ] || in_queue "$key" || forget_release "$key"
+    [ ! -e "$dir" ] || in_queue "$key" || stop_countdown "$key"
   done
 }
 
@@ -182,7 +182,7 @@ auto_clear() {
   local old
   write_state
   old=$(jq -r --arg t "$AUTO_CLEARED" --argjson after "$CLEAR_AFTER" '.now as $now | .tickets[]
-    | select((.stage as $s | $t | contains(" \($s) ")) and .ended != null and $now - (.closed // .ended) > $after) | .key' "$H/state.json")
+    | select((.stage as $s | $t | contains(" \($s) ")) and .ended != null and .enqueued == null and $now - (.closed // .ejected // .ended) > $after) | .key' "$H/state.json")
   [ -z "$old" ] || archive key "$old"
 }
 
@@ -327,6 +327,7 @@ settle_run() {
     log_message "$key" factory false "ready for you: $pr$(jq -r '.warnings // [] | map(" · " + .) | join("")' "$H/runs/$key.json")" >/dev/null
   elif [ "$(stage_of "$key")" = needs-you ]; then
     log_message "$key" factory true "$(jq -r '.blockers | map("\(.blocker) → \(.fix)") | join("\n")' "$H/runs/$key.json")" >/dev/null
+    forget_release "$key"
   fi
   strike "$key"
   write_state
@@ -337,7 +338,7 @@ settle_run() {
 }
 
 close_run() {
-  merge_run "$1" '.last_stage = (.last_stage // $last) | . + {ended: (.ended // now), closed: now, continue: null, stage: $stage, closed_by: $why, blockers: []}' \
+  merge_run "$1" '.last_stage = (.last_stage // $last) | . + {ended: (.ended // now), closed: now, continue: null, enqueued: null, stage: $stage, closed_by: $why, blockers: []}' \
     --arg stage "$2" --arg why "$3" --arg last "$(stage_of "$1")"
   echo "$2" > "$H/stage/$1"
   disarm "$1"
@@ -361,6 +362,7 @@ reconcile_run() {
   local key=$1 pr state=
   pr=$(pr_of "$key")
   [ -z "$pr" ] || state=$(gh pr view "$pr" --json state --jq .state 2>/dev/null)
+  if [ "$state" = OPEN ] && [ -n "$(run_field "$key" enqueued)" ]; then check_queue "$key" "$pr"; return; fi
   case "$state" in
     MERGED) close_run "$key" "done" "PR merged" ;;
     CLOSED) close_run "$key" cancelled "PR closed" ;;
@@ -537,7 +539,7 @@ status() {
       (if .started then "\((((.ended // $now) - .started) / 60) | floor)m" else "-" end),
       (.handoff.pr // "-"), (.handoff.ci // "-"),
       (if .stage == "needs-you" or .stage == "failed" then "\(.blockers[0].blocker // "see its report in logs/\(.key).log") → \(.resume)"
-        elif .stage == "ready" then "review the PR, or /sdlc tell \(.key) \"release it\"" else .closed_by // "-" end)])
+        elif .stage == "ready" and .enqueued then "in the merge queue" elif .stage == "ready" then "review the PR, or /sdlc tell \(.key) \"release it\"" else .closed_by // "-" end)])
     | @tsv' "$H/state.json" | if command -v column >/dev/null; then column -t -s $'\t'; else cat; fi
   jq -r '.now as $now | [.messages[], .tickets[].messages[]] | sort_by(.at) | .[-6:] | if . == [] then empty else "messages:",
     (.[] | "  \((($now - .at) / 60) | floor)m ago  \(.key)  \(.from)\(if .question then " asks" else "" end): \(.text | gsub("\n"; " · ") | .[0:200])") end' "$H/state.json"
@@ -668,6 +670,7 @@ off() {
   echo draining > "$H/mode"
   if [ "${1:-}" = now ]; then
     stop_chef || return 1
+    for key in $(announced_releases); do stop_countdown "$key"; done
     for key in $(factory_keys); do
       is_terminal "$(stage_of "$key")" || { disarm "$key"; echo queued > "$H/stage/$key"; }
     done
@@ -680,6 +683,7 @@ off() {
 settle() {
   local key
   drained || { echo "factory is $(mode)$(factory_live | sed 's/^/, still running /' | paste -sd' ' -)"; return 1; }
+  [ -z "$(announced_releases)" ] || { echo "still releasing $(announced_releases | paste -sd' ' -): keep run.sh wait listening, then settle"; return 1; }
   for key in $(factory_keys); do
     is_terminal "$(stage_of "$key")" || echo queued > "$H/stage/$key"
     disarm "$key"
@@ -886,7 +890,7 @@ intake() {
 
 automerge() {
   case "${1:-}" in
-    on) touch "$H/automerge" ;;
+    on) touch "$H/automerge"; forget_release chef ;;
     off) rm -f "$H/automerge" ;;
     "") ;;
     *) echo "usage: run.sh automerge [on|off]" >&2; return 2 ;;
@@ -894,50 +898,25 @@ automerge() {
   [ -f "$H/automerge" ] && echo "factory merges ready PRs" || echo "factory leaves ready PRs to you"
 }
 
-# Merges the factory's ready PRs when the setting is on. Prints why each other one waits.
+# Goes on with releases already announced, then merges the factory's ready PRs when the setting is on, except those the
+# user's last word holds. Prints why each other one waits.
 merge() {
+  continue_releases
   [ -f "$H/automerge" ] || { automerge; return; }
-  local key pr why
+  local key pr why head
   for key in $(factory_keys); do
     [ "$(stage_of "$key")" = ready ] || continue
-    pr=$(jq -r 'select(.enqueued == null) | .handoff.pr // empty' "$H/runs/$key.json")
+    pr=$(jq -r 'select(.enqueued == null and .ejected == null) | .handoff.pr // empty' "$H/runs/$key.json")
     [ -n "$pr" ] || continue
-    if why=$(merge_pr "$pr" 2>&1); then
-      merged "$key" "$pr" "$why"
-    else
-      echo "waiting $key $pr: $why"
-    fi
+    if why=$(held "$key"); then echo "waiting $key $pr: $why"
+    elif unanswered "$key" || unanswered chef; then echo "waiting $key $pr: a message is not answered yet"
+    elif head=$(mergeable_head "$pr"); then merge_head "$key" "$pr" "$head"
+    else echo "waiting $key $pr: $head"; fi
   done
   write_state
 }
 
-merged() {
-  if grep -q '^MODE=queue' <<<"$3"; then
-    merge_run "$1" '.enqueued = now'
-    forget_release "$1"
-    log_message "$1" factory false "in the merge queue: $2" >/dev/null
-    echo "queued $1 $2 ($3)"
-    return
-  fi
-  close_run "$1" "done" "PR merged"
-  log_message "$1" factory false "merged $2" >/dev/null
-  echo "merged $1 $2 ($3)"
-}
-
-release_run() {
-  local key=$1 pr why
-  in_queue "$key" || { echo "$key is not queued"; return 1; }
-  is_terminal "$(stage_of "$key")" || { echo "$key is still $(stage_of "$key")"; return 1; }
-  pr=$(pr_of "$key")
-  [ -n "$pr" ] || { echo "$key has no PR"; return 1; }
-  { [ -f "$H/automerge" ] && [ "$(stage_of "$key")" = ready ]; } || asked_to_release "$key" \
-    || { echo "not released: the user has not said to release $key$([ "$(stage_of "$key")" = ready ] || echo " since it ended $(stage_of "$key")")"; return 1; }
-  why=$(merge_pr "$pr" 2>&1) || { echo "waiting $key $pr: $why"; return 1; }
-  merged "$key" "$pr" "$why"
-  write_state
-}
-
-merge_pr() {
+mergeable_head() {
   local pr=$1 repo n view head blocked
   [[ $pr =~ github\.com/([^/]+/[^/]+)/pull/([0-9]+) ]] || { echo "not a GitHub PR"; return 1; }
   repo=${BASH_REMATCH[1]} n=${BASH_REMATCH[2]}
@@ -951,7 +930,12 @@ merge_pr() {
   blocked=$(bash "$PLUGIN_ROOT/skills/sdlc/asks.sh" check merge "$repo#$n" --sha "$head") || { echo "$blocked"; return 1; }
   blocked=$(jq -cn --arg c "merge.sh $repo $n --head $head" --arg d "$H" '{tool_name: "Bash", tool_input: {command: $c}, cwd: $d}' | bash "$PLUGIN_ROOT/skills/sdlc/merge-gate.sh")
   [ -z "$blocked" ] || { jq -r .hookSpecificOutput.permissionDecisionReason <<<"$blocked"; return 1; }
-  bash "$PLUGIN_ROOT/skills/release/merge.sh" "$repo" "$n" --head "$head"
+  echo "$head"
+}
+
+merge_pr() {
+  [[ $1 =~ github\.com/([^/]+/[^/]+)/pull/([0-9]+) ]] || return 1
+  bash "$PLUGIN_ROOT/skills/release/merge.sh" "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}" --head "$2"
 }
 
 clear_done() {
@@ -966,6 +950,7 @@ clear_done() {
 }
 
 . "$PLUGIN_ROOT/skills/sdlc/factory/messages.sh"
+. "$PLUGIN_ROOT/skills/sdlc/factory/releases.sh"
 
 cmd=${1:-status}
 shift || true
@@ -993,6 +978,7 @@ case "$cmd" in
   automerge) automerge "$@" ;;
   merge) merge ;;
   release) release_run "$@" ;;
+  intent) intent "$@" ;;
   send) send "$@" ;;
   inbox) inbox "$@" ;;
   wait) wait_for_message "$@" ;;
@@ -1002,5 +988,5 @@ case "$cmd" in
   backlog) backlog "$@" ;;
   scope) scope "$@" ;;
   label) label "$@" ;;
-  *) echo "usage: run.sh enqueue KEY@DIR... | repo org/name | preflight DIR [KEY] | claim [--factory] [MAX] | pass KEY <cook-report | expo KEY <expo-report | expo-take KEY | finish KEY <report | dashboard | status | retry KEY | cancel KEY | clear | away [on|off] | on [MAX=n] [DIR...] | off [now] | settle | unwatch [DIR] | intake [KEY@DIR...] | automerge [on|off] | merge | release KEY | send KEY|chef TEXT | inbox [--factory] | wait [--factory] | say [--question] KEY|chef TEXT | messages [KEY] | resume KEY [TEXT] | backlog [DIR...] | scope KEY@DIR <scoper-report | label KEY@DIR..." >&2; exit 2 ;;
+  *) echo "usage: run.sh enqueue KEY@DIR... | repo org/name | preflight DIR [KEY] | claim [--factory] [MAX] | pass KEY <cook-report | expo KEY <expo-report | expo-take KEY | finish KEY <report | dashboard | status | retry KEY | cancel KEY | clear | away [on|off] | on [MAX=n] [DIR...] | off [now] | settle | unwatch [DIR] | intake [KEY@DIR...] | automerge [on|off] | merge | release KEY [--now] | intent KEY|chef release|hold|cancel|answer|unclear QUOTE | send KEY|chef TEXT | inbox [--factory] | wait [--factory] | say [--question] KEY|chef TEXT | messages [KEY] | resume KEY [TEXT] | backlog [DIR...] | scope KEY@DIR <scoper-report | label KEY@DIR..." >&2; exit 2 ;;
 esac

@@ -2,10 +2,8 @@
 # Two-way messages for the factory, sourced by run.sh. Every message is a line in $H/messages.jsonl. One for a run or
 # the chef also waits as $H/inbox/<KEY|chef>/<id>.new, becomes <id>.json once a chef has read it, and goes away when it
 # is answered (`say`, `release`) or handed to a cook (`claim` after `resume`), so a chef that dies in between loses nothing.
-# $H/release/<KEY> holds when the user last said to release that run; it stands until the run is merged, cancelled or started
-# over, or the user takes it back.
 POLL="${SDLC_FACTORY_POLL:-2}"
-mkdir -p "$H/inbox" "$H/listen" "$H/resume" "$H/release"
+mkdir -p "$H/inbox" "$H/listen" "$H/resume"
 touch "$H/messages.jsonl"
 
 log_message() {
@@ -69,7 +67,6 @@ send() {
   mkdir -p "$H/inbox/$key"
   log_message "$key" user false "$text" > "$H/inbox/$key/.tmp.$$"
   mv "$H/inbox/$key/.tmp.$$" "$H/inbox/$key/$(jq -r .id "$H/inbox/$key/.tmp.$$").new"
-  note_release_word "$key" "$text"
   write_state
   name=factory
   if [ "$key" != chef ] && attended "$key" && [ "$(batch_of "$key")" != "$FACTORY" ]; then name=$(run_field "$key" session); fi
@@ -89,7 +86,7 @@ inbox() {
     route=$(route "$key")
     [ "$route" != held ] && hears "$key" "$chef" || continue
     for f in "$dir"*.new; do [ ! -e "$f" ] || mv "$f" "${f%.new}.json"; done
-    cat "$dir"*.json | jq -c --arg route "$route" --arg pr "$(pr_of "$key")" '{key, dir, route: $route, pr: $pr, from, text}'
+    cat "$dir"*.json | jq -c --arg route "$route" --arg pr "$(pr_of "$key")" '{id, key, dir, route: $route, pr: $pr, from, text}'
     found=1
   done
   [ -n "$found" ] || echo "no messages"
@@ -109,6 +106,12 @@ wait_for_message() {
       [ "$(route "$key")" != held ] && hears "$key" "$chef" || continue
       rm "$H/listen/$name"
       echo "message for $key: run inbox${chef:+ --factory}"
+      return
+    done
+    for key in $(due_releases); do
+      hears "$key" "$chef" || continue
+      rm "$H/listen/$name"
+      echo "release due for $key: run release $key"
       return
     done
     [ -z "$chef" ] || [ "$(mode)" != off ] || break
@@ -142,23 +145,4 @@ conversation() {
 messages() {
   if [ -n "${1:-}" ]; then conversation "$1"; return; fi
   jq -r '"\(.at | floor | todate) \(.key) \(.from)\(if .question then " asks" else "" end): \(.text)"' "$H/messages.jsonl" | tail -20
-}
-
-note_release_word() {
-  local to=$1 text=$2 key
-  for key in $(cut -f1 "$H/queue"); do
-    [ "$to" = chef ] || [ "$to" = "$key" ] || continue
-    case "$(jq -rRs --arg to "$to" --arg key "$key" -f "$PLUGIN_ROOT/skills/sdlc/factory/release-word.jq" <<<"$text")" in
-      yes) date +%s > "$H/release/$key" ;;
-      no) forget_release "$key" ;;
-    esac
-  done
-}
-
-forget_release() { rm -f "${H:?}/release/${1:?}"; }
-
-asked_to_release() {
-  local asked
-  asked=$(cat "$H/release/$1" 2>/dev/null) || return 1
-  [ "$(stage_of "$1")" = ready ] || jq -e --argjson asked "$asked" '$asked >= ((.ended // 0) | floor)' "$H/runs/$1.json" >/dev/null 2>&1
 }

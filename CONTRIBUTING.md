@@ -31,6 +31,12 @@ Skill routing and behavior, whenever you change a skill's name, description, tri
 claude plugin eval . --ablation none --runs 3 --allow-tools Bash --tag routing --tag behavior
 ```
 
+How the factory reads messages, whenever you change `skills/sdlc/factory/intents.md` (sentences and expected intents live in `evals/intents/cases.jsonl`; paid, under a minute; a wrong release is never acceptable):
+
+```sh
+bash evals/intents/run.sh
+```
+
 CI runs the suites on macOS and Ubuntu, plus shellcheck, the manifest version match and the skill-name check (`.github/workflows/test.yml`). Evals are not in CI: run them yourself and put the result in the PR when you touch routing.
 
 ## GitHub Pages
