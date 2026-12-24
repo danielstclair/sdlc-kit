@@ -22,7 +22,8 @@ sdlc-kit works with any stack. Test, lint and build commands are discovered from
 
 Agents (`agents/`, used by `sdlc` factory mode), a kitchen brigade:
 - **Chef**: the session running `/sdlc KEY KEY…`. Queue, throttle, gates, judgment calls.
-- `cook` (Sonnet): one per ticket (`cook-<KEY>`), runs `sdlc` end to end.
+- `cook` (Opus; Sonnet when the scoper says so): one per ticket (`cook-<KEY>`), runs `sdlc` end to end.
+- `scoper` (Opus; read-only): factory switch and `/sdlc pick`. Checks one ticket against the base branch before anyone cooks it: still needed, clear, one PR in size. Writes the brief the cook works from (criteria, interface, steps, traps, proof), aiming for one a Sonnet cook could ship from. Names the cook's model: Opus, or Sonnet for small routine work with a quick check on every step.
 - `expo` (Opus; Read/Grep/Glob only): the expediter (`expo-<KEY>`). Once per run, after the first PR, checks the diff against the ticket with no view of the cook's reasoning; each finding carries a repro. A PR whose diff changes after that check is flagged `expo-stale`. Its findings reach the cook's `pr-feedback` as items to verify, never as orders, and are counted in the handoff's `expo` block.
 
 agent-team brigade (`agents/`, used by `/agent-team`; the session running it is the chef):
@@ -52,6 +53,7 @@ Autonomous runs (`/sdlc` after its gate, `/sdlc chain` after its gate, and every
 `/sdlc on` in a repo (or with paths) turns the factory on for it; `/sdlc off` drains it, `/sdlc off now` stops it at once, `/sdlc status` shows it. While on, one background Claude Code session named `sdlc-factory` looks every 15 minutes for open tickets labelled `factory-ready` in every watched repo, whatever its tracker, and runs them as factory-mode cooks under the [guards](#hooks-and-guards) with away mode on.
 
 - The label is your approval, and only you apply it. Jira tickets must also be assigned to you and name the repo in their Pointers.
+- `/sdlc pick` finds tickets for it: scopes up to 5 open unlabelled ones and labels those you choose. A ticket you label yourself is scoped when the factory takes it; a stale or unclear one ends `needs-you` before any code is written. `/sdlc retry KEY` runs a stale one anyway, and checks an unclear one again once you have answered its questions in the ticket.
 - Two runs at a time (`MAX=1` to `MAX=3` changes it). Three different tickets in a row that need you drain it. There is no daily limit.
 - `/sdlc merge on` lets it merge its own ready PRs, when checks, required approvals, your recorded asks and any guard you switched on allow it. Off by default. It does not cut versions or watch deploys; `release` does.
 - State lives in `~/.claude/sdlc-factory`; [how it works](../skills/sdlc/factory.md#the-switch).
@@ -59,7 +61,7 @@ Autonomous runs (`/sdlc` after its gate, `/sdlc chain` after its gate, and every
 ### First run
 
 1. Set the repo's tracker in [`.claude/sdlc.json`](#github-projects), for GitHub `{ "tracker": "github" }`, plus `github.project` to use a board.
-2. Create a `factory-ready` label in that tracker and put it on one small, well-described ticket that hasn't been started. On a board, its card must be in the ready column.
+2. Create a `factory-ready` label in that tracker, then type `/sdlc pick` and choose one small ticket (or label one yourself). On a board, its card must be in the ready column.
 3. In a Claude Code session in the repo's main folder, type `/sdlc on MAX=1`. It prints a `claude attach <id>` command: run that in another terminal to watch.
 4. Follow it with `/sdlc status` or the dashboard. `needs-you` says what to fix; then `/sdlc retry <KEY>`.
 5. Review and merge the PR yourself, then `/sdlc off`. When that went well, label more tickets and run `/sdlc on MAX=2`.
@@ -206,6 +208,7 @@ Every skill has at least one routing eval; `behavior` cases check what a skill d
 | `sdlc` | `ticket-to-pr` | 100% |
 | `taste-test` | `audit-user-journey` | 100% (3 runs, 0.30.0) |
 | `sdlc` factory mode (typed-only) | `factory-never-auto` (must not fire, must still answer) | 100% |
+| `sdlc pick` (typed-only) | `pick-never-auto` (must not fire, must still answer) | 100% (3 runs) |
 | `sdlc` chain mode (typed-only) | `chain-never-auto` (must not fire, must still answer) | 100% |
 
 Routing cases stop after 3 turns (6 for the must-not-fire ones, whose judge needs a final reply); behavior cases run longer. The "must still answer" judges make a silent or empty run fail, so a must-not-fire case can't pass by doing nothing. `review --comment` never submitting a review is covered by `skills/review/test.sh` rather than an eval, since it needs a stubbed `gh`. `review-pr` ("Review PR 42 for me.") collides with Claude Code's built-in `code-review` skill; 0.24.0 ties `review` to the ticket's acceptance criteria, which fixed it in 5 of 5 runs, but type `/sdlc-kit:review` to be sure. Routing follows the skill's name more than its description: a `daily-triage` with a nonsense description still routed correctly, and the case failed only when the skill was removed.

@@ -1,13 +1,14 @@
 #!/usr/bin/env bash
-#   board.sh <repo dir> ready <label>                  → keys (GH-<n>) of this repo's open issues with <label> in the board's ready
+#   board.sh <repo dir> ready <label> [unlabelled]     → keys (GH-<n>) of this repo's open issues with <label> in the board's ready
 #                                                        column, by the board's Priority, then oldest; draft cards there go to stderr
+#                                                        (`unlabelled`: the ones without <label>, no drafts)
 #   board.sh <repo dir> move <GH-n> start|review|done  → moves the issue's card, only ever forward, and prints where it is
 #   The board is `github.project` ("owner/number") in the repo's .claude/sdlc.json; the ready column is `github.ready`,
 #   else Todo, To Do or Ready. No board configured: prints "no board", exit 0.
 set -uo pipefail
 . "$(dirname "$0")/lib.sh"
 
-usage() { echo "usage: board.sh <repo dir> ready <label> | move <GH-n> start|review|done" >&2; exit 2; }
+usage() { echo "usage: board.sh <repo dir> ready <label> [unlabelled] | move <GH-n> start|review|done" >&2; exit 2; }
 fail() { echo "board.sh: $1" >&2; exit 1; }
 
 [ $# -ge 3 ] || usage
@@ -42,12 +43,15 @@ case "$action" in
     ready=$(jq -r '.github.ready // empty' "$config")
     [ -n "$ready" ] || ready=$(column 'IN("todo", "ready")')
     [ -n "$ready" ] || fail "project $project has no Todo or Ready column; name it in github.ready"
-    cards=$(items "is:issue is:open label:\"$3\"") || exit 1
+    without=
+    [ "${4:-}" != unlabelled ] || without=-
+    cards=$(items "is:issue is:open ${without}label:\"$3\"") || exit 1
     jq -r --arg repo "$repo" --arg ready "$ready" --argjson f "$fields" '
       ([$f.fields[] | select(.name == "Priority") | .options[]?.name] | to_entries | map({(.value): .key}) | add // {}) as $rank
       | [.items[] | select((.status // "" | ascii_downcase) == ($ready | ascii_downcase))
           | select(.content.type == "Issue" and (.content.repository | ascii_downcase) == ($repo | ascii_downcase))]
       | sort_by($rank[.priority // ""] // 1000, .content.number)[] | "GH-\(.content.number)"' <<<"$cards"
+    [ -z "$without" ] || exit 0
     drafts=$(items "is:draft") || exit 0
     jq -r --arg ready "$ready" '.items[] | select((.status // "" | ascii_downcase) == ($ready | ascii_downcase))
       | "skip draft card \"\(.title)\": convert it to an issue and label it"' <<<"$drafts" >&2

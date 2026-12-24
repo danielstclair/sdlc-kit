@@ -35,6 +35,7 @@ What the sections don't say:
 - Sous tasks: each project's `lanes in board order` line pairs every lane with its status word. Read lane names for meaning (`Now` is in flight, `Up Next` is queued, `Paused` is parked); when names say nothing, later `doing` lanes are further along. Initiatives are containers, never picks.
 - PR rows carry no created date; `updated` is the age signal, and the least recently updated row has waited longest.
 - GitHub issues: open issues assigned to me, 20 most recently updated, keyed `GH-<n>`. An issue whose `GH-<n>`, `#<n>` or number shows up in one of my PR rows' branch or tasks (same repo) is already in work: treat it as that PR, not a separate pick.
+- sdlc-factory: the `factory:` line is its switch: `on` takes tickets labelled `factory-ready` by itself, `draining` and `off` take none. Each `watching <org/repo> | <tracker> | <Sous project>` line is a repo it takes them from. `parked` = queued while the factory is off, so nobody works on it.
 - sdlc-factory: `run` is `live` until the run ends, then `ended <date>`, its age; `pr state` tells whether its PR is still open.
 - agent-team: a brief modified today marks its task as in flight.
 - Plan: `✅` done, `🔄` in work, `⚠️` slipped. The heading's `· <dates>` is the item's scheduled window.
@@ -55,7 +56,7 @@ What the sections don't say:
 
 Remove before ranking:
 
-- **In flight**: work already owned by a live session, a `live` factory run, or a fresh agent-team brief. A live session owns an item when its key, branch or `repo#N` appears in the session's name or cwd. Keep the item only if it is also waiting on me (tier 1).
+- **In flight**: work already owned by a live session, a `live` factory run, or a fresh agent-team brief. While the factory is `on`, so is every ticket labelled `factory-ready` that a `watching` line covers: a GitHub issue in that `<org/repo>`, a task of that Sous project, a Jira task when a watched repo's tracker is `jira` (about to pick one, check `sous show <KEY>`: a `Repo:` line naming no watched repo means the factory won't take it). The same label anywhere else changes nothing. A live session owns an item when its key, branch or `repo#N` appears in the session's name or cwd. Keep the item only if it is also waiting on me (tier 1).
 - **Finished**: factory runs whose PR is merged or closed, whatever their stage; `cancelled` runs; plan items marked `✅`.
 - **Not mine to act on**: drafts; review requests already `review=approved`; bot PRs (dependabot, renovate) with `ci=failure`.
 
@@ -70,7 +71,7 @@ Tier 1 fills at most 2 picks, so the third goes to the best tier 2 or 3 item. On
    - Factory runs at `needs-you`, `failed`, `ready` with an open PR, or `at-the-pass` with the run `ended`.
    - My PRs with `ci=failure` or `review=changes_requested`.
 2. **Committed and due**: plan Committed items not `✅` whose window has started or passed; any task or follow-up due within 3 days of today, or overdue; GitHub issues labeled like a priority or bug (`priority*`, `p0`/`p1`, `bug`, `urgent`), most recently updated first.
-3. **Quick wins**: one obvious next step, e.g. merge my green approved PR, send a one-message follow-up, finish an in-flight-lane task whose PR is already up, or a small assigned GitHub issue updated in the last 7 days.
+3. **Quick wins**: one obvious next step, e.g. a `parked` factory run (`why`: the factory is off), merge my green approved PR, send a one-message follow-up, finish an in-flight-lane task whose PR is already up, or a small assigned GitHub issue updated in the last 7 days.
 
 ## 4. Report
 
@@ -98,6 +99,8 @@ Reply in exactly this shape. The `DAILY-TRIAGE:` line is the last line, bare, ou
 ```
 Daily triage — <weekday> <YYYY-MM-DD>
 
+Factory: <on | draining, with its reason | off, N parked>
+
 1. <ref> — <title>
    <why>
 2. …
@@ -105,5 +108,7 @@ Daily triage — <weekday> <YYYY-MM-DD>
 Skipped: <skipped_sources, or none>
 DAILY-TRIAGE: {"generated_at":"<ISO8601>","picks":[{"ref":"…","title":"…","kind":"task|pr|run|followup|note","why":"…","action":"run-sdlc|pre-review|review|open|do","source":"jira|sous|github|sdlc-factory|todo|follow-ups|plan"}],"skipped_sources":["…"]}
 ```
+
+Leave the `Factory:` line out when the factory is off with nothing parked. On with no `live` run → end it with `, idle: /sdlc pick finds it work`. It never goes into the JSON.
 
 The JSON is one line of valid JSON: picks in rank order, `\"` and `\\` escaped inside strings, no line breaks. With no candidates, `"picks":[]` and the list says so. If the gather call fails outright, still end with the line, `"picks":[]` and `"skipped_sources":["gather"]`.

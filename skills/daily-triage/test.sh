@@ -35,6 +35,18 @@ out=$(run)
 check "ended run shows its end date and first blocker" 'grep -q "^ABC-1 | needs-you | ended 2026-12-0[12] | - | - | denied: Bash$" <<<"$out"'
 check "run without a runs file is live" 'grep -q "^ABC-2 | implementing | live | - | - | -$" <<<"$out"'
 
+check "factory off by default" 'grep -q "^factory: off$" <<<"$out"'
+echo queued > "$SDLC_FACTORY_HOME/stage/ABC-3"; printf 'ABC-3\t/r\tfactory\n' > "$SDLC_FACTORY_HOME/queue"
+check "a queued ticket is parked while the factory is off" 'grep -q "^ABC-3 | queued | parked |" <<<"$(run)"'
+echo on > "$SDLC_FACTORY_HOME/mode"
+check "and live while it is on" 'out=$(run); grep -q "^factory: on$" <<<"$out" && grep -q "^ABC-3 | queued | live |" <<<"$out"'
+echo draining > "$SDLC_FACTORY_HOME/mode"; printf 'A-1\nA-2\nA-3\n' > "$SDLC_FACTORY_HOME/strikes"
+check "a factory that drained itself says why" 'grep -q "^factory: draining after 3 tickets in a row needed you: A-1 A-2 A-3$" <<<"$(run)"'
+mkdir -p "$T/pots/.claude"; git init -q "$T/pots"; git -C "$T/pots" remote add origin git@github.com:org/pots.git
+echo '{"tracker":"sous","sous":{"project":"POT"}}' > "$T/pots/.claude/sdlc.json"; echo "$T/pots" > "$SDLC_FACTORY_HOME/watch"
+check "watched repos are listed with their tracker" 'grep -q "^watching org/pots | sous | POT$" <<<"$(run)"'
+rm "$SDLC_FACTORY_HOME/watch" "$SDLC_FACTORY_HOME/mode" "$SDLC_FACTORY_HOME/strikes" "$SDLC_FACTORY_HOME/queue" "$SDLC_FACTORY_HOME/stage/ABC-3"
+
 echo "# github issues"
 mkdir -p "$T/bin"
 cat > "$T/bin/gh" <<'EOF'
@@ -51,6 +63,19 @@ check "issues listed compactly" 'grep -q "^GH-42 | o/r | 2026-12-08 | bug,p1 | h
 out=$(GH_FAIL=1 PATH="$T/bin:$PATH" run)
 check "gh failure: issues skipped" 'grep -q "^SKIP github issues: gh: not logged in" <<<"$out"'
 check "gh failure: exits 0" 'GH_FAIL=1 PATH="$T/bin:$PATH" run >/dev/null'
+
+echo "# sous tasks"
+cat > "$T/bin/sous" <<'EOF'
+#!/usr/bin/env bash
+case "$1" in
+  projects) echo '[{"key":"POT","jira":null,"lanes":[{"name":"Next","status":"todo"}]}]' ;;
+  tasks) echo '[{"id":"POT-1","type":"task","lane":"Next","status":"todo","priority":"high","labels":["chore","factory-ready"],"title":"Glaze"}]' ;;
+  *) echo '[]' ;;
+esac
+EOF
+chmod +x "$T/bin/sous"
+out=$(PATH="$T/bin:$PATH" run)
+check "sous tasks show their labels" 'grep -q "^POT-1 | task | Next/todo | - | high | - | chore,factory-ready | Glaze$" <<<"$out"'
 
 echo "# planning dir"
 P="$T/plan"

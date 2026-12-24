@@ -519,12 +519,13 @@ footer .wrap { display: flex; justify-content: space-between; gap: 16px; flex-wr
     <p class="muted" style="font-size:14px;margin-top:14px">The live dashboard runs on <code>127.0.0.1:7433</code>. <code>/sdlc status</code>, <code>retry KEY</code>, <code>cancel KEY</code>, <code>clear</code>, <code>resume</code> and <code>away off</code> manage the queue. Ready and cancelled runs move to History after a day; ones that need you stay put.</p>
 
     <div class="cast-title">Or leave it running</div>
-    <p class="muted" style="margin-top:0"><code>/sdlc on</code> turns the queue into a software factory for the repo you are in. A background session looks every 15 minutes for tickets you labelled <code>factory-ready</code>, takes two at a time to ready PRs, moves their cards when you use a GitHub Projects board, and drains itself after three in a row need you. <code>/sdlc off</code> finishes what is running and leaves nothing behind. It merges only if you turn on <code>/sdlc merge on</code>.</p>
+    <p class="muted" style="margin-top:0"><code>/sdlc on</code> turns the queue into a software factory for the repo you are in. A background session looks every 15 minutes for tickets you labelled <code>factory-ready</code>, takes two at a time to ready PRs, moves their cards when you use a GitHub Projects board, and drains itself after three in a row need you. <code>/sdlc off</code> finishes what is running and leaves nothing behind. It merges only if you turn on <code>/sdlc merge on</code>. <code>/sdlc pick</code> fills its queue: it checks open tickets against the code, and labels the ones you choose.</p>
 
     <div class="cast-title">The brigade</div>
     <div class="cast reveal">
       <div class="who"><span class="role" style="color:var(--gate)">chef</span><span class="model">your session</span><p>Runs the queue and the throttle, and makes the judgment calls.</p></div>
-      <div class="who"><span class="role" style="color:var(--auto)">cook</span><span class="model">Sonnet</span><p>One per ticket. Runs <code>sdlc</code> end to end.</p></div>
+      <div class="who"><span class="role" style="color:var(--dim)">scoper</span><span class="model">Opus · read-only</span><p>Checks that a factory ticket is still needed and decided, then writes the brief the cook works from.</p></div>
+      <div class="who"><span class="role" style="color:var(--auto)">cook</span><span class="model">Opus / Sonnet</span><p>One per ticket. Runs <code>sdlc</code> end to end.</p></div>
       <div class="who"><span class="role" style="color:var(--info)">expo</span><span class="model">Opus · read-only</span><p>Checks the diff against the ticket without seeing the cook's reasoning. Each finding comes with a repro.</p></div>
     </div>
 

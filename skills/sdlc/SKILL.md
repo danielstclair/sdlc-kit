@@ -1,7 +1,7 @@
 ---
 name: sdlc
 description: "The one front door: take a ticket, a description or an @file from ticket to reviewed PR with one approval gate, the ticket preview (plus the few questions listed under Hard stops). Then implement in a worktree, deliver, and fix CI and review feedback unattended. Typed with several tickets, runs them in parallel (factory mode); typed `chain <task>`, chains skills for one task; only research, a spike, or work the user says needs no ticket or no PR goes to agent-team. Local markdown, Jira, Linear, GitHub or Sous."
-argument-hint: "[KEY | @ticket.md | EPIC-KEY | \"what to build\"] | [--away] [MAX=n] KEY[@/repo/path]... | on [MAX=n] [/repo/path...] | off [now] | merge on|off | unwatch [/repo/path] | chain <task> | status | retry KEY | cancel KEY | clear | resume | away off"
+argument-hint: "[KEY | @ticket.md | EPIC-KEY | \"what to build\"] | [--away] [MAX=n] KEY[@/repo/path]... | on [MAX=n] [/repo/path...] | off [now] | merge on|off | unwatch [/repo/path] | pick [n|KEY...] | chain <task> | status | retry KEY | cancel KEY | clear | resume | away off"
 when_to_use:
   - /sdlc
   - ticket to PR
@@ -20,6 +20,7 @@ On Codex, follow the [Codex runtime notes](../codex.md); on Antigravity, follow 
 | How you got here | Arguments | Do |
 |---|---|---|
 | The user's own message is `/sdlc` or `/sdlc-kit:sdlc` | exactly `status`, `clear`, `resume`, `away off`, `retry <KEY>`, `cancel <KEY>`, `on` (plus optional `MAX=n` and repo paths), `off`, `off now`, `merge on`, `merge off` or `unwatch` (plus an optional path) | Read [`factory.md`](factory.md), follow it, stop reading here |
+| The user's own message is `/sdlc` or `/sdlc-kit:sdlc` | `pick`, plus an optional number, ticket keys or repo paths | Read [`pick.md`](pick.md), follow it, stop reading here |
 | The factory session's loop, or the user's own message | exactly `tick` | Read [`factory.md`](factory.md), follow its **Tick**, stop reading here. It does nothing while the factory is off |
 | The user's own message is `/sdlc` or `/sdlc-kit:sdlc` | only items (bare keys, `KEY@/abs/path`, separately quoted descriptions) plus optional `--away` / `MAX=n`, and: two or more items, or one `KEY@/abs/path`, or `--away` or `MAX=n` given | same |
 | same | exactly one bare Jira key whose issue type is `Epic` | **Epic** below |
