@@ -496,6 +496,12 @@ check "status replaces the file atomically (new inode)" 'before=$(ls -i $TD/LOCA
 check "status leaves no temp files in the tickets dir" 'before=$(ls -A $TD | wc -l); bash $TF $T/tfrepo status LOCAL-40 done && [ "$(ls -A $TD | wc -l)" = "$before" ]'
 check "status keeps the file's mode" 'chmod 640 $TD/LOCAL-40.md; bash $TF $T/tfrepo status LOCAL-40 todo && [ "$(ls -l $TD/LOCAL-40.md | cut -c1-10)" = "-rw-r-----" ]'
 
+printf -- '---\ntitle: Block\nstatus: todo\nlabels:\n  - ops\n  - "ready-for-agent"\nowner: dana\n---\n\n- body item\n' > "$TD/LOCAL-41.md"
+printf -- '---\ntitle: Bare\nstatus: todo\n---\n\n- body item\n' > "$TD/LOCAL-42.md"
+check "labels written as a block list are read" '[ "$(bash $TF $T/tfrepo labelled ops)" = LOCAL-41 ] && ! bash $TF $T/tfrepo unlabelled ops | grep -qx LOCAL-41 && bash $TF $T/tfrepo unlabelled ops | grep -qx LOCAL-42'
+check "label folds a block list into one line and keeps the rest" 'bash $TF $T/tfrepo label LOCAL-41 factory-ready && [ "$(cat $TD/LOCAL-41.md)" = "$(printf -- "---\ntitle: Block\nstatus: todo\nlabels: ops, ready-for-agent, factory-ready\nowner: dana\n---\n\n- body item")" ]'
+check "label adds the line to a ticket without labels" 'bash $TF $T/tfrepo label LOCAL-42 factory-ready && [ "$(cat $TD/LOCAL-42.md)" = "$(printf -- "---\ntitle: Bare\nstatus: todo\nlabels: factory-ready\n---\n\n- body item")" ]'
+
 printf -- '---\n---\nbody\n' > "$T/tfsrc/empty-fm.md"
 fresh_repo tfe
 check "import of an empty frontmatter block yields one frontmatter block" 'id=$(SDLC_KIT_HOME=$T/tfkit-e bash $TF $T/tfe new $T/tfsrc/empty-fm.md); f=$T/tfe/.sdlc/tickets/$id.md; [ "$(head -1 $f)" = --- ] && [ "$(grep -c "^---$" $f)" = 2 ] && [ "$(grep -c "^title:" $f)" = 1 ] && [ "$(grep -c "^status: todo$" $f)" = 1 ]'

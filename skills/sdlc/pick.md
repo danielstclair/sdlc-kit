@@ -20,22 +20,22 @@ The scoper is where the money goes on purpose: its brief is what the cook works 
 
 Keys given → use those. Else `bash $RUN backlog [paths]` (no path → every watched repo, or the cwd repo when none is watched). Each line is `KEY<TAB>dir<TAB>scope`, best first; tickets that carry the label or already ran are left out. Pass on every `skip` line. For `linear <dir>: …`, list that team's open unstarted issues without the label with the Linear MCP.
 
-A `scope` other than `-` is a verdict from the last 3 days: reuse it, don't scope again. Of the rest, take the first `n`. Say how many are left.
+A `scope` other than `-` is a verdict from the last 3 days. Reuse `good` and `stale`; don't scope those again. Take the first `n` tickets marked `-`; when fewer than `n` are, fill up with the `detail` ones, oldest `at` first, since the user may have answered them. Say how many are left. Keys given are always scoped.
 
 ## 2. Scope
 
 Spawn one background agent per ticket, all in one message:
 `Agent(name: "scope-<KEY>", subagent_type: "sdlc-kit:scoper", description: "scope <KEY>", prompt: "ticket: <KEY>\nrepo: <dir>")`. For Linear, or a Jira ticket `acli` can't read, add the ticket text to the prompt.
 
-Pipe each final message into `bash $RUN scope <KEY>@<dir>` (`<<'EOF'` … `EOF`). It stores the brief and prints the verdict. Pass the message on whole: a `good` without its brief is stored as `detail`.
+Pipe each final message into `bash $RUN scope <KEY>@<dir>` (`<<'EOF'` … `EOF`). It stores the brief and prints the verdict; `good, not claimed` is the good one here, with its model and the path of its brief. Pass the message on whole: a `good` without its brief is stored as `detail`.
 
 ## 3. Show
 
 Three groups, leaving out empty ones, one line per ticket: `<KEY> — <title> (<size>, <model>): <why>`.
 
-- **Good to run**: with the path of its brief (`${SDLC_FACTORY_HOME:-~/.claude/sdlc-factory}/scope/<KEY>.md`)
+- **Good to run**: with the path of its brief (`brief` in a stored verdict)
 - **Stale**: suggest closing it. Close nothing unless the user says so.
-- **Needs detail**: its `questions`, each with the recommended answer. `/sdlc-kit:create-ticket update <KEY>` fills them in with the user.
+- **Needs detail**: its `questions`, each with the recommended answer. For a stored verdict not scoped again now, add `checked <date>; /sdlc pick <KEY> checks it again`. `/sdlc-kit:create-ticket update <KEY>` fills them in with the user.
 
 ## 4. Choose
 

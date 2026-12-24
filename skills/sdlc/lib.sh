@@ -1,6 +1,6 @@
 # shellcheck shell=bash
 # Shared by guard.sh, on-pr-create.sh, preflight.sh, agent-team/away.sh, sdlc/chain/run.sh,
-# merge-gate.sh and guards/guards.sh. Source it; it defines functions only.
+# merge-gate.sh, guards/guards.sh, factory/run.sh and daily-triage/gather.sh. Source it; it defines functions only.
 
 guard_switches() { echo "${SDLC_KIT_HOME:-$HOME/.claude/sdlc-kit}/guards"; }
 
@@ -41,6 +41,15 @@ main_checkout() {
   else
     git -C "$1" worktree list --porcelain | sed -n '1s/^worktree //p'
   fi
+}
+
+origin_repo() { git -C "$1" remote get-url origin 2>/dev/null | sed -E 's#^.*[:/]([^/]+/[^/]+)$#\1#; s#\.git$##'; }
+
+sous_project() {
+  local project
+  project=$(jq -r '.sous.project // empty' "$1/.claude/sdlc.json" 2>/dev/null)
+  [ -n "$project" ] || project=$(sed -nE 's/^[-* ]*Sous project:[* ]*([A-Z0-9]+).*/\1/p' "$1/AGENTS.md" "$1/CLAUDE.md" 2>/dev/null | head -1)
+  echo "$project"
 }
 
 branch_key() { git -C "$1" rev-parse --abbrev-ref HEAD 2>/dev/null | grep -oE '[A-Z]+-[0-9]+' | head -1; }

@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 set -uo pipefail
+sdlc="$(cd "$(dirname "$0")/../sdlc" && pwd)"
+. "$sdlc/lib.sh"
 
 factory=${SDLC_FACTORY_HOME:-$HOME/.claude/sdlc-factory}
 team=${AGENT_TEAM_HOME:-$HOME/.claude/agent-team}
@@ -35,12 +37,12 @@ elif ! projects=$("$sous_bin" projects 2>&1) || ! printf '%s' "$projects" | jq -
 else
   printf '%s' "$projects" | jq -r '.[] | "\(.key)\t\(.jira != null)\t\([.lanes[]? | "\(.name)=\(.status)"] | join(" > "))"' |
     while IFS=$'\t' read -r key jira lanes; do
-      section "sous tasks $key (id | type | lane/status | due | priority | parent | title)"
+      section "sous tasks $key (id | type | lane/status | due | priority | parent | labels | title)"
       echo "lanes in board order: ${lanes:-unknown}"
       if [ "$jira" = true ]; then
-        sous_rows "sous tasks $key" '.[] | [.id, (.issue_type // .type), "\(.lane)/\(.status)", (.due // "-"), .priority, (.parent // "-"), .title] | join(" | ")' tasks "$key" --mine
+        sous_rows "sous tasks $key" '.[] | [.id, (.issue_type // .type), "\(.lane)/\(.status)", (.due // "-"), .priority, (.parent // "-"), (.labels // [] | join(",")), .title] | join(" | ")' tasks "$key" --mine
       else
-        sous_rows "sous tasks $key" '.[] | [.id, (.issue_type // .type), "\(.lane)/\(.status)", (.due // "-"), .priority, (.parent // "-"), .title] | join(" | ")' tasks "$key"
+        sous_rows "sous tasks $key" '.[] | [.id, (.issue_type // .type), "\(.lane)/\(.status)", (.due // "-"), .priority, (.parent // "-"), (.labels // [] | join(",")), .title] | join(" | ")' tasks "$key"
       fi
     done
 
@@ -64,6 +66,12 @@ fi
 mode=$(cat "$factory/mode" 2>/dev/null || echo off)
 section "sdlc-factory (key | stage | run | pr | pr state | first blocker)"
 echo "factory: $mode$([ "$mode" = draining ] && [ "$(wc -l < "$factory/strikes" 2>/dev/null || echo 0)" -ge 3 ] && echo " after 3 tickets in a row needed you: $(paste -sd' ' "$factory/strikes")")"
+if [ "$mode" != off ] && [ -f "$factory/watch" ]; then
+  while read -r dir; do
+    project=$(sous_project "$dir")
+    echo "watching $(origin_repo "$dir") | $(bash "$sdlc/tracker.sh" "$dir") | ${project:--}"
+  done < "$factory/watch"
+fi
 if ls "$factory"/stage/* >/dev/null 2>&1; then
   for f in "$factory"/stage/*; do
     key=${f##*/}

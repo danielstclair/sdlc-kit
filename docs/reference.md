@@ -53,7 +53,7 @@ Autonomous runs (`/sdlc` after its gate, `/sdlc chain` after its gate, and every
 `/sdlc on` in a repo (or with paths) turns the factory on for it; `/sdlc off` drains it, `/sdlc off now` stops it at once, `/sdlc status` shows it. While on, one background Claude Code session named `sdlc-factory` looks every 15 minutes for open tickets labelled `factory-ready` in every watched repo, whatever its tracker, and runs them as factory-mode cooks under the [guards](#hooks-and-guards) with away mode on.
 
 - The label is your approval, and only you apply it. Jira tickets must also be assigned to you and name the repo in their Pointers.
-- `/sdlc pick` finds tickets for it: scopes up to 5 open unlabelled ones and labels those you choose. A ticket you label yourself is scoped when the factory takes it; a stale or unclear one ends `needs-you` before any code is written, and `/sdlc retry KEY` runs it anyway.
+- `/sdlc pick` finds tickets for it: scopes up to 5 open unlabelled ones and labels those you choose. A ticket you label yourself is scoped when the factory takes it; a stale or unclear one ends `needs-you` before any code is written. `/sdlc retry KEY` runs a stale one anyway, and checks an unclear one again once you have answered its questions in the ticket.
 - Two runs at a time (`MAX=1` to `MAX=3` changes it). Three different tickets in a row that need you drain it. There is no daily limit.
 - `/sdlc merge on` lets it merge its own ready PRs, when checks, required approvals, your recorded asks and any guard you switched on allow it. Off by default. It does not cut versions or watch deploys; `release` does.
 - State lives in `~/.claude/sdlc-factory`; [how it works](../skills/sdlc/factory.md#the-switch).

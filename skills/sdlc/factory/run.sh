@@ -367,7 +367,7 @@ retry() {
     awk -F'\t' -v OFS='\t' -v k="$key" '$1 == k { $3 = "retry" } 1' "$H/queue" > "$H/queue.tmp" && mv "$H/queue.tmp" "$H/queue"
     unlock
   fi
-  clear_scope "$key"
+  settle_scope_for_retry "$key"
   echo queued > "$H/stage/$key"
   write_state
   echo "requeued $key"
@@ -380,7 +380,7 @@ cancel() {
   echo cancelled > "$H/stage/$key"
   disarm "$key"
   write_state
-  echo "cancelled $key (stop its cook-$key and expo-$key workers)"
+  echo "cancelled $key (stop its scope-$key, cook-$key and expo-$key workers)"
 }
 
 # Away mode: repo `ask` rules become denials for every live and future run, so no run waits on a human.
@@ -512,112 +512,157 @@ factory_status() {
   while read -r dir; do echo "  watching $dir ($(bash "$PLUGIN_ROOT/skills/sdlc/tracker.sh" "$dir"))"; done < "$H/watch"
 }
 
-origin_repo() { git -C "$1" remote get-url origin 2>/dev/null | sed -E 's#^.*[:/]([^/]+/[^/]+)$#\1#; s#\.git$##'; }
-
-# --- scoping: a `scoper` agent's verdict (scope/<KEY>.json) and brief (scope/<KEY>.md), kept for $SCOPE_AGE seconds ---
+scope_path() {
+  case "$1" in
+    GH-*) echo "$H/scope/$1.$(cksum <<<"$2" | cut -d' ' -f1)" ;;
+    *) echo "$H/scope/$1" ;;
+  esac
+}
 
 scope_of() {
-  jq -c --arg d "$2" --argjson age "$SCOPE_AGE" 'select(.dir == $d and now - .at < $age)' "$H/scope/$1.json" 2>/dev/null
+  jq -c --arg d "$2" --argjson age "$SCOPE_AGE" 'select(.dir == $d and now - .at < $age)' "$(scope_path "$1" "$2").json" 2>/dev/null
 }
 
-cook_line() { jq -r --arg f "$H/scope/$1.md" --arg has "$([ -s "$H/scope/$1.md" ] && echo 1)" '"cook \(.model)" + (if $has == "" then "" else "\t\($f)" end)'; }
+cook_line() { jq -r '"cook \(.model)" + (if .brief then "\t\(.brief)" else "" end)'; }
 
-scoped() { local s; s=$(scope_of "$1" "$(dir_of "$1")" | jq -c 'select(.verdict == "good")'); if [ -n "$s" ]; then cook_line "$1" <<<"$s"; else echo scope; fi; }
+scoped() {
+  local good
+  good=$(scope_of "$1" "$(dir_of "$1")" | jq -c 'select(.verdict == "good")')
+  if [ -n "$good" ]; then cook_line <<<"$good"; else echo scope; fi
+}
 
-# The user looked at the ticket and wants it run: the scoper is not asked again.
-clear_scope() {
-  local dir f="$H/scope/$1.json" model
+settle_scope_for_retry() {
+  local dir path
   dir=$(dir_of "$1")
-  model=$(jq -r --arg d "$dir" 'select(.dir == $d and .verdict == "good") | .model' "$f" 2>/dev/null)
-  [ -n "$model" ] || rm -f "$H/scope/$1.md"
-  jq -n --arg k "$1" --arg d "$dir" --arg m "${model:-opus}" '{key: $k, dir: $d, verdict: "good", model: $m, at: now}' > "$f"
+  path=$(scope_path "$1" "$dir")
+  if jq -e --arg d "$dir" '.dir == $d and (.verdict | IN("good", "stale"))' "$path.json" >/dev/null 2>&1; then
+    jq '.model = (if .verdict == "good" then .model else "opus" end) | .verdict = "good" | .at = now' "$path.json" > "$path.json.tmp" \
+      && mv "$path.json.tmp" "$path.json"
+  else
+    rm -f "$path.json" "$path.md"
+  fi
 }
 
-# stdin: the scoper's final report, brief first, SCOPE line last. A good verdict needs a brief; only a small ticket
-# goes to sonnet. A claimed ticket that is not good ends needs-you, uncooked.
+read_verdict() {
+  local line
+  line=$(sed -n 's/^SCOPE: *//p' | tail -1)
+  jq -ce 'select((.verdict | IN("good", "stale", "detail")) and (.why | type == "string"))
+    | .questions = [.questions // [] | if type == "array" then .[] else . end | if type == "object" then [.[] | tostring] | join(" ") else tostring end]' 2>/dev/null <<<"$line" \
+    || echo '{"verdict":"detail","why":"the scoper gave no verdict","questions":[]}'
+}
+
+claimed_from() { in_queue "$1" && [ "$(stage_of "$1")" = preflight ] && [ "$(dir_of "$1")" = "$2" ]; }
+
 scope() {
-  local key=${1%%@*} dir=${1#*@} f report line
-  f="$H/scope/$key.json"
+  local key=${1%%@*} dir=${1#*@} path report verdict
+  path=$(scope_path "$key" "$dir")
   report=$(cat)
-  line=$(sed -n 's/^SCOPE: *//p' <<<"$report" | tail -1)
-  jq -e '(.verdict | IN("good", "stale", "detail")) and (.why | type == "string")' >/dev/null 2>&1 <<<"$line" \
-    || line='{"verdict":"detail","why":"the scoper gave no verdict"}'
-  sed -n '/^# Brief/,/^SCOPE:/p' <<<"$report" | sed '/^SCOPE:/d' > "$H/scope/$key.md"
-  [ -s "$H/scope/$key.md" ] || line=$(jq -c 'if .verdict == "good" then .verdict = "detail" | .why = "the scoper wrote no brief" else . end' <<<"$line")
-  jq --arg k "$key" --arg d "$dir" '. + {key: $k, dir: $d, at: now, model: (if .model == "sonnet" and .size == "S" then "sonnet" else "opus" end)}' <<<"$line" > "$f.tmp" && mv "$f.tmp" "$f"
-  if [ "$(jq -r .verdict "$f")" = good ]; then echo "$key good: $(cook_line "$key" < "$f")"; return; fi
-  echo "$key $(jq -r '"\(.verdict): \(.why)"' "$f")"
-  [ "$(stage_of "$key")" = preflight ] && [ "$(dir_of "$key")" = "$dir" ] || return 0
-  finish "$key" <<<"SDLC-HANDOFF: $(jq -c '{key, pr: "", ci: "none", ticket: {moved: true, status: "not started"}, blockers: [{blocker: "\(.verdict): \(.why)",
-    fix: (if .verdict == "stale" then "close the ticket, or /sdlc retry \(.key) to run it anyway"
-      else "\((.questions // []) | join(" ") | if . == "" then "add the missing detail" else . end) Then /sdlc retry \(.key)" end)}]}' "$f")"
+  verdict=$(read_verdict <<<"$report")
+  sed -n '/^# Brief/,/^SCOPE:/p' <<<"$report" | sed '/^SCOPE:/d' > "$path.md"
+  if [ ! -s "$path.md" ]; then
+    rm "$path.md"
+    verdict=$(jq -c 'if .verdict == "good" then .verdict = "detail" | .why = "the scoper wrote no brief" else . end' <<<"$verdict")
+  fi
+  jq --arg k "$key" --arg d "$dir" --arg brief "$path.md" '. + {key: $k, dir: $d, at: now,
+      model: (if .model == "sonnet" and .size == "S" then "sonnet" else "opus" end),
+      brief: (if .verdict == "good" then $brief else null end)}' <<<"$verdict" > "$path.json.tmp" && mv "$path.json.tmp" "$path.json"
+  if [ "$(jq -r .verdict "$path.json")" != good ]; then
+    echo "$key $(jq -r '"\(.verdict): \(.why)"' "$path.json")"
+    ! claimed_from "$key" "$dir" || end_uncooked "$key" "$path.json"
+  elif claimed_from "$key" "$dir"; then
+    rm -f "$G/$key.denied"
+    echo "$key good: $(cook_line < "$path.json")"
+  else
+    jq -r '"\(.key) good, not claimed: \(.model)\t\(.brief)"' "$path.json"
+  fi
 }
 
-# Prints KEY<TAB>dir<TAB>scope for DIR's (default: every watched repo's) open tickets that still lack the factory label
-# and were never run: `-` when unscoped, else the stored verdict.
+end_uncooked() {
+  finish "$1" <<<"SDLC-HANDOFF: $(jq -c '{key, pr: "", ci: "none", ticket: {moved: true, status: "not started"}, blockers: [{blocker: "\(.verdict): \(.why)",
+    fix: (if .verdict == "stale" then "close the ticket, or /sdlc retry \(.key) to run it anyway"
+      else "\(.questions | join(" ") | if . == "" then "add the missing detail" else . end) Put the answers in the ticket, then /sdlc retry \(.key) scopes it again; /sdlc \(.key) runs it yourself without scoping" end)}]}' "$2")"
+}
+
 backlog() {
-  local dirs=("$@") dir key s
+  local dirs=("$@") dir key verdict
   if [ ${#dirs[@]} -eq 0 ]; then while read -r dir; do dirs+=("$dir"); done < <(cat "$H/watch" 2>/dev/null); fi
   [ ${#dirs[@]} -gt 0 ] || dirs=("$PWD")
   for dir in "${dirs[@]}"; do
     dir=$(main_checkout "$dir")
-    for key in $(labelled "$dir" "-$LABEL"); do
+    for key in $(open_tickets "$dir" unlabelled); do
       seen "$key" "$dir" && continue
-      s=$(scope_of "$key" "$dir")
-      printf '%s\t%s\t%s\n' "$key" "$dir" "${s:--}"
+      verdict=$(scope_of "$key" "$dir")
+      printf '%s\t%s\t%s\n' "$key" "$dir" "${verdict:--}"
     done
   done
 }
 
-# Puts the factory label on tickets the user picked.
 label() {
   local arg key dir out rc=0
   for arg in "$@"; do
     key=${arg%%@*} dir=${arg#*@}
     [ -d "$dir" ] || { echo "$key: no repo dir in $arg" >&2; rc=1; continue; }
-    case "$(bash "$PLUGIN_ROOT/skills/sdlc/tracker.sh" "$dir" "$key")" in
-      file) out=$(bash "$PLUGIN_ROOT/skills/sdlc/ticket-file.sh" "$dir" label "$key" "$LABEL" 2>&1) ;;
-      github)
-        gh label create "$LABEL" --repo "$(origin_repo "$dir")" --description "OK for the factory to run" >/dev/null 2>&1
-        out=$(gh issue edit "${key#GH-}" --repo "$(origin_repo "$dir")" --add-label "$LABEL" 2>&1) ;;
-      sous) out=$("$(sous_cli)" edit "$key" --add-label "$LABEL" 2>&1) ;;
-      *) out="add the $LABEL label with the tracker's MCP"; false ;;
-    esac && echo "labelled $key" || { echo "$key: $out" >&2; rc=1; }
+    if out=$(label_ticket "$key" "$dir" 2>&1); then echo "labelled $key"; else echo "$key: $out" >&2; rc=1; fi
   done
   return $rc
 }
 
+label_ticket() {
+  local key=$1 dir=$2
+  case "$(bash "$PLUGIN_ROOT/skills/sdlc/tracker.sh" "$dir" "$key")" in
+    file) bash "$PLUGIN_ROOT/skills/sdlc/ticket-file.sh" "$dir" label "$key" "$LABEL" ;;
+    github)
+      gh label create "$LABEL" --repo "$(origin_repo "$dir")" --description "OK for the factory to run" >/dev/null 2>&1
+      gh issue edit "${key#GH-}" --repo "$(origin_repo "$dir")" --add-label "$LABEL" ;;
+    sous) "$(sous_cli)" edit "$key" --add-label "$LABEL" ;;
+    jira) label_jira_ticket "$key" ;;
+    *) echo "add the $LABEL label with the tracker's MCP"; return 1 ;;
+  esac
+}
+
+jira_labels() {
+  local ticket
+  ticket=$(acli jira workitem view "$1" --fields labels --json 2>&1)
+  jq -er '.fields | objects | .labels // [] | join(",")' 2>/dev/null <<<"$ticket" || { echo "$ticket"; return 1; }
+}
+
+label_jira_ticket() {
+  local labels
+  labels=$(jira_labels "$1") || { echo "cannot read its labels: $labels"; return 1; }
+  [[ ,$labels, != *,$LABEL,* ]] || return 0
+  acli jira workitem edit --key "$1" --yes --labels "${labels:+$labels,}$LABEL" || return 1
+  labels=$(jira_labels "$1") && [[ ,$labels, == *,$LABEL,* ]] || { echo "the $LABEL label did not stick"; return 1; }
+}
+
 sous_cli() { command -v sous || ls "$HOME/Applications/Sous.app/Contents/Helpers/sous" /Applications/Sous.app/Contents/Helpers/sous 2>/dev/null | head -1; }
 
-# Prints the keys of DIR's open tickets carrying LABEL (`-LABEL`: not carrying it), most urgent first, then oldest.
-labelled() {
-  local dir=$1 want=$2 name=${2#-} without='' tracker project out search
-  [ "$want" = "$name" ] || without=1
+# Prints the keys of DIR's open tickets that are `labelled` or `unlabelled` for the factory, most urgent first, then oldest.
+open_tickets() {
+  local dir=$1 which=$2 tracker project out search
   tracker=$(bash "$PLUGIN_ROOT/skills/sdlc/tracker.sh" "$dir")
   case "$tracker" in
-    file) bash "$PLUGIN_ROOT/skills/sdlc/ticket-file.sh" "$dir" labelled "$want" ;;
+    file) bash "$PLUGIN_ROOT/skills/sdlc/ticket-file.sh" "$dir" "$which" "$LABEL" ;;
     github)
       if jq -e '.github.project' "$dir/.claude/sdlc.json" >/dev/null 2>&1; then
-        bash "$PLUGIN_ROOT/skills/sdlc/board.sh" "$dir" ready "$want"
+        bash "$PLUGIN_ROOT/skills/sdlc/board.sh" "$dir" ready "$LABEL" "$which"
         return
       fi
-      if [ -n "$without" ]; then search=(--search "-label:\"$name\""); else search=(--label "$name"); fi
+      if [ "$which" = unlabelled ]; then search=(--search "-label:\"$LABEL\""); else search=(--label "$LABEL"); fi
       out=$(cd "$dir" && gh issue list "${search[@]}" --state open --limit 100 --json number,createdAt --jq 'sort_by(.createdAt)[] | "GH-\(.number)"' 2>&1) \
         && echo "$out" || { echo "skip $dir: $out" >&2; return 1; } ;;
     jira)
-      out=$(acli jira workitem search --jql "$([ -n "$without" ] && echo "(labels is EMPTY OR labels != \"$name\")" || echo "labels = \"$name\"") AND statusCategory = \"To Do\" AND assignee = currentUser() ORDER BY priority DESC, created ASC" --fields key,summary,description --json --paginate 2>&1) \
+      out=$(acli jira workitem search --jql "$([ "$which" = unlabelled ] && echo "(labels is EMPTY OR labels != \"$LABEL\")" || echo "labels = \"$LABEL\"") AND statusCategory = \"To Do\" AND assignee = currentUser() ORDER BY priority DESC, created ASC" --fields key,summary,description --json --paginate 2>&1) \
         && jq -e 'type == "array"' >/dev/null 2>&1 <<<"$out" || { echo "skip $dir: $out" >&2; return 1; }
       jq -r --arg repo "$(origin_repo "$dir")" '.[] | . as $t
         | [.fields.description | .. | objects | select(.type == "paragraph" or .type == "listItem") | [.. | .text? // empty] | join("")]
         | if any(.[]; test("^\\s*Repo:\\s*(https://github[.]com/)?\($repo | gsub("[.]"; "[.]"))/?(\\s|$)"; "i")) then $t.key else empty end' <<<"$out" ;;
     sous)
-      project=$(jq -r '.sous.project // empty' "$dir/.claude/sdlc.json" 2>/dev/null)
-      [ -n "$project" ] || project=$(sed -nE 's/^[-* ]*Sous project:[* ]*([A-Z0-9]+).*/\1/p' "$dir/AGENTS.md" "$dir/CLAUDE.md" 2>/dev/null | head -1)
+      project=$(sous_project "$dir")
       [ -n "$project" ] || { echo "skip $dir: no sous.project in .claude/sdlc.json" >&2; return 1; }
-      if [ -n "$without" ]; then search=(); else search=(--label "$name"); fi
+      if [ "$which" = unlabelled ]; then search=(); else search=(--label "$LABEL"); fi
       out=$("$(sous_cli)" tasks "$project" ${search[@]+"${search[@]}"} 2>&1) || { echo "skip $dir: $out" >&2; return 1; }
       jq -r '{"urgent": 0, "high": 1, "medium": 2, "low": 3} as $rank
-        | map(select((.status == "todo" or .status == "backlog") and ($without == "" or (.labels // [] | index($name) | not)))) | sort_by($rank[.priority] // 4, (.id | capture("(?<n>[0-9]+)$").n | tonumber))[] | .id' --arg name "$name" --arg without "$without" <<<"$out" ;;
+        | map(select((.status == "todo" or .status == "backlog") and ($which == "labelled" or (.labels // [] | index($label) | not)))) | sort_by($rank[.priority] // 4, (.id | capture("(?<n>[0-9]+)$").n | tonumber))[] | .id' --arg label "$LABEL" --arg which "$which" <<<"$out" ;;
     linear) echo "linear $dir: list it with the Linear MCP" >&2; return 1 ;;
   esac
 }
@@ -633,7 +678,7 @@ intake() {
   local found=("$@") fresh=() dir key arg
   if [ ${#found[@]} -eq 0 ]; then
     while read -r dir; do
-      for key in $(labelled "$dir" "$LABEL"); do found+=("$key@$dir"); done
+      for key in $(open_tickets "$dir" labelled); do found+=("$key@$dir"); done
     done < "$H/watch"
   fi
   for arg in "${found[@]+"${found[@]}"}"; do seen "${arg%%@*}" "${arg#*@}" || fresh+=("$arg"); done

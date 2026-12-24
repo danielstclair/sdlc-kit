@@ -35,7 +35,7 @@ What the sections don't say:
 - Sous tasks: each project's `lanes in board order` line pairs every lane with its status word. Read lane names for meaning (`Now` is in flight, `Up Next` is queued, `Paused` is parked); when names say nothing, later `doing` lanes are further along. Initiatives are containers, never picks.
 - PR rows carry no created date; `updated` is the age signal, and the least recently updated row has waited longest.
 - GitHub issues: open issues assigned to me, 20 most recently updated, keyed `GH-<n>`. An issue whose `GH-<n>`, `#<n>` or number shows up in one of my PR rows' branch or tasks (same repo) is already in work: treat it as that PR, not a separate pick.
-- sdlc-factory: the `factory:` line is its switch: `on` takes tickets labelled `factory-ready` by itself, `draining` and `off` take none. `parked` = queued while the factory is off, so nobody works on it.
+- sdlc-factory: the `factory:` line is its switch: `on` takes tickets labelled `factory-ready` by itself, `draining` and `off` take none. Each `watching <org/repo> | <tracker> | <Sous project>` line is a repo it takes them from. `parked` = queued while the factory is off, so nobody works on it.
 - sdlc-factory: `run` is `live` until the run ends, then `ended <date>`, its age; `pr state` tells whether its PR is still open.
 - agent-team: a brief modified today marks its task as in flight.
 - Plan: `✅` done, `🔄` in work, `⚠️` slipped. The heading's `· <dates>` is the item's scheduled window.
@@ -56,7 +56,7 @@ What the sections don't say:
 
 Remove before ranking:
 
-- **In flight**: work already owned by a live session, a `live` factory run, or a fresh agent-team brief. While the factory is `on`, so is every ticket labelled `factory-ready`. A live session owns an item when its key, branch or `repo#N` appears in the session's name or cwd. Keep the item only if it is also waiting on me (tier 1).
+- **In flight**: work already owned by a live session, a `live` factory run, or a fresh agent-team brief. While the factory is `on`, so is every ticket labelled `factory-ready` that a `watching` line covers: a GitHub issue in that `<org/repo>`, a task of that Sous project, a Jira task when a watched repo's tracker is `jira`. The same label anywhere else changes nothing. A live session owns an item when its key, branch or `repo#N` appears in the session's name or cwd. Keep the item only if it is also waiting on me (tier 1).
 - **Finished**: factory runs whose PR is merged or closed, whatever their stage; `cancelled` runs; plan items marked `✅`.
 - **Not mine to act on**: drafts; review requests already `review=approved`; bot PRs (dependabot, renovate) with `ci=failure`.
 

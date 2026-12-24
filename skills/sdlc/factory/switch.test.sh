@@ -50,11 +50,18 @@ esac
 EOF
 cat > "$T/bin/acli" <<'EOF'
 #!/usr/bin/env bash
-case "$*" in *search*) echo "$*" >> "$T/jql.log"; cat "$T/jira.json" ;; esac
+case "$*" in
+  *search*) echo "$*" >> "$T/jql.log"; cat "$T/jira.json" ;;
+  *" view "*) cat "$T/jira-view.json" ;;
+  *" edit "*)
+    [ ! -f "$T/noedit" ] || exit 0
+    while [ "$1" != --labels ]; do shift; done
+    jq -n --arg l "$2" '{fields: {labels: ($l | split(","))}}' > "$T/jira-view.json" ;;
+esac
 EOF
 cat > "$T/bin/sous" <<'EOF'
 #!/usr/bin/env bash
-[ "$1" = tasks ] && cat "$T/sous.json"
+case "$1" in tasks) cat "$T/sous.json" ;; edit) echo "$*" >> "$T/sous.log" ;; esac
 EOF
 chmod +x "$T/bin/"*
 
@@ -70,6 +77,7 @@ repo hub '{"tracker":"github"}'
 repo hub2 '{"tracker":"github"}'
 repo jira '{"tracker":"jira"}'
 repo pots '{"tracker":"sous","sous":{"project":"POT"}}'
+repo lin '{"tracker":"linear"}'
 ticket() { mkdir -p "$T/files/.sdlc/tickets"; printf -- '---\ntitle: t\nstatus: %s\nlabels: %s\n---\n\nx\n' "$2" "$3" > "$T/files/.sdlc/tickets/LOCAL-$1.md"; }
 f() { bash "$RUN" "$@"; }
 stage() { cat "$H/stage/$1" 2>/dev/null; }
@@ -135,6 +143,19 @@ check "an old verdict is not reused" 'jq ".at -= 300000" $H/scope/LOCAL-5.json >
 check "no readable verdict, or a good one without its brief, needs detail" 'scope LOCAL-1@$T/files nonsense | grep -q "^LOCAL-1 detail: .*no verdict" && scope LOCAL-1@$T/files "{\"verdict\":\"good\",\"why\":\"w\"}" | grep -q "^LOCAL-1 detail: .*no brief"'
 check "label marks a file ticket and keeps its other labels" 'f label "LOCAL-1@$T/files" | grep -q "labelled LOCAL-1" && grep -q "^labels: ready-for-agent, factory-ready$" $T/files/.sdlc/tickets/LOCAL-1.md'
 check "label marks a GitHub issue, and says when it cannot" 'f label "GH-9@$T/hub" >/dev/null && grep -q "issue edit 9 --repo org/hub --add-label factory-ready" $T/gh.log && touch $T/noedit && ! f label "GH-9@$T/hub" 2>$T/err >/dev/null && grep -q "no permission" $T/err'
+rm "$T/noedit"
+check "label marks a Sous task" 'f label "POT-21@$T/pots" | grep -q "labelled POT-21" && grep -q "^edit POT-21 --add-label factory-ready$" $T/sous.log'
+echo '{"fields":{"labels":["ops","ready-for-agent"]}}' > "$T/jira-view.json"
+check "label marks a Jira ticket and keeps its other labels" 'f label "PROJ-7@$T/jira" | grep -q "labelled PROJ-7" && [ "$(jq -c .fields.labels $T/jira-view.json)" = "[\"ops\",\"ready-for-agent\",\"factory-ready\"]" ]'
+echo '{"fields":{"labels":["ops"]}}' > "$T/jira-view.json"; touch "$T/noedit"
+check "a Jira edit that did not stick is an error" '! f label "PROJ-7@$T/jira" >/dev/null 2>&1'
+echo 'not signed in' > "$T/jira-view.json"; rm "$T/noedit"
+check "an unreadable Jira ticket is never written" '! f label "PROJ-7@$T/jira" >/dev/null 2>&1 && grep -q "not signed in" $T/jira-view.json'
+check "label sends Linear to its MCP" '! f label "LIN-1@$T/lin" 2>$T/err >/dev/null && grep -q "LIN-1: .*MCP" $T/err'
+one=$(brief "GH-77@$T/hub" '{"verdict":"good","why":"w","size":"S","model":"sonnet"}')
+two=$(printf '# Brief: other repo\nSCOPE: {"verdict":"good","why":"w","size":"M"}\n' | f scope "GH-77@$T/hub2")
+check "the same issue number in two repos keeps both briefs" '[ "$(cut -f2 <<<"$one")" != "$(cut -f2 <<<"$two")" ] && grep -q "Brief: GH-77 t" "$(cut -f2 <<<"$one")" && grep -q "other repo" "$(cut -f2 <<<"$two")"'
+check "a good ticket nobody claimed is not offered to a cook" 'grep -q "^GH-77 good, not claimed: sonnet	" <<<"$one" && ! grep -q "cook" <<<"$one"'
 printf -- '---\ntitle: t\nstatus: done\n---\n' > "$T/files/.sdlc/tickets/LOCAL-1.md"
 
 echo "# claim"
@@ -171,6 +192,20 @@ f cancel GH-4 >/dev/null
 echo "# a claimed ticket that is not worth cooking"
 f on MAX=1 "$T/files" >/dev/null; rm -f "$H/scope/"*
 check "claim says it needs scoping" '[ "$(f claim --factory | cut -f1,3)" = "POT-10	scope" ]'
+f cancel POT-10 > "$T/out"
+check "cancel names the scoper too" 'grep -q "scope-POT-10" $T/out'
+out=$(brief "POT-10@$T/pots" '{"verdict":"good","why":"w","size":"S","model":"sonnet"}')
+check "a ticket cancelled while it was scoped is not cooked" '! grep -q "cook" <<<"$out" && [ "$(stage POT-10)" = cancelled ]'
+rm -f "$H/scope/"*; f retry POT-10 >/dev/null; f claim --factory >/dev/null
+echo "guard: a denied read" > "$G/POT-10.denied"
+scope "POT-10@$T/pots" '{"verdict":"detail","why":"open choice","questions":[{"question":"Which color?","recommend":"blue"},"Which size?"]}' >/dev/null
+check "a detail verdict keeps its questions, whatever their shape" 'jq -r "[.blockers[] | .blocker + \" \" + .fix] | join(\" \")" $H/runs/POT-10.json | grep -q "open choice.*Which color. blue Which size.*retry POT-10"'
+f retry POT-10 >/dev/null
+check "retry after answering has the ticket scoped again" '[ "$(f claim --factory | cut -f1,3)" = "POT-10	scope" ]'
+echo "guard: a denied read" > "$G/POT-10.denied"
+brief "POT-10@$T/pots" '{"verdict":"good","why":"w","size":"S","model":"sonnet"}' >/dev/null
+check "a denial during scoping is not held against the cook" '[ ! -f $G/POT-10.denied ] && [ "$(stage POT-10)" = preflight ]'
+rm -f "$H/scope/"*; f off now >/dev/null; f on MAX=1 "$T/files" >/dev/null; f claim --factory >/dev/null
 check "a stale one ends needs-you without a cook, disarmed" 'scope POT-10@$T/pots "{\"verdict\":\"stale\",\"why\":\"done in b.ts:9\"}" | grep -q "POT-10 needs-you" && [ ! -f $G/POT-10.unattended ] && jq -r ".blockers[0]|.blocker+.fix" $H/runs/POT-10.json | grep -q "done in b.ts:9.*retry POT-10"'
 check "retry is the user saying run it: not scoped again" 'f retry POT-10 >/dev/null && [ "$(f claim --factory | cut -f1,3)" = "POT-10	cook opus" ]'
 f off now >/dev/null; f on MAX=1 "$T/files" >/dev/null
@@ -220,7 +255,35 @@ rm -f "$G"/*
 CLAUDE_CODE_SESSION_ID=chef-1 bash -c '. "$PLUGIN/skills/sdlc/lib.sh"; arm_marker factory-POT-9.run "$T/pots"' >/dev/null
 check "a run's repo is guarded from another repo's cwd" 'g "gh pr merge 3 --repo org/pots" "$T/files" chef-1 | grep -q "\"deny\"" && g "gh pr merge https://github.com/org/pots/pull/3" "$T/files" chef-1 | grep -q "\"deny\""'
 check "other repos and other sessions are not" '[ -z "$(g "gh pr merge 3 --repo org/hub" "$T/files" chef-1)" ] && [ -z "$(g "gh pr merge 3 --repo org/pots" "$T/files" other)" ]'
-check "a run cannot approve tickets for the factory" 'for c in "bash $RUN label GH-1@/x" "gh issue edit 1 --add-label factory-ready"; do g "$c" "$T/pots" chef-1 | grep -q "\"deny\"" || exit 1; done; [ -z "$(g "gh issue edit 1 --add-label bug" "$T/pots" chef-1)$(g "bash $RUN scope GH-1@/x" "$T/pots" chef-1)" ]'
+cat > "$T/approvals" <<EOF
+bash $RUN label GH-1@/x
+RUN=$RUN; bash \$RUN label GH-1@/x
+gh issue edit 1 --add-label factory-ready
+gh issue edit 1 --add-label "bug,factory-ready"
+gh issue create --title t --label factory-ready
+gh issue create --title t -l factory-ready
+gh api repos/org/pots/issues/1/labels -f labels[]=factory-ready
+sous edit POT-1 --label factory-ready
+sous add POT t --label=factory-ready
+acli jira workitem edit --key P-1 --yes --labels "ops, factory-ready"
+acli jira workitem create --summary t --label factory-ready
+bash $PLUGIN/skills/sdlc/ticket-file.sh . label LOCAL-1 factory-ready
+EOF
+cat > "$T/harmless" <<EOF
+gh issue edit 1 --add-label bug
+bash $RUN scope GH-1@/x
+gh issue list --label factory-ready
+gh issue edit 1 --remove-label factory-ready
+gh api -X DELETE repos/org/pots/issues/1/labels/factory-ready
+gh issue create --title "explain factory-ready" --label docs
+sous tasks POT --label factory-ready
+acli jira workitem search --jql "labels = factory-ready"
+bash $PLUGIN/skills/sdlc/ticket-file.sh . labelled factory-ready
+EOF
+check "a run cannot approve tickets for the factory" '(while read -r c; do g "$c" "$T/pots" chef-1 | grep -q "\"deny\"" || { echo "allowed: $c"; exit 1; }; done < $T/approvals)'
+check "a run may read, remove and mention the label" '(while read -r c; do [ -z "$(g "$c" "$T/pots" chef-1)" ] || { echo "denied: $c"; exit 1; }; done < $T/harmless)'
+check "a label flag on its own line is caught" 'g "gh issue edit 1 \\
+  --add-label factory-ready" "$T/pots" chef-1 | grep -q "\"deny\""'
 check "a run cannot switch the factory or merging on, but can settle" 'g "bash $RUN on" "$T/pots" chef-1 | grep -q "\"deny\"" && g "bash $RUN automerge on" "$T/pots" chef-1 | grep -q "\"deny\"" && [ -z "$(g "bash $RUN settle" "$T/pots" chef-1)" ]'
 
 echo

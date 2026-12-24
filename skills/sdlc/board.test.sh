@@ -45,7 +45,7 @@ echo '{"items":[{"title":"Idea","status":"To Do"},{"title":"Later","status":"Bac
 out=$(bash "$B" "$T/app" ready factory-ready 2>"$T/err")
 check "this repo's cards in the ready column, by priority then oldest" '[ "$(paste -sd" " - <<<"$out")" = "GH-7 GH-5 GH-8" ]'
 check "asks GitHub only for open issues with the label" 'grep -q "is:issue is:open label:\"factory-ready\"" $T/gh.log'
-check "a leading dash lists cards without the label, drafts left out" '[ "$(bash $B $T/app ready -factory-ready 2>$T/err2 | head -1)" = GH-7 ] && [ ! -s $T/err2 ] && grep -q "is:open -label:\"factory-ready\"" $T/gh.log'
+check "unlabelled lists cards without the label, drafts left out" '[ "$(bash $B $T/app ready factory-ready unlabelled 2>$T/err2 | head -1)" = GH-7 ] && [ ! -s $T/err2 ] && grep -q "is:open -label:\"factory-ready\"" $T/gh.log'
 check "names draft cards waiting there" 'grep -q "skip draft card \"Idea\"" $T/err && ! grep -q Later $T/err'
 config '{"tracker":"github","github":{"project":"org/3","ready":"backlog"}}'
 check "github.ready names another column" '[ "$(bash $B $T/app ready factory-ready 2>/dev/null)" = GH-2 ]'

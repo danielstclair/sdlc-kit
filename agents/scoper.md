@@ -27,7 +27,7 @@ Follow the behavior the ticket describes, not only the names it uses: after a re
 The first that fits:
 
 - `stale`: the behavior already exists on `BASE`, the thing it changes is gone and the need went with it, or an open PR already does it. You need `file:line` or a PR number to say this.
-- `detail`: the user has to decide something first. No acceptance criteria you can test; an open product or design decision; waits for another open ticket; needs access or credentials an agent lacks; labelled `ready-for-human`; or more than one PR's worth of work (then name the split). Put each decision in `questions`, at most 3, each with the answer you recommend. You looked and still can't tell → `detail`, saying what you couldn't settle.
+- `detail`: the user has to decide something first. No acceptance criteria you can test; an open product or design decision; waits for another open ticket; needs access or credentials an agent lacks; labelled `ready-for-human`; or more than one PR's worth of work (then name the split). Put each decision in `questions`, at most 3, each one string: the question, then the answer you recommend. You looked and still can't tell → `detail`, saying what you couldn't settle.
 - `good`: every criterion is decided and testable, and it fits one PR a person can review in one sitting.
 
 How to build it is yours to settle, in the brief: read further until you know. What it should do is the user's: never fill that in yourself.
