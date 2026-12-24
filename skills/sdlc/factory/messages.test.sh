@@ -36,6 +36,7 @@ case "$*" in
   "pr checks"*) case "$(cat "$T/checks")" in none) echo "no checks reported on the 'x' branch" >&2; exit 1 ;; down) echo "failed to connect to api.github.com" >&2; exit 1 ;; *) echo "[{\"bucket\":\"$(cat "$T/checks")\"}]" | jq -r "$filter" ;; esac ;;
   "pr merge"*) echo "$*" >> "$T/merges.log" ;;
   "api graphql"*enqueuePullRequest*) echo "$*" >> "$T/enqueued.log"; echo POSITION=3 ;;
+  "api graphql"*dequeuePullRequest*) [ ! -e "$T/stuck" ] || { echo "no permission" >&2; exit 1; }; echo "$*" >> "$T/dequeued.log" ;;
   "api graphql"*isInMergeQueue*) cat "$T/in-queue" ;;
   "api graphql"*) cat "$T/merge-queue" 2>/dev/null || true ;;
   "api repos/"*) echo squash ;;
@@ -202,7 +203,15 @@ check "other talk does not" 'rel GH-8 && says_out "^announced"'
 f on "$A" >/dev/null; f off >/dev/null
 check "a factory turned off waits for an announced release" '! f settle > $T/st && grep -q "still releasing GH-8" $T/st'
 rm -f "$H/mode"
+as s1 resume GH-8 "one more fix" >/dev/null
+check "a run sent back to work drops the countdown, not the word" '[ ! -e $H/release/GH-8 ] && as s1 claim >/dev/null && [ "$(report GH-8)" = "GH-8 ready, release asked for" ] && rel GH-8 && says_out "^announced"'
+cooking GH-9; f send GH-9 "fine, but do not release GH-8" >/dev/null
+check "a word about this run sent to another one counts" '! rel GH-8 && says_out "not sorted yet: \"fine, but" && ! as s1 intent GH-8 release "release GH-88" 2>/dev/null && as s1 intent GH-8 hold "do not release GH-8" >/dev/null && ! rel GH-8 && says_out "(hold)"'
+as s1 say GH-9 ok; asks GH-8 "now release it"; rel GH-8
 window_passes; checks pending
+rel GH-8; cp "$H/runs/GH-8.json" "$T/r8"; jq '.ended = 1' "$T/r8" > "$H/runs/GH-8.json"; f status >/dev/null
+check "a release waiting on a check is not archived" 'grep -q "^GH-8" $H/queue && says_out "checks: pending"'
+cp "$T/r8" "$H/runs/GH-8.json"
 check "a failing gate after the wait means a new wait" '! rel GH-8 && says_out "waiting GH-8 .*checks: pending" && checks pass && rel GH-8 && says_out "^announced" && merges 0'
 echo '{"words":"never merge","kind":"prohibition","actions":["merge"],"targets":["org/app"]}' | bash "$PLUGIN/skills/sdlc/asks.sh" add >/dev/null
 check "a recorded prohibition still holds" '! rel GH-8 && says_out "never merge" && ! rel GH-8 --now && says_out "never merge" && merges 0'
@@ -240,13 +249,23 @@ f status > "$T/st"
 check "it is not archived while it waits, and says so" 'grep -q "^GH-13 .*in the merge queue" $T/st && enqueued 1'
 echo false > "$T/in-queue"; f status >/dev/null
 check "kicked out: reported and put back" 'enqueued 2 && f messages GH-13 | grep -q "out of the merge queue: putting it back once"'
+f send GH-13 "stop that" >/dev/null; f status >/dev/null
+check "not while a message is unsorted" 'enqueued 2 && [ "$(run GH-13 .enqueued.tries)" = 2 ]'
+as s1 intent GH-13 answer "stop that" >/dev/null; as s1 say GH-13 ok
 f status >/dev/null; f status >/dev/null
 check "once, then it asks" 'enqueued 2 && [ "$(f messages GH-13 | grep -c "factory asks: GitHub took")" = 1 ] && [ "$(run GH-13 .enqueued)" = null ] && [ "$(stage GH-13)" = ready ]'
 awk -F'\t' -v OFS='\t' '$1 == "GH-13" { $3 = "factory" } 1' "$H/queue" > "$T/q" && mv "$T/q" "$H/queue"
 f automerge on >/dev/null; f merge >/dev/null
 check "the merge setting does not put it back again" 'enqueued 2'
-rel GH-13 --now; echo true > "$T/in-queue"; pr MERGED; f status >/dev/null
-check "merged by the queue: done" 'enqueued 3 && [ "$(stage GH-13)" = "done" ]'
+rel GH-13 --now; echo true > "$T/in-queue"
+f send GH-13 "wait, not yet" >/dev/null
+touch "$T/stuck"
+check "a hold that cannot take a PR out of the queue says so" '! as s1 intent GH-13 hold "wait, not yet" > $T/out && says_out "STILL IN THE MERGE QUEUE"'
+rm "$T/stuck"
+check "a hold takes it out of the queue" 'as s1 intent GH-13 hold "wait, not yet" > $T/out && says_out "out of the merge queue" && [ "$(wc -l < $T/dequeued.log | tr -d " ")" = 1 ] && f status >/dev/null && enqueued 3 && [ "$(run GH-13 .enqueued)" = null ]'
+as s1 say GH-13 ok
+rel GH-13 --now; pr MERGED; f status >/dev/null
+check "merged by the queue: done" 'enqueued 4 && [ "$(stage GH-13)" = "done" ]'
 pr OPEN; rm "$T/merge-queue"
 
 echo "# merge setting"
@@ -260,6 +279,10 @@ f send GH-14 "leave this one open" >/dev/null
 check "an unread message holds a merge" 'f merge | grep -q "waiting GH-14 .*not answered yet" && merges 2'
 as s1 intent GH-14 hold "leave this one open" >/dev/null; as s1 say GH-14 ok
 check "and so does a hold" 'f merge | grep -q "waiting GH-14 .*leave this one open" && merges 2'
+asks GH-14 "ok, release it now"; as s1 say GH-14 ok; as s1 merge > "$T/out"
+check "the merge setting leaves an asked-for release to its wait" 'says_out "waiting GH-14 .*asked for this release" && rel GH-14 && says_out "^announced" && as s1 merge > $T/out && says_out "^releasing GH-14 at" && merges 2'
+window_passes; as s1 merge > "$T/out"
+check "and merges it after" 'says_out "^merged GH-14" && merges 3'
 f automerge off >/dev/null
 
 echo "# guard"

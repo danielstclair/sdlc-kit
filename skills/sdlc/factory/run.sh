@@ -92,9 +92,10 @@ write_state() {
     [[ $key == GH-* ]] && url=$(git -C "$dir" remote get-url origin 2>/dev/null \
       | sed -nE "s#^.*github\.com[:/]([^/]+/[^/]+)\$#https://github.com/\1#p" | sed -E "s#\.git\$##; s#\$#/issues/${key#GH-}#")
     jq -n --arg key "$key" --arg dir "$dir" --arg batch "$batch" --arg url "$url" --arg stage "$(stage_of "$key")" --slurpfile r "$run" --slurpfile m "$H/messages.jsonl" \
+      --argjson releasing "$([ -e "$H/release/$key" ] && echo true || echo false)" \
       --argjson unanswered "$(unanswered "$key" && echo true || echo false)" \
       '{key: $key, dir: $dir, repo: ($dir | split("/") | last), batch: $batch, url: (if $url == "" then null else $url end)}
-        + ($r[0] // {}) + {stage: $stage, unanswered: $unanswered, messages: ([$m[] | select(.key == $key and .dir == $dir)] | .[-5:]),
+        + ($r[0] // {}) + {stage: $stage, unanswered: $unanswered, releasing: $releasing, messages: ([$m[] | select(.key == $key and .dir == $dir)] | .[-5:]),
           resume: (if $stage == "needs-you" or $stage == "failed" then "/sdlc tell \($key) \"<your answer>\"" else null end)}'
   done < "$H/queue" | jq -s --slurpfile hist "$H/history.jsonl" --argjson max "$(max)" --argjson clear_after "$CLEAR_AFTER" --argjson away "$(is_away && echo true || echo false)" --arg mode "$(mode)" \
       --argjson runner "$([ -n "$(active)" ] && echo true || echo false)" \
@@ -182,7 +183,7 @@ auto_clear() {
   local old
   write_state
   old=$(jq -r --arg t "$AUTO_CLEARED" --argjson after "$CLEAR_AFTER" '.now as $now | .tickets[]
-    | select((.stage as $s | $t | contains(" \($s) ")) and .ended != null and .enqueued == null and $now - (.closed // .ejected // .ended) > $after) | .key' "$H/state.json")
+    | select((.stage as $s | $t | contains(" \($s) ")) and .ended != null and .enqueued == null and (.releasing | not) and $now - (.closed // .ejected // .ended) > $after) | .key' "$H/state.json")
   [ -z "$old" ] || archive key "$old"
 }
 
@@ -398,6 +399,7 @@ resume_run() {
   if [ "$(mode)" = off ]; then [ "$(batch_of "$key")" != "$FACTORY" ] || set_batch "$key" "$RETRIED"
   elif ! attended "$key"; then set_batch "$key" "$FACTORY"; fi
   merge_run "$key" '.continue = true'
+  stop_countdown "$key"
   unstrike "$key"
   echo queued > "$H/stage/$key"
   write_state
@@ -909,7 +911,9 @@ merge() {
     pr=$(jq -r 'select(.enqueued == null and .ejected == null) | .handoff.pr // empty' "$H/runs/$key.json")
     [ -n "$pr" ] || continue
     if why=$(held "$key"); then echo "waiting $key $pr: $why"
-    elif unanswered "$key" || unanswered chef; then echo "waiting $key $pr: a message is not answered yet"
+    elif [ -e "$H/release/$key" ]; then continue
+    elif asked_to_release "$key"; then echo "waiting $key $pr: the user asked for this release: run release $key"
+    elif unanswered "$key" || unanswered chef || [ -n "$(unsorted_message "$key" "$(lapsed_at "$key")")" ]; then echo "waiting $key $pr: a message is not answered yet"
     elif head=$(mergeable_head "$pr"); then merge_head "$key" "$pr" "$head"
     else echo "waiting $key $pr: $head"; fi
   done

@@ -6,6 +6,8 @@
 # message acted on and when the wait announced for it is over (`due`, null while a check blocks the merge).
 WINDOW="${SDLC_FACTORY_RELEASE_WINDOW:-120}"
 QUEUE_GRACE="${SDLC_FACTORY_QUEUE_GRACE:-60}"
+CONCERNS='def concerns($k; $d): .from == "user" and ((.key == $k and .dir == $d) or .key == "chef"
+  or (.text | test("(^|[^A-Za-z0-9-])\($k)([^0-9]|$)"; "i")));'
 mkdir -p "$H/release"
 touch "$H/intents.jsonl"
 
@@ -35,29 +37,48 @@ forget_release() {
 }
 
 intent() {
-  local key=${1:-} kind=${2:-} quote=${3:-} message f
+  local key=${1:-} kind=${2:-} quote=${3:-} message run rc=0
   case "$kind" in release|hold|cancel|answer|unclear) ;; *) quote= ;; esac
   [ -n "$key" ] && [[ $quote == *[![:space:]]* ]] || { echo "usage: run.sh intent KEY|chef release|hold|cancel|answer|unclear \"<exact quote>\"" >&2; return 2; }
   [ "$key" = chef ] || in_queue "$key" || { echo "$key has no run" >&2; return 1; }
   [ "$key $kind" != "chef release" ] || { echo "name the run to release: one call for each" >&2; return 1; }
-  message=$(jq -sc --arg k "$key" --arg d "$(dir_of "$key")" --arg q "$quote" \
-    '[.[] | select(.from == "user" and ((.key == $k and .dir == $d) or .key == "chef") and (.text | contains($q)))] | last // empty' "$H/messages.jsonl")
-  [ -n "$message" ] || { echo "no message from the user to $key says that: quote it exactly" >&2; return 1; }
+  message=$(jq -sc --arg k "$key" --arg d "$(dir_of "$key")" --arg q "$quote" --arg intent "$kind" "$CONCERNS"'
+    [.[] | select(.from == "user" and (.text | contains($q)) and ($intent != "release" or concerns($k; $d)))] | last // empty' "$H/messages.jsonl")
+  [ -n "$message" ] || { echo "no message from the user about $key says that: quote it exactly" >&2; return 1; }
   record_intent "$key" "$(jq -r .id <<<"$message")" "$kind" "$quote"
   case "$kind" in
     release)
       asked_to_release "$key" || { echo "$key is not to be released: $(held "$key" || echo "that was said before the run last stopped, ask again")"; return 1; } ;;
     hold|cancel|unclear)
-      if [ "$key" != chef ]; then stop_countdown "$key"
-      else for f in "$H/release"/*; do [ ! -e "$f" ] || stop_countdown "$(basename "$f")"; done; fi ;;
+      for run in $([ "$key" = chef ] && cut -f1 "$H/queue" || echo "$key"); do
+        stop_countdown "$run"
+        [ -z "$(run_field "$run" enqueued)" ] || leave_queue "$run" || rc=1
+      done
+      write_state ;;
   esac
   echo "$key $kind, from: $(jq -c .text <<<"$message")"
+  return $rc
 }
 
+leave_queue() {
+  local pr id out
+  pr=$(pr_of "$1")
+  id=$(gh pr view "$pr" --json id --jq .id 2>/dev/null)
+  if out=$(gh api graphql -f query='mutation($id:ID!){dequeuePullRequest(input:{id:$id}){mergeQueueEntry{id}}}' -f id="$id" 2>&1); then
+    merge_run "$1" '.enqueued = null | .ejected = now'
+    echo "$1 is out of the merge queue"
+  else
+    echo "$1 IS STILL IN THE MERGE QUEUE and may merge: take $pr out on GitHub ($out)"
+    return 1
+  fi
+}
+
+lapsed_at() { jq -s --arg k "$1" 'map(select(.key == $k and .intent == "lapsed").id) | max // 0' "$H/intents.jsonl"; }
+
 unsorted_message() {
-  jq -rn --slurpfile m "$H/messages.jsonl" --slurpfile i "$H/intents.jsonl" --arg k "$1" --arg d "$(dir_of "$1")" --argjson since "$2" \
-    '($i | map(.id)) as $sorted
-    | [$m[] | select(.from == "user" and ((.key == $k and .dir == $d) or .key == "chef"))
+  jq -rn --slurpfile m "$H/messages.jsonl" --slurpfile i "$H/intents.jsonl" --arg k "$1" --arg d "$(dir_of "$1")" --argjson since "$2" "$CONCERNS"'
+    ($i | map(.id)) as $sorted
+    | [$m[] | select(concerns($k; $d))
         | .id |= (sub("^0+(?=.)"; "") | tonumber) | .id as $id | select($id > $since and ($sorted | index($id) | not))][0] // empty
     | .text | tojson'
 }
@@ -146,6 +167,7 @@ check_queue() {
   [ $(($(date +%s) - at)) -ge "$QUEUE_GRACE" ] || return 0
   [ "$(gh api graphql -f query='query($u:URI!){resource(url:$u){... on PullRequest{isInMergeQueue}}}' -f u="$pr" \
     --jq .data.resource.isInMergeQueue 2>/dev/null)" = false ] || return 0
+  [ -z "$(unsorted_message "$key" "$(lapsed_at "$key")")" ] || return 0
   mkdir "$H/release/.$key.$at" 2>/dev/null || return 0
   if [ "$tries" -ge 2 ]; then why="it was put back once already"
   elif why=$(held "$key"); then :
