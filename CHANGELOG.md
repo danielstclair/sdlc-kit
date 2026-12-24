@@ -4,6 +4,14 @@ All notable changes to sdlc-kit. Format follows [Keep a Changelog](https://keepa
 
 ## Unreleased
 
+## 0.33.0 - 2026-12-24
+
+### Added
+- A GitHub Pages quickstart and topic guides, with interface tables for every skill and a separate factory command reference. Find it under **Docs** on the landing page.
+
+### Changed
+- The site's "Which skill?" section starts with `/sdlc` and what to type after it, how to set up a repo and switch guards, then groups the single-step skills. It and the README table now cover `/sdlc pick` and `/sdlc on`.
+
 ## 0.32.0 - 2026-12-23
 
 ### Added
