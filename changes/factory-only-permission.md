@@ -5,3 +5,7 @@
 ### Changed
 
 - A run of the switched-on factory can no longer push what your recorded asks forbid, nor change those asks, whatever the guard switches say.
+
+### Fixed
+
+- Two factory commands running at the same moment could both hold its lock, and one of them lost what it wrote.

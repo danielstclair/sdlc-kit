@@ -139,7 +139,7 @@ lock() {
   while :; do
     if mkdir "$H/lock" 2>/dev/null; then echo $$ > "$H/lock/pid"; return; fi
     holder=$(cat "$H/lock/pid" 2>/dev/null)
-    if { [ -n "$holder" ] && ! alive "$holder"; } || { [ -z "$holder" ] && [ $(($(date +%s) - $(mtime "$H/lock"))) -gt 10 ]; }; then
+    if { [ -n "$holder" ] && ! alive "$holder" && [ "$(cat "$H/lock/pid" 2>/dev/null)" = "$holder" ]; } || { [ -z "$holder" ] && [ $(($(date +%s) - $(mtime "$H/lock"))) -gt 10 ]; }; then
       rm -rf "$H/lock"; continue
     fi
     sleep 0.1
