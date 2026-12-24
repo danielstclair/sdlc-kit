@@ -172,6 +172,22 @@ nav .links a:hover { color: var(--text); text-decoration: none; }
   color: var(--gate); font: 13px var(--mono);
 }
 
+.cmd-name { font-family: var(--mono); color: var(--auto); }
+.start { margin-top: 36px; background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); }
+.start-row { display: grid; grid-template-columns: 190px 310px 1fr; gap: 24px; align-items: center; padding: 18px 24px; }
+.start-row + .start-row { border-top: 1px solid var(--line); }
+.start-row h3 { margin: 0; font-size: 16px; }
+.start-row .copy { justify-content: space-between; text-align: left; }
+.start-row .copy b { color: var(--auto); }
+.start-row p { margin: 0; font-size: 15px; color: var(--muted); }
+.start code, .start-note code { white-space: nowrap; }
+.start-note { margin: 18px 0 0; font-size: 14px; }
+.direct-title { margin: 64px 0 8px; font-size: 24px; }
+.direct-lede { margin: 0; }
+.skills .group { grid-column: 1 / -1; margin: 16px 0 0; font: 600 13px var(--mono); color: var(--muted); }
+.direct-lede + .grid.skills { margin-top: 12px; }
+@media (max-width: 900px) { .start-row { grid-template-columns: minmax(0, 1fr); gap: 10px; } }
+
 .grid { display: grid; gap: 16px; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); margin-top: 40px; }
 .card {
   background: var(--card); border: 1px solid var(--line); border-radius: var(--radius);
@@ -436,25 +452,46 @@ footer .wrap { display: flex; justify-content: space-between; gap: 16px; flex-wr
 <section id="skills">
   <div class="wrap">
     <div class="eyebrow">Which skill?</div>
-    <h2>Start from what you have.</h2>
-    <p class="lede">Every skill fills in its own arguments when you leave them out, using the current branch's ticket or PR. Click a card to see what it does.</p>
-    <div class="grid skills reveal">
-      <div class="card">
-        <button class="card-toggle" aria-expanded="false"><span class="q">An idea or a ticket, and you want a PR</span><span class="cmd">/sdlc</span><span class="blurb">The full pipeline above.</span><span class="plus" aria-hidden="true">+</span></button>
-        <div class="more"><div><p>The whole pipeline in one command. You approve the ticket preview once. It then implements in a fresh worktree, opens the PR, and fixes CI and review feedback for up to 3 rounds without asking. It ends with the ticket In Review and a report listing anything that needs you.</p></div></div>
+    <h2>Start with <span class="cmd-name">/sdlc</span>.</h2>
+    <p class="lede">It's the one command to learn. What you type after it decides what happens.</p>
+    <div class="start reveal">
+      <div class="start-row">
+        <h3>An idea</h3>
+        <button class="copy" data-copy='/sdlc "Add &lt;behavior&gt; to &lt;component&gt;. Done when &lt;result&gt;."'><b>/sdlc "Add … Done when …"</b><span class="hint">copy</span></button>
+        <p>Drafts the ticket for you to approve, then builds it and opens the PR.</p>
       </div>
-      <div class="card">
-        <button class="card-toggle" aria-expanded="false"><span class="q">Several tickets, maybe across repos</span><span class="cmd">/sdlc KEY KEY…</span><span class="blurb">Factory mode: parallel runs with a live dashboard.</span><span class="plus" aria-hidden="true">+</span></button>
-        <div class="more"><div><p>Queues tickets from any number of repos behind one machine-wide limit. You approve every preview up front. Each ticket then runs as a background cook, and an expediter checks each PR against its ticket. A live dashboard shows where every run is. Add <code>--away</code> to leave it running without waiting on you, or give one Jira epic key to run its open tickets. Factory mode only starts when you type the tickets yourself.</p></div></div>
+      <div class="start-row">
+        <h3>A ticket</h3>
+        <button class="copy" data-copy='/sdlc PROJ-123'><b>/sdlc PROJ-123</b><span class="hint">copy</span></button>
+        <p>Checks the ticket, then builds it. A markdown file works too: <code>/sdlc @ticket.md</code>. If a run stopped, the same command resumes it.</p>
       </div>
-      <div class="card">
-        <button class="card-toggle" aria-expanded="false"><span class="q">One task, minimum back-and-forth</span><span class="cmd">/sdlc chain</span><span class="blurb">Skip The Chatter: picks and chains skills for you.</span><span class="plus" aria-hidden="true">+</span></button>
-        <div class="more"><div><p>Describe one task in plain words. When <code>sdlc</code>, <code>agent-team</code> or <code>create-ticket</code> fits the whole task, it hands off to that skill, which keeps its own approval step. Otherwise it chains the skills that do the job and gives each forked step the cheapest model that can handle it. After one approval it runs the chain unattended under the same guard as factory runs, and asks again only if the scope changes. It logs every step's token use, so you can compare it with a plain <code>/sdlc</code> run. Chain mode is part of <code>/sdlc</code>, the one front door, and only runs when you type it; <code>/stc-mode</code> is a deprecated alias.</p></div></div>
+      <div class="start-row">
+        <h3>Several tickets to run now</h3>
+        <button class="copy" data-copy='/sdlc PROJ-1 PROJ-2'><b>/sdlc PROJ-1 PROJ-2</b><span class="hint">copy</span></button>
+        <p>Runs them in parallel, one PR each. You approve any previews up front. Add <code>--away</code> if you are leaving.</p>
       </div>
-      <div class="card">
-        <button class="card-toggle" aria-expanded="false"><span class="q">Research, a spike, or work with no ticket or PR</span><span class="cmd">/sdlc or /agent-team</span><span class="blurb">A brigade of agents, with check-ins or fully away.</span><span class="plus" aria-hidden="true">+</span></button>
-        <div class="more"><div><p>For research, a spike, or work that needs no ticket or PR. Your session acts as chef and hands slices to a tester, implementer, verifier, prover, consultant and scout. After the verifier passes, the prover runs the change the way a user would. It checks in at findings, plan, scope change and done, or runs unattended with <code>--away</code>. Its away guard covers only the session that started it, so your other sessions in the same repo work as normal.</p></div></div>
+      <div class="start-row">
+        <h3>A backlog to work through</h3>
+        <button class="copy" data-copy='/sdlc pick'><b>/sdlc pick</b><span class="hint">copy</span></button>
+        <p>Checks open tickets against the code and labels the ones you choose. Then <code>/sdlc on</code> runs them in the background until you type <code>/sdlc off</code>. Claude Code only.</p>
       </div>
+      <div class="start-row">
+        <h3>A job that takes several skills</h3>
+        <button class="copy" data-copy='/sdlc chain &lt;task&gt;'><b>/sdlc chain &lt;task&gt;</b><span class="hint">copy</span></button>
+        <p>For example, "address the review on PR 42, then get CI green". Picks the skills, asks you once, then runs them.</p>
+      </div>
+      <div class="start-row">
+        <h3>A question to investigate</h3>
+        <button class="copy" data-copy='/sdlc "Find out why &lt;symptom&gt; happens"'><b>/sdlc "Find out why …"</b><span class="hint">copy</span></button>
+        <p>Research needs no ticket or PR, so this goes to <code>agent-team</code>, which checks in with you as it learns.</p>
+      </div>
+    </div>
+    <p class="muted start-note">Commands are shown by their short names. In Claude Code the full name is <code>/sdlc-kit:sdlc</code>, and the other skills follow the same pattern. In Codex, pick the skill from the <code>$</code> picker.</p>
+
+    <h3 class="direct-title">Or run one step yourself</h3>
+    <p class="muted direct-lede"><code>/sdlc</code> runs many of these for you. Call one directly when you only need that part. Click a card for details.</p>
+    <div class="grid skills">
+      <h4 class="group">Tickets</h4>
       <div class="card">
         <button class="card-toggle" aria-expanded="false"><span class="q">A ticket to write for someone else</span><span class="cmd">/create-ticket</span><span class="blurb">Agent-ready, labeled for agent or human.</span><span class="plus" aria-hidden="true">+</span></button>
         <div class="more"><div><p>Writes or updates a local markdown, Jira, Linear, GitHub or Sous ticket that another agent could pick up cold: context, testable acceptance criteria, a test plan and file pointers. It first checks whether the work is already built, was rejected before, or whether the bug actually reproduces. Then it labels the ticket ready-for-agent or ready-for-human.</p></div></div>
@@ -463,6 +500,7 @@ footer .wrap { display: flex; justify-content: space-between; gap: 16px; flex-wr
         <button class="card-toggle" aria-expanded="false"><span class="q">A ticket you want summarized</span><span class="cmd">/fetch-ticket</span><span class="blurb">The ticket, distilled into your session.</span><span class="plus" aria-hidden="true">+</span></button>
         <div class="more"><div><p>Fetches one local markdown, Jira, Linear, GitHub or Sous ticket and brings its summary, acceptance criteria, comments and links into the conversation. It only reads. <code>implement</code> uses it under the hood with <code>--start</code>, which also moves a ticket that hasn't been started to In Progress.</p></div></div>
       </div>
+      <h4 class="group">Code</h4>
       <div class="card">
         <button class="card-toggle" aria-expanded="false"><span class="q">A ticket you want to code yourself</span><span class="cmd">/implement → /deliver</span><span class="blurb">Same steps, with your plan gate.</span><span class="plus" aria-hidden="true">+</span></button>
         <div class="more"><div><p><code>implement</code> takes a ticket to a local commit: fetch, branch, a plan you approve, test-first code, a self-review backed by evidence, and a black-box proof. <code>deliver</code> runs the repo's tests, lint and typecheck, reviews the diff, then commits, pushes, opens the PR and hands it to <code>check-pr</code>. Add <code>--worktree</code> to keep your main checkout untouched.</p></div></div>
@@ -472,6 +510,11 @@ footer .wrap { display: flex; justify-content: space-between; gap: 16px; flex-wr
         <div class="more"><div><p>A fresh prover agent exercises the change the way it will be used, without seeing how it was built. It first looks for how the repo already verifies changes: a verification skill, the docs, scripts, CI and recent PRs' test plans. Then it drives the change: a Playwright spec with video for UI, a dry run for workflows, a local server or an approved QA deploy for APIs. Videos, logs and the script it ran land in an evidence folder. A change with nothing to observe gets an honest "no proof" instead of a weak one. A passing spec that guards an uncovered, costly-to-break flow is added to the repo's e2e suite. <code>implement</code> and <code>agent-team</code> run it for you.</p></div></div>
       </div>
       <div class="card">
+        <button class="card-toggle" aria-expanded="false"><span class="q">A diff to review</span><span class="cmd">/review [quick|standard|deep]</span><span class="blurb">Correctness, standards, spec, security.</span><span class="plus" aria-hidden="true">+</span></button>
+        <div class="more"><div><p>Reviews a diff at three depths. <b>quick</b> checks correctness. <b>standard</b> adds the repo's standards and the ticket's spec, and verifies each finding. <b>deep</b> adds security, blast radius and extra lenses. <code>--focus</code> adds a lens such as performance or accessibility, <code>--comment</code> drafts a pending GitHub review that only you see until you submit it, and <code>--fix</code> hands findings to <code>implement</code>.</p></div></div>
+      </div>
+      <h4 class="group">Pull requests</h4>
+      <div class="card">
         <button class="card-toggle" aria-expanded="false"><span class="q">A PR with red CI</span><span class="cmd">/check-pr</span><span class="blurb">Watches CI and fixes failures.</span><span class="plus" aria-hidden="true">+</span></button>
         <div class="more"><div><p>Watches a PR's CI until it's green. It fixes failures the diff caused using the project's own tooling, escalating from Sonnet to Opus when a fix doesn't hold. It reports failures the diff didn't cause without touching them. Works with any GitHub repo and CI provider, and passes open review comments to <code>pr-feedback</code>.</p></div></div>
       </div>
@@ -480,16 +523,17 @@ footer .wrap { display: flex; justify-content: space-between; gap: 16px; flex-wr
         <div class="more"><div><p>Collects unresolved review comments from bots and humans and checks each one against the code before acting on it. You approve once, on a table of verdicts, when a human commented; bot-only feedback applies the defaults. Approved fixes go through <code>implement</code>, then it pushes and replies on the PR.</p></div></div>
       </div>
       <div class="card">
-        <button class="card-toggle" aria-expanded="false"><span class="q">A diff to review</span><span class="cmd">/review [quick|standard|deep]</span><span class="blurb">Correctness, standards, spec, security.</span><span class="plus" aria-hidden="true">+</span></button>
-        <div class="more"><div><p>Reviews a diff at three depths. <b>quick</b> checks correctness. <b>standard</b> adds the repo's standards and the ticket's spec, and verifies each finding. <b>deep</b> adds security, blast radius and extra lenses. <code>--focus</code> adds a lens such as performance or accessibility, <code>--comment</code> drafts a pending GitHub review that only you see until you submit it, and <code>--fix</code> hands findings to <code>implement</code>.</p></div></div>
-      </div>
-      <div class="card">
         <button class="card-toggle" aria-expanded="false"><span class="q">Someone else's PR, before you read it</span><span class="cmd">/pre-review</span><span class="blurb">A first pass and a review brief for Sous.</span><span class="plus" aria-hidden="true">+</span></button>
         <div class="more"><div><p>Makes a headless first pass over a pull request for the Sous app. It marks each file focus, skim or skip, drafts line comments for real problems, and saves a review brief. It never submits a review, and on high-risk PRs it suggests running <code>review deep</code>.</p></div></div>
       </div>
       <div class="card">
         <button class="card-toggle" aria-expanded="false"><span class="q">Green, approved PRs</span><span class="cmd">/release</span><span class="blurb">Merge, then watch prod.</span><span class="plus" aria-hidden="true">+</span></button>
         <div class="more"><div><p>Takes one PR, several, or <code>--ready</code> for all of yours that are ready. It first reviews only the commits that haven't been reviewed yet; high-severity findings block, the rest go to a follow-up issue. <code>--no-review</code> skips that when you ask for it. Then it merges through the merge queue or a squash, stacked PRs in order, and watches post-merge CI/CD and the app's Grafana signals. If everything holds, it moves the tickets to done. On a regression it reports what it saw and offers an investigation or a Slack draft. Only runs when you ask for a release or merge.</p></div></div>
+      </div>
+      <h4 class="group">No ticket needed</h4>
+      <div class="card">
+        <button class="card-toggle" aria-expanded="false"><span class="q">Research, a spike, or work with no ticket or PR</span><span class="cmd">/agent-team</span><span class="blurb">A brigade of agents, with check-ins or fully away.</span><span class="plus" aria-hidden="true">+</span></button>
+        <div class="more"><div><p>For research, a spike, or work that needs no ticket or PR. Your session acts as chef and hands slices to a tester, implementer, verifier, prover, consultant and scout. After the verifier passes, the prover runs the change the way a user would. It checks in at findings, plan, scope change and done, or runs unattended with <code>--away</code>. Its away guard covers only the session that started it, so your other sessions in the same repo work as normal.</p></div></div>
       </div>
       <div class="card">
         <button class="card-toggle" aria-expanded="false"><span class="q">Does the app hold up in use?</span><span class="cmd">/taste-test</span><span class="blurb">Map every journey, find the broken branches.</span><span class="plus" aria-hidden="true">+</span></button>
@@ -500,6 +544,7 @@ footer .wrap { display: flex; justify-content: space-between; gap: 16px; flex-wr
         <div class="more"><div><p>Looks across review requests, your PRs, assigned issues, factory runs, Sous tasks and planning files, and picks at most three things to work on now. It's read-only and runs unattended, so it's safe to run any time.</p></div></div>
       </div>
     </div>
+    <p class="muted start-note"><code>implement</code>, <code>fetch-ticket</code>, <code>check-pr</code>, <code>pr-feedback</code> and <code>release</code> use the current branch's ticket or PR when you don't name one.</p>
   </div>
 </section>
 

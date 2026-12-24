@@ -51,6 +51,7 @@ Demo: coming soon. Until then, see what the black-box proof step produces in [`p
 |---|---|
 | a ticket, a description or an `@file`, and you want a PR | `/sdlc-kit:sdlc <KEY \| "description" \| @file>` |
 | several tickets, maybe across repos | `/sdlc-kit:sdlc KEY KEY…` (factory mode) |
+| a backlog to work through in the background | `/sdlc-kit:sdlc pick` to choose tickets, then `/sdlc-kit:sdlc on` to run them until `/sdlc-kit:sdlc off` (Claude Code only) |
 | a task in plain words, and you don't want to pick the skill | `/sdlc-kit:sdlc chain <task>` |
 | research, a spike, or work that needs no ticket or PR | `/sdlc-kit:sdlc <task>` hands it to `agent-team`, or call `/sdlc-kit:agent-team` directly |
 | a ticket to write up for someone else | `/sdlc-kit:create-ticket` |
