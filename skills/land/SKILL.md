@@ -33,13 +33,13 @@ Per clean PR, in order:
 2. `bash $LAND gate <N>` in the background: it runs the repo's own checks on that commit and waits for GitHub's.
 3. `ready <head>` → load `sdlc-kit:release` with this PR ([one at a time](../release/SKILL.md#unattended)). Merged → `bash $LAND finish <N>`.
 
-Anything else `sync` or `gate` print:
+Anything else a call prints:
 
 | Line | Do |
 |---|---|
 | `conflict: <files>` | resolve as in [`deliver`](../deliver/SKILL.md) step 2, commit, push, back to step 2 for a round. Both sides changed the same behavior in ways that can't both hold → `git -C <dir> merge --abort` and leave the PR out |
 | `sync: …`, `push: …` | do that step again, then `gate` (`round` when it printed the line) |
-| `retry: …` | wait a minute, then the same call again |
+| `retry: …` | wait a minute, then the same call again; after a third one from `start`, leave the PR out and say so |
 | `merged: …` | `bash $LAND finish <N>` |
 | `review: …` | back to step 2 |
 | `checks: …` | fix the failure as `implement` review mode does, commit, push, back to step 2 |

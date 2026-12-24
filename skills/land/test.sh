@@ -16,6 +16,7 @@ cat > "$T/bin/gh" <<'EOF'
 #!/usr/bin/env bash
 filter=. prev=
 for a in "$@"; do [ "$prev" != --jq ] || filter=$a; prev=$a; done
+[ ! -f "$T/down" ] || ! grep -q "^$(cat "$T/down")" <<<"$*" || { rm "$T/down"; exit 1; }
 origin() { git --git-dir "$T/remotes/org/app.git" "$@"; }
 case "$*" in
   "pr view "*) jq --arg h "$(origin rev-parse "b$3" 2>/dev/null)" --arg b "b$3" '{state: "OPEN", headRefName: $b, baseRefName: "main", headRefOid: $h, isCrossRepository: false} + .' "$T/pr/$3" | jq -r "$filter" ;;
@@ -169,6 +170,33 @@ mv "$(wt 12)" "$T/aside"
 check "merged is seen without the checkout too" 'grep -q "^merged: " <<<"$(start 12)"'
 mv "$T/aside" "$(wt 12)"
 check "the checkout goes" 'land finish 12 >/dev/null && [ ! -d $(wt 12) ]'
+
+echo "# starting is safe to interrupt and to repeat"
+stop_it() { jq '.stop = "too many rounds"' "$SDLC_KIT_HOME/land/org_app_$1.json" > "$T/s" && cp "$T/s" "$SDLC_KIT_HOME/land/org_app_$1.json"; }
+state_of() { jq -r "$2" "$SDLC_KIT_HOME/land/org_app_$1.json"; }
+pr 14
+for call in "pr view" "api"; do
+  echo "$call" > "$T/down"
+  check "GitHub not answering a first start ($call) is no stop" 'grep -q "^retry: " <<<"$(start 14)"'
+done
+app worktree add -q --detach "$T/ext"; mv "$T/ext" "$T/away"
+start 14 >/dev/null
+mv "$T/away" "$T/ext"
+check "a worktree whose folder is away for a while stays registered" 'git -C "$T/ext" status >/dev/null 2>&1'
+echo "pr view" > "$T/down"
+check "nor is it a stop later" 'grep -q "^retry: " <<<"$(land gate 14)" && [ "$(state_of 14 .stop)" = null ]'
+reviewed 14; found </dev/null | round 14 >/dev/null; main_moves; land sync 14 >/dev/null; stop_it 14
+check "a stopped PR starts over from the base merge it had not pushed" '[ "$(start 14 | jq -c "[.round, .next]")" = "[0,\"push\"]" ]'
+pr 15; start 15 >/dev/null; reviewed 15; found </dev/null | round 15 >/dev/null; main_moves f15; land sync 15 >/dev/null; stop_it 15
+check "and from an unfinished one" '[ "$(start 15 | jq -r .next)" = conflict ]'
+pr 16; app worktree add -q -b b16 "$T/mine16" origin/b16
+GIT_SEQUENCE_EDITOR='sed -i.bak s/^pick/edit/' git -C "$T/mine16" rebase -q -i HEAD~1 2>/dev/null
+check "a branch in the middle of a rebase elsewhere is left alone" 'grep -q "^stop: cannot check out" <<<"$(start 16)" && [ ! -e "$(wt 16)" ] && [ ! -e $SDLC_KIT_HOME/land/org_app_16.json ]'
+pr 17; start 17 >/dev/null; reviewed 17; bug "keep me" | found | round 17 >/dev/null; stop_it 17; rm -rf "$(wt 17)"
+git -C "$T/app" worktree prune; app worktree add -q -b mine "$(wt 17)"
+check "a refused start keeps what was known" 'grep -q "^stop: cannot check out" <<<"$(start 17)" && [ "$(state_of 17 ".findings[0].issue")" = "keep me" ] && [ "$(state_of 17 .stop)" = "too many rounds" ]'
+echo '{"state":"MERGED"}' > "$T/pr/17"
+check "another branch's folder is never removed" 'grep -q "^kept " <<<"$(land finish 17)" && [ -d "$(wt 17)" ]'
 
 echo
 [ "$fails" -eq 0 ] && echo "all passed" || echo "$fails failed"
