@@ -12,14 +12,17 @@
 # Markers live outside .git. Away and stc-mode runs get the full checks below too.
 # Each check belongs to a named guard (merge, pr, push, rebase, files, rules) that guards/guards.sh switches on or off;
 # a run can't switch its own guards off.
-# Every denial is appended to /tmp/sdlc-guard/<KEY>.denied so `run.sh finish` can name it.
+# Runs the switched-on factory queued are also held to the user's asks, whatever the switches say: see hold.sh.
+# Every denial but one that asks for another form of a push is appended to /tmp/sdlc-guard/<KEY>.denied so `run.sh finish` can name it.
 # Workers run under the parent session's settings, so the target repo's own .claude/settings.json
 # Bash deny/ask rules are enforced here (`git -C x commit` counts as `git commit`); with <KEY>.away (factory away mode)
 # an ask rule denies instead, so no run waits on a human.
 # ponytail: Bash writes to .env* (redirects, cp) are not caught; only Edit/Write are.
 
 set -uo pipefail
-. "$(dirname "$0")/lib.sh"
+HOLD_DIR="$(cd "$(dirname "$0")" && pwd)"
+. "$HOLD_DIR/lib.sh"
+. "$HOLD_DIR/hold.sh"
 
 runtime="${1:-claude}"
 if [ "$runtime" = codex-probe ]; then
@@ -83,7 +86,7 @@ mark="$G/${key:-none}"
 GIT_OPTS='git( +-[^ ;&|]+( +[^- ;&|][^ ;&|]*)?)*'
 
 decide() {
-  [ "$1" = deny ] && echo "guard: $2" >> "$mark.denied"
+  [ "$1" = deny ] && [ -n "$mark" ] && echo "guard: $2" >> "$mark.denied"
   if [ "$runtime" = agy ]; then
     jq -cn --arg d "$1" --arg r "sdlc guard: $2. $3" '{decision:$d,reason:$r}'
   else
@@ -102,6 +105,8 @@ on_base_branch() { case "$(git -C "$dir" rev-parse --abbrev-ref HEAD 2>/dev/null
 stages_env_file() {
   grep -oE "$GIT_OPTS +add[[:space:]][^;&|]*" <<<"$cmd" | grep -oE "(^|[[:space:]/\"'])\.env[^[:space:]\"';&|]*" | grep -qvE '\.(example|sample|template|dist)$'
 }
+
+[ "$tool" != Bash ] || hold_to_asks
 
 if [ ! -f "$mark.unattended" ]; then
   factory="$(repo_marker "$dir" 'factory-*.run' "$session")"
