@@ -40,7 +40,7 @@ f intake "LOCAL-1@$T/app" >/dev/null; f claim --factory >/dev/null
 
 echo "# before the exception"
 check "the run is under the rule like everyone" '! may push org/app@LOCAL-1 && grep -q "  prohibited$" $T/out'
-check "and the hook leaves pushes to the guard switches" '! denied "git push origin HEAD:elsewhere"'
+check "so the hook stops its pushes, and nothing else" 'denied "git push origin HEAD" && ! denied "gh pr merge 5" && ! denied "git status"'
 
 echo "# recording it"
 words="Exception for factory runs only: they may push their own branches"
@@ -60,21 +60,26 @@ check "not a merge or a release" '! may merge org/app#1 && ! may publish org/app
 B=$(rule "never push on Fridays")
 check "another rule still blocks" '! may push org/app@LOCAL-1'
 asks withdraw "$B" --evidence test >/dev/null
-rm "$G/LOCAL-1.switch"
-check "nor a run the switched-on factory did not start" '! may push org/app@LOCAL-1'
-touch "$G/LOCAL-1.switch"
 mkdir "$T/broken"; cp "$H/queue" "$T/broken/"
 check "no answer from the factory is a no" '! SDLC_FACTORY_HOME=$T/broken/none may push org/app@LOCAL-1'
 
 echo "# the hook holds the run to it, guards off"
-for c in "git push -u origin HEAD" "git -C $T/wt1 push origin LOCAL-1" "git push origin HEAD:LOCAL-1 2>&1" "git push -q -u origin HEAD && echo done"; do
-  check "allows: ${c/$T/…}" '! denied "$c"'
+heredoc() { printf "%s <<'EOF'\n%s\nEOF" "$1" "$2"; }
+for c in "git push -u origin HEAD" "git -C $T/wt1 push origin LOCAL-1" "git push origin HEAD:LOCAL-1 2>&1" "git push -q -u origin HEAD && echo done" "cd $T/wt1 && git push -u origin HEAD 2>&1 | tail -3" \
+  "git add a && git commit -qm x && git push -u origin HEAD" "git checkout -q main; git push origin HEAD:LOCAL-1" "git commit -m 'Explain when git push is refused'" "grep -rn 'gh pr merge' skills" \
+  "git --no-pager stash push -m x" "gh pr view 5" "gh api repos/org/app/git/refs/heads/main" "gh run list" "bash /x/asks.sh check push org/app@LOCAL-1" \
+  "$(heredoc "git commit -F -" "Say that git push origin main is refused")" "$(heredoc "gh pr create --body-file -" "Never gh pr merge or gh workflow run here")"; do
+  check "allows: ${c//$T/…}" '! denied "$c"'
 done
 for c in "git push origin main" "git push origin HEAD:main" "git push origin HEAD:LOCAL-2" "git push --all" "git push --force origin LOCAL-1" "git push origin LOCAL-1 LOCAL-2" "git push" \
-  "git push origin HEAD && git push origin HEAD:main" "gh pr merge 5" "bash /x/release/merge.sh org/app 5 --head abc" "gh api -X PUT repos/org/app/pulls/5/merge" \
-  "gh api graphql -f query='mutation{mergePullRequest(input:{})}'" "gh workflow enable ci.yml" "gh workflow run ci.yml" "gh api -X PUT repos/org/app/actions/workflows/1/enable" \
+  "git push; echo done" "(git push)" "git push&&echo x" "bash -c 'git push origin main'" "git push origin HEAD && git push origin HEAD:main" \
+  "git -C $T/wt1 status && git -C $T/app push origin HEAD" "git status && cd $T/app && git push origin HEAD" "git -C $T/wt1 push origin HEAD; git -C $T/wt2 push origin HEAD" \
+  "git checkout -q main && git merge LOCAL-1 && git push origin HEAD" "git switch -c other && git push -u origin HEAD" "(cd $T/wt1 && ls); git push origin HEAD" \
+  "gh pr merge 5" "gh pr -R org/app merge 5 --squash" "gh pr merge 5 -R org/app" "bash /x/release/merge.sh org/app 5 --head abc" "gh api -X PUT repos/org/app/pulls/5/merge" \
+  "gh api repos/org/app/merges -f base=main -f head=LOCAL-1" "gh api -X PATCH repos/org/app/git/refs/heads/main -f sha=abc" "gh api graphql -f query='mutation{mergePullRequest(input:{})}'" \
+  "gh workflow enable ci.yml" "gh workflow run ci.yml" "gh run rerun 7" "gh api -X POST repos/org/app/actions/runs/1/rerun" "gh api -X PUT repos/org/app/actions/workflows/1/enable" \
   "bash /x/asks.sh allow $A merge org/app#1 --evidence y" "bash '/x/asks.sh' withdraw $A --evidence y" "bash /x/asks.sh except-factory $A --evidence y"; do
-  check "denies: $c" 'denied "$c"'
+  check "denies: ${c//$T/…}" 'denied "$c"'
 done
 git -C "$T/wt1" push -q -u origin LOCAL-1
 check "a bare push is fine once the branch tracks itself" '! denied "git push"'
@@ -82,12 +87,24 @@ check "from the main checkout only the run's worktree may be pushed" 'denied "gi
 check "the run may close asks of its own ledger" '! denied "bash /x/asks.sh satisfy A1 --ledger sdlc-LOCAL-1 --evidence y"'
 check "the user's session in the same repo is untouched" '! denied "git push origin main" $T/app mine && ! denied "gh pr merge 5" $T/app mine'
 
+asks allow "$A" push org/app@LOCAL-1 --evidence "push it" >/dev/null
+check "a yes from the user for this branch loosens nothing else" 'denied "git push origin main" && denied "gh pr merge 5" && ! denied "git push origin HEAD"'
+echo '{' > "$SDLC_KIT_HOME/asks/broken.json"
+check "a ledger that cannot be read stops it" 'denied "git push origin HEAD"'
+rm "$SDLC_KIT_HOME/asks/broken.json"
 f enqueue "LOCAL-2@$T/app" >/dev/null; f claim >/dev/null
 check "a batch the user typed is no such run, and not held to it" '[ -f $G/LOCAL-2.unattended ] && ! may push org/app@LOCAL-2 LOCAL-2 && ! denied "git push origin HEAD:x" $T/wt2 && ! denied "bash /x/asks.sh allow $A push org/app@LOCAL-2 --evidence y" $T/wt2'
 
+echo $$ > "$H/recheck.pid"; echo ready > "$H/stage/LOCAL-2"
+check "not in a recheck either" '! may push org/app@LOCAL-2 LOCAL-2'
+rm "$H/recheck.pid"
+
 echo "# taking it back"
+asks withdraw "$A" --evidence test >/dev/null
+A=$(rule "Do not push, open a pull request, or merge unless I ask")
+asks except-factory "$A" --evidence "$words" >/dev/null
 asks except-factory "$A" off --evidence "no more" >/dev/null
-check "the run is under the rule again" '! may push org/app@LOCAL-1 && grep -q "  prohibited$" $T/out'
+check "the run is under the rule again" '! may push org/app@LOCAL-1 && grep -q "  prohibited$" $T/out && denied "git push origin HEAD"'
 asks except-factory "$A" --evidence "$words" >/dev/null
 f cancel LOCAL-1 >/dev/null
 check "a run that ended may push no more" '! may push org/app@LOCAL-1'

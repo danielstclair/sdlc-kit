@@ -164,7 +164,7 @@ case "$cmd" in
         | . + {ledger: $l}
         | .states = ([.conditions[] | state] + (if .kind == "prohibition" then [permitted] else [] end))]
       | if length == 0 then "none" else
-          (map("\(.id) \(.kind) [\(.ledger)]: \(.words | tojson)" + ([.states[] | "\n  \(.line)"] | join(""))) | join("\n"))
+          (map("\(.id) \(.kind) [\(.ledger)]: \(.words | tojson)" + (if .factory then " (with a factory exception)" else "" end) + ([.states[] | "\n  \(.line)"] | join(""))) | join("\n"))
           + "\n" + (if any(.[].states[]; .ok | not) then "UNMET" else "OK" end)
         end' $files) || exit 2
     echo "$out"
