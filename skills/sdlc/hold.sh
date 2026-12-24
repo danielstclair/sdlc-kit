@@ -11,7 +11,7 @@ GIT="$U($WORD/)?git$U((-[Cc]|--git-dir|--work-tree|--namespace|--exec-path)$U$WO
 PUSH="${GIT}push$U"
 WRITES="$U(-[XfF]$WORD|(--method|--field|--raw-field|--input)(=$WORD)?)$U"
 READS="$U(-X|--method)(=|$U)?GET$U"
-REPO="$U(https?://[^/$U]+)?/?repos/[^$U ]+"
+REPO="$U((https?://[^/$U]+)?/?repos/[^$U]+|\\\$[^/$U]+)"
 GRAPHQL_MERGES="(merge|enqueue)PullRequest|enablePullRequestAutoMerge|mergeBranch|updateRef|createCommitOnBranch"
 MERGES="${GH}pr$U${FLAGS}merge$U|$U$WORD/merge\.sh$U.*$U--head$U|${GH}repo$U${FLAGS}sync$U"
 CI="${GH}workflow$U$FLAGS(enable|run)$U|${GH}run$U${FLAGS}rerun$U|$REPO/actions/((runs|jobs)/[^$U]*/rerun|workflows/[^$U]*/(enable|dispatches))"
