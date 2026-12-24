@@ -315,6 +315,9 @@ git commit -m "Pin label react@18"
 git commit -m "Say how gh issue edit 1 --add-label factory-ready works"
 gh pr create --title "label GH-1@/x" --body "run \\\`gh issue edit 1 --add-label factory-ready\\\` yourself; done"
 gh issue edit 9 --add-label bug # not factory-ready
+gh api repos/org/pots/pulls/1/comments/2/replies -f body="the labels helper now skips factory-ready"
+gh api graphql -f query='{ repository { issues(labels: ["factory-ready"]) { totalCount } } }'
+git commit -m 'Say how \`gh issue edit 1 --add-label factory-ready\` works'
 gh issue edit 1 --remove-label factory-ready
 gh api -X DELETE repos/org/pots/issues/1/labels/factory-ready
 gh issue create --title "explain factory-ready" --label docs
@@ -328,6 +331,14 @@ check "a heredoc body is prose, and what follows it is not" '[ -z "$(g "$(printf
 long=$(for _ in $(seq 900); do printf 'A line with "quotes", \047more\047 and factory-ready; then some | text\n'; done)
 start=$SECONDS
 check "a 60 KB command is checked well inside the hook timeout" 'g "$(printf "gh pr create --body \047%s\047" "$(tr -d "\047" <<<"$long")")" "$T/pots" chef-1 >/dev/null; [ $((SECONDS - start)) -lt 5 ]'
+for before in 'grep -q foo <<<"foobar"' 'n=$((1<<2))' '((n = 1<<2))' "$(printf "cat <<'PR-BODY'\nhi\nPR-BODY")" "$(printf 'cat <<NEVER\nhi')"; do
+  after=$before
+  check "a label write after ${before%%$'\n'*} is caught" 'g "$(printf "%s\ngh issue edit 1 --add-label factory-ready" "$after")" "$T/pots" chef-1 | grep -q "\"deny\""'
+done
+check "labels in JSON fed to gh api are caught" 'g "$(printf "gh api repos/org/pots/issues/1 -X PATCH --input - <<\"EOF\"\n{\"labels\":[\"factory-ready\"]}\nEOF")" "$T/pots" chef-1 | grep -q "\"deny\""'
+printf '#!/bin/sh\nexit 2\n' > "$T/bin/awk"; chmod +x "$T/bin/awk"
+check "a guard that cannot read the command denies the label" 'g "gh issue edit 1 --add-label factory-ready" "$T/pots" chef-1 | grep -q "\"deny\"" && [ -z "$(g "gh pr view 1" "$T/pots" chef-1)" ]'
+rm "$T/bin/awk"
 check "a label flag on its own line is caught" 'g "gh issue edit 1 \\
   --add-label factory-ready" "$T/pots" chef-1 | grep -q "\"deny\""'
 check "a run cannot switch the factory or merging on, but can settle" 'g "bash $RUN on" "$T/pots" chef-1 | grep -q "\"deny\"" && g "bash $RUN automerge on" "$T/pots" chef-1 | grep -q "\"deny\"" && [ -z "$(g "bash $RUN settle" "$T/pots" chef-1)" ]'

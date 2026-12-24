@@ -130,7 +130,7 @@ fi
 approves_for_factory() {
   local u=$'\x1f' words word="[^"$'\x1f'"]*" flags write api
   grep -qE 'factory-ready|label' <<<"$1" || return 1
-  words=$(LC_ALL=C awk -f "$(dirname "$0")/command-words.awk" <<<"$1")
+  words=$(LC_ALL=C awk -f "$(dirname "$0")/command-words.awk" <<<"$1" 2>/dev/null) || { grep -qE 'factory-ready|[[:space:]]label[[:space:]]' <<<"$1"; return; }
   LC_ALL=C grep -qE "$u($word/run\.sh|run\.sh|\\\$\{?RUN\}?)${u}label$u|${u}label$u$word@[/\$~.]" <<<"$words" && return
   grep -q 'factory-ready' <<<"$1" || return 1
   grep -qE 'ticket-file\.sh["'\'']? .*[[:space:]]new[[:space:]]' <<<"$1" && grep -qE '^labels:.*factory-ready' <<<"$1" && return
@@ -138,8 +138,10 @@ approves_for_factory() {
   flags="(-$word$u([^-$u]$word$u)?)*"
   write="$u($word/)?gh$u$flags(issue|pr)$u$flags(create|edit)$u|$u${word}sous\)?$u(add|edit)$u|$u($word/)?acli${u}jira${u}workitem$u(create|edit)$u"
   LC_ALL=C grep -E "$write" <<<"$words" | LC_ALL=C grep -qE "$u(--(add-)?labels?(=|$u)|-l=?$u?)${word}factory-ready" && return
-  api=$(LC_ALL=C grep -E "$u($word/)?gh$u${flags}api$u" <<<"$words" | grep labels)
-  LC_ALL=C grep -E "$u(-f|-F|--(raw-)?field|--input|-X|--method)" <<<"$api" | LC_ALL=C grep -qvE "$u(-X|--method)(=|$u)?(GET|DELETE)$u"
+  api=$(LC_ALL=C grep -E "$u($word/)?gh$u${flags}api$u" <<<"$words" | LC_ALL=C grep -vE "$u(-X|--method)(=|$u)?(GET|DELETE)$u")
+  LC_ALL=C grep -qE "$u(-f|-F|--(raw-)?field)(=|$u)?labels(\[\])?=${word}factory-ready" <<<"$api" && return
+  LC_ALL=C grep -E "issues/[^/$u]+/labels" <<<"$api" | LC_ALL=C grep -qE "$u(-f|-F|--(raw-)?field|--input|-X|--method)" && return
+  LC_ALL=C grep -q -- "$u--input" <<<"$api" && grep -qE '"labels"[[:space:]]*:' <<<"$1"
 }
 
 case "$tool" in
