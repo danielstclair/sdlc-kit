@@ -4,6 +4,8 @@
 
 guard_switches() { echo "${SDLC_KIT_HOME:-$HOME/.claude/sdlc-kit}/guards"; }
 
+guard_profile() { cat "$(guard_switches)/profile" 2>/dev/null || echo relaxed; }
+
 guard_on() {
   local value
   value="$(cat "$(guard_switches)/$1" 2>/dev/null)"

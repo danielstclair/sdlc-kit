@@ -44,13 +44,13 @@
         <p class="lede">Run several tickets at once, or let Claude Code pick up a labelled backlog.</p>
       </div>
       <p class="syntax">Examples use short commands. <a href="./#install">See how to invoke skills in your client.</a></p>
-      <nav class="jumps" aria-label="On this page"><a href="#batch">Batch</a> <a href="#background">Background factory</a> <a href="#controls">Commands</a> <a href="#dashboard">Dashboard</a></nav>
+      <nav class="jumps" aria-label="On this page"><a href="#batch">Batch</a> <a href="#background">Background factory</a> <a href="#messages">Messages</a> <a href="#controls">Commands</a> <a href="#dashboard">Dashboard</a></nav>
       <section aria-labelledby="batch">
         <h2 id="batch">Run a batch now</h2>
         <pre><code>/sdlc MAX=2 PROJ-12 PROJ-13</code></pre>
         <ul>
           <li>Approve any ticket previews first. Each ticket gets its own worktree and PR.</li>
-          <li>Use <code>KEY@/absolute/path</code> for a different repo. Add <code>--away</code> to deny commands that would prompt for approval under repo rules.</li>
+          <li>Use <code>KEY@/absolute/path</code> for a different repo. Add <code>--away</code> to run without prompts; the <a href="guards.html#away">guard profile</a> decides what a run may do on its own.</li>
           <li>Use Claude Code, Antigravity, or local interactive Codex on macOS with subagents and the trusted guard hook.</li>
         </ul>
       </section>
@@ -62,7 +62,20 @@
           <li>Run <code>/sdlc on MAX=1</code> and use the printed <code>claude attach</code> command to watch.</li>
           <li>Review the resulting PRs, then run <code>/sdlc off</code> when done.</li>
         </ol>
-        <p>The factory polls about every 15 minutes and drains after three consecutive tickets need you. It does not merge by default.</p>
+        <p>The factory polls about every 15 minutes and drains after three consecutive tickets need you. It merges only when you say so.</p>
+      </section>
+      <section aria-labelledby="messages">
+        <h2 id="messages">Talk to a run</h2>
+        <pre><code>/sdlc tell GH-136 "Blue, and keep the old flag"
+/sdlc tell GH-136 "review it, and if all good release it"
+/sdlc tell chef "take nothing new today"</code></pre>
+        <ul>
+          <li>Use any session, or run <code>skills/sdlc/factory/run.sh send GH-136 "…"</code> from any client or terminal. The background factory wakes within seconds.</li>
+          <li>A blocked or finished run goes on with its worktree, PR and the conversation, even when its agent is gone.</li>
+          <li>Replies and questions show in <code>/sdlc status</code> and on the dashboard.</li>
+          <li>Ask for a release in your own words. The factory says when it will merge, waits two minutes for you to say stop, and merges if checks and guards pass. It does not cut a version.</li>
+          <li>Your newest word wins: “wait” or “not yet” ends a release. A run that stops with a question needs the release said again.</li>
+        </ul>
       </section>
       <section aria-labelledby="controls">
         <h2 id="controls">Queue commands</h2>
@@ -72,9 +85,11 @@
           <tbody>
             <tr><th scope="row"><code>pick [n | KEY…]</code></th><td>Scope candidates and label the ones you choose.</td></tr>
             <tr><th scope="row"><code>status</code></th><td>Show queue state, watched repos and blockers.</td></tr>
-            <tr><th scope="row"><code>retry KEY</code></th><td>Try one ticket again after resolving its blocker.</td></tr>
+            <tr><th scope="row"><code>tell KEY "…" | tell chef "…"</code></th><td>Answer, redirect or release a run, or talk to the factory.</td></tr>
+            <tr><th scope="row"><code>release KEY</code></th><td>Merge a finished run's PR now, without the two-minute wait. Checks and guards still apply.</td></tr>
+            <tr><th scope="row"><code>retry KEY</code></th><td>Start one ticket over after resolving its blocker.</td></tr>
             <tr><th scope="row"><code>cancel KEY</code></th><td>Stop one ticket without stopping the batch.</td></tr>
-            <tr><th scope="row"><code>resume</code></th><td>Recover orphaned runs after a session closes.</td></tr>
+            <tr><th scope="row"><code>resume</code></th><td>Recover orphaned runs after a session closes, and read waiting messages.</td></tr>
             <tr><th scope="row"><code>clear</code></th><td>Archive finished runs.</td></tr>
             <tr><th scope="row"><code>away off</code></th><td>Restore interactive approvals in the batch.</td></tr>
             <tr><th scope="row"><code>on [MAX=n] [repo paths]</code></th><td>Start or extend the background watch. Two workers by default; choose 1–3.</td></tr>
@@ -89,8 +104,9 @@
         <p>With <code>python3</code> installed, open the local URL printed by the factory (usually <code>http://127.0.0.1:7433</code>). Read each row for its stage, PR and blocker.</p>
         <ul>
           <li><code>ready</code> — ready for your review, not merged.</li>
-          <li><code>needs-you</code> — fix the reported blocker, then retry.</li>
-          <li><strong>History</strong> — ready and cancelled runs move here after about a day.</li>
+          <li><code>needs-you</code> — answer the question with <code>/sdlc tell KEY "…"</code>.</li>
+          <li><code>done</code> — its PR was merged or its ticket closed, by the factory or by you.</li>
+          <li><strong>History</strong> — ready, done and cancelled runs move here after about a day.</li>
         </ul>
         <p><a href="https://github.com/danielstclair/sdlc-kit/blob/main/skills/sdlc/factory.md">Full factory reference ↗</a></p>
       </section>

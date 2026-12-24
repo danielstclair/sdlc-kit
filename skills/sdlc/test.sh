@@ -70,6 +70,7 @@ touch "$SDLC_GUARD_DIR/WEB-15.unattended"
 bash $STAGE implementing WEB-15
 check "unattended -> away true" 'j $R/sdlc-WEB-15.json "d[\"away\"] is True"'
 check "factory stage file still written" '[ "$(cat $SDLC_FACTORY_HOME/stage/WEB-15)" = implementing ]'
+check "a cook's done is still reporting until finish reads its report" 'bash $STAGE "done" WEB-15 && [ "$(cat $SDLC_FACTORY_HOME/stage/WEB-15)" = reporting ]'
 touch "$SDLC_GUARD_DIR/team-WEB-16.away"
 bash $STAGE cook WEB-16 --recipe agent-team
 check "team away marker -> away true for agent-team" 'j $R/agent-team-WEB-16.json "d[\"away\"] is True"'

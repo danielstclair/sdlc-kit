@@ -51,6 +51,7 @@
           <dt>The wrong tracker was picked</dt><dd>Look for <code>tracker: … (source)</code> in preflight. Check <code>SDLC_TRACKER</code> and <a href="https://github.com/danielstclair/sdlc-kit/blob/main/docs/reference.md#trackers">auto-detection</a> before changing repo config.</dd>
           <dt>A ticket won’t pass the check</dt><dd>Use the <a href="https://github.com/danielstclair/sdlc-kit/blob/main/skills/create-ticket/template.md">ticket template</a>. Name the repo, write observable criteria, and give each criterion a test and a runnable test command.</dd>
           <dt>The factory isn’t picking up tickets</dt><dd>Run <code>/sdlc status</code>. Check that the repo is watched, the issue has <code>factory-ready</code>, and its card is in the ready column if using a project board.</dd>
+          <dt>A factory run says needs-you</dt><dd>Answer it from any session: <code>/sdlc tell KEY "…"</code>. If the reply says nothing is running to read it, use <code>/sdlc on</code>. See <a href="factory.html#messages">Talk to a run</a>.</dd>
           <dt>CI or review is still blocked</dt><dd>Read <strong>Needs you</strong> in the handoff. Resolve permissions or missing inputs, or use <a href="pull-requests.html#check-pr">check-pr</a> or <a href="pull-requests.html#pr-feedback">pr-feedback</a> to rerun just that part.</dd>
         </dl>
       </section>

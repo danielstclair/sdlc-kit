@@ -80,7 +80,7 @@ if ls "$factory"/stage/* >/dev/null 2>&1; then
     [ -f "$run" ] || run=/dev/null
     pr=$(jq -r '.handoff.pr // ""' "$run" 2>/dev/null)
     state=-
-    if [ -n "$pr" ] && [ "$stage" != cancelled ]; then
+    if [ -n "$pr" ] && [ "$stage" != cancelled ] && [ "$stage" != "done" ]; then
       state=$([ -n "$sous_bin" ] && "$sous_bin" gh pr "$pr" 2>/dev/null | jq -r '"\(.state) ci=\(.ci // "none") review=\(.review // "none")"' 2>/dev/null)
       [ -n "$state" ] || state=$(gh pr view "$pr" --json state,reviewDecision -q '"\(.state | ascii_downcase) review=\(.reviewDecision | ascii_downcase)"' 2>/dev/null)
       state=${state:-unknown}

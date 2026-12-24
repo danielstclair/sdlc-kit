@@ -49,6 +49,9 @@ check "several at once" 'sw on asks review >/dev/null && [ "$(state asks)$(state
 check "an unknown guard is refused and changes nothing" 'sw reset >/dev/null; ! sw on review nope 2>/dev/null && [ "$(state review)" = off ]'
 check "bad usage exits 2" 'sw sideways 2>/dev/null; [ $? = 2 ] && { sw on 2>/dev/null; [ $? = 2 ]; }'
 
+check "a profile clears the switches it decides, and only those" 'sw on rebase files rules review >/dev/null; sw strict >/dev/null; [ ! -e $T/kit/guards/rebase ] && [ ! -e $T/kit/guards/files ] && [ ! -e $T/kit/guards/rules ] && [ "$(state review)" = on ]'
+check "reset goes back to the relaxed profile" 'sw status | grep -q "^profile strict" && sw reset | grep -q "^profile relaxed"'
+
 echo "# merge-time guards are independent"
 sw on review >/dev/null
 check "review alone denies an unreviewed merge" 'gate | grep -q "no review"'

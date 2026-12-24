@@ -25,6 +25,6 @@ Inside one, every sibling skill applies its `## Unattended` section and asks not
 | `ci` | before each `ci.sh wait` (`check-pr` 3 and 8) |
 | `at-the-pass` | factory run, phase 3.5 |
 | `fixing-review` | before `pr-feedback` runs (`check-pr` 7) |
-| `done` | phase 5 report, before printing it |
+| `done` | phase 5 report, before printing it (the factory shows it as `reporting` until the chef has read the report) |
 | `failed` | a hard stop, before its report |
 | `stopped` | the user cancels (phase 1) |
