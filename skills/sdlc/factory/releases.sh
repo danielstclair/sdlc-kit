@@ -125,7 +125,7 @@ release_run() {
   head=$(mergeable_head "$key" "$pr"); code=$?
   if [ $code != 0 ]; then
     countdown "$key" "$id" null
-    if [ $code = 2 ] && ! rechecking; then echo "recheck $key $pr: $head"
+    if [ $code = 2 ] && ! rechecking; then ask_recheck "$key" "$pr" "$head"
     elif [ $code = 3 ]; then ask_review "$key" "$pr" "$head"
     else echo "waiting $key $pr: $head"; fi
     return 1

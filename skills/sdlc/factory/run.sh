@@ -930,7 +930,7 @@ merge() {
       head=$(mergeable_head "$key" "$pr"); code=$?
       case "$code$turn" in
         0*) merge_head "$key" "$pr" "$head" ;;
-        2) if being_reviewed "$key" "$pr"; then echo "waiting $key $pr: its review comes first, then $head"; else echo "recheck $key $pr: $head"; turn=taken; fi ;;
+        2) ! ask_recheck "$key" "$pr" "$head" || turn=taken ;;
         3*) ask_review "$key" "$pr" "$head" ;;
         *) echo "waiting $key $pr: $head" ;;
       esac
