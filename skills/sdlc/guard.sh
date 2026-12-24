@@ -13,7 +13,7 @@
 # Each check belongs to a named guard (merge, pr, push, rebase, files, rules) that guards/guards.sh switches on or off;
 # a run can't switch its own guards off.
 # Runs the switched-on factory queued are also held to the user's asks, whatever the switches say: see hold.sh.
-# Every denial is appended to /tmp/sdlc-guard/<KEY>.denied so `run.sh finish` can name it.
+# Every denial but one that asks for another form of a push is appended to /tmp/sdlc-guard/<KEY>.denied so `run.sh finish` can name it.
 # Workers run under the parent session's settings, so the target repo's own .claude/settings.json
 # Bash deny/ask rules are enforced here (`git -C x commit` counts as `git commit`); with <KEY>.away (factory away mode)
 # an ask rule denies instead, so no run waits on a human.

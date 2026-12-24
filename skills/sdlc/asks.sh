@@ -144,7 +144,7 @@ case "$cmd" in
     fi
     # shellcheck disable=SC2086,SC2016
     out=$(jq -rs --arg a "${pos[0]}" --arg t "${pos[1]}" --arg s "$sha" --arg run "$run" --arg why "$why" '
-      def covers($t): . as $p | $p == "*" or $p == $t or ($p | endswith("*")) and ($t | startswith($p | rtrimstr("*")))
+      def covers($t): ascii_downcase as $p | ($t | ascii_downcase) as $t | $p == "*" or $p == $t or ($p | endswith("*")) and ($t | startswith($p | rtrimstr("*")))
         or ($t | startswith($p + "#")) or ($t | startswith($p + "@"));
       def state: .met[$t] as $m
         | if $m == null then {ok: false, line: "unmet: \(.text)"}
