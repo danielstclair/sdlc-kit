@@ -32,8 +32,8 @@ After syncing, when there is a ticket key: `bash ${CLAUDE_PLUGIN_ROOT}/skills/sd
 Also run by `implement` review mode before it commits.
 
 Resolve three commands — **test**, **lint**, **typecheck**:
-1. Use the discovery order in `implement` step 6 (agent docs → CI workflow steps → manifests), reusing the test command already resolved there.
-2. Lint/typecheck: whatever the repo defines there (e.g. `package.json` `lint`/`typecheck` scripts run with the lockfile's manager, `ruff`/`mypy`, `cargo clippy`, `go vet`, `./gradlew check`). None defined → skip that check and say so.
+1. Reuse the commands `implement` step 6 resolved in this session; otherwise resolve them the same way, per [`implement/test-command.md`](../implement/test-command.md) (one `detect-commands.sh` call).
+2. Lint or typecheck still `null` → skip that check and say so.
 
 Print the resolved commands (`<test> · <lint> · <typecheck>`) and run all three. Ask (AskUserQuestion: "Local checks?") only when no test command resolves. Exception: when `implement` step 9 ran the full test suite green in this session and no file changed since, reuse that result instead of rerunning **test**.
 

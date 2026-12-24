@@ -1,13 +1,12 @@
 # Test command discovery
 
-Determine how to run tests (and lint/typecheck/build, which `deliver` reuses) for this repo, first match wins:
-1. Repo agent docs: `AGENTS.md`, `CLAUDE.md`, `CONTRIBUTING*`.
-2. CI workflow steps (`.github/workflows/*`, `.gitlab-ci.yml`, `.circleci/`, `Jenkinsfile`): copy the commands CI runs.
-3. Manifests:
-   - `package.json` scripts, run with the lockfile's manager: `package-lock.json` → npm, `pnpm-lock.yaml` → pnpm, `yarn.lock` → yarn, `bun.lockb`/`bun.lock` → bun
-   - `Makefile` / `justfile` / `Taskfile.yml` → their `test` / `lint` / `check` targets
-   - `pyproject.toml` / `tox.ini` / `noxfile.py` → `pytest` via `uv run`, `poetry run`, `tox` or `nox` (whichever the repo uses)
-   - `Cargo.toml` → `cargo test`; `go.mod` → `go test ./...`
-   - `build.gradle(.kts)` → `./gradlew test`; `pom.xml` → `./mvnw test` (or `mvn test`)
-   - `*.sln` / `*.csproj` → `dotnet test`; `Gemfile` → `bundle exec rspec` / `rake test`; `mix.exs` → `mix test`; `Package.swift` → `swift test`; `composer.json` → its `test` script or `vendor/bin/phpunit`
-   - `*.xcodeproj` / `*.xcworkspace` → `xcodebuild test` or the repo's `fastlane` lane
+Run `bash ${CLAUDE_PLUGIN_ROOT}/skills/implement/detect-commands.sh <DIR>`. It prints one JSON line: `test`, `lint`, `typecheck` and `build`, each `{cmd, source}` or `null`, and, unless all four came from config, `hints` (the command-looking lines of the repo's agent docs and CI files, as `file:line: text`). Do not read the docs, workflows or manifests yourself; the script already has.
+
+For each key, first match wins:
+1. `source: "config"` (`commands.<key>` in the sdlc config, see [docs/reference.md](../../docs/reference.md#sdlc-config)) → use it as is.
+2. A `hints.docs` line that names the command for that key → use it. The repo's own docs beat anything inferred.
+3. A `hints.ci` line that runs it → copy what CI runs (drop CI-only flags such as `--locked`, `--ci`, coverage uploads).
+4. The script's manifest value.
+5. Still `null`: `xcodebuild test` or the repo's `fastlane` lane for an Xcode project; otherwise none.
+
+When a hint changed the answer, say which line in the resolved-commands line (`test: pnpm test (AGENTS.md:12)`), so the user can pin it under `commands` in `.sdlc/config.json` and skip discovery next time.

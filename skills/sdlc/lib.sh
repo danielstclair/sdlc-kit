@@ -49,7 +49,7 @@ origin_repo() { git -C "$1" remote get-url origin 2>/dev/null | sed -E 's#^.*[:/
 
 sous_project() {
   local project
-  project=$(jq -r '.sous.project // empty' "$1/.claude/sdlc.json" 2>/dev/null)
+  project=$(bash "$(dirname "${BASH_SOURCE[0]}")/config.sh" "$1" --repo .sous.project 2>/dev/null)
   [ -n "$project" ] || project=$(sed -nE 's/^[-* ]*Sous project:[* ]*([A-Z0-9]+).*/\1/p' "$1/AGENTS.md" "$1/CLAUDE.md" 2>/dev/null | head -1)
   echo "$project"
 }

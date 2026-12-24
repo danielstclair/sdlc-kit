@@ -3,7 +3,7 @@
 #                                                        column, by the board's Priority, then oldest; draft cards there go to stderr
 #                                                        (`unlabelled`: the ones without <label>, no drafts)
 #   board.sh <repo dir> move <GH-n> start|review|done  → moves the issue's card, only ever forward, and prints where it is
-#   The board is `github.project` ("owner/number") in the repo's .claude/sdlc.json; the ready column is `github.ready`,
+#   The board is `github.project` ("owner/number") in the repo's sdlc config (config.sh); the ready column is `github.ready`,
 #   else Todo, To Do or Ready. No board configured: prints "no board", exit 0.
 set -uo pipefail
 . "$(dirname "$0")/lib.sh"
@@ -13,9 +13,8 @@ fail() { echo "board.sh: $1" >&2; exit 1; }
 
 [ $# -ge 3 ] || usage
 dir=$1 action=$2
-config="$dir/.claude/sdlc.json"
-[ -f "$config" ] || config="$(main_checkout "$dir")/.claude/sdlc.json"
-project=$(jq -r '.github.project // empty' "$config" 2>/dev/null)
+setting() { bash "$(dirname "$0")/config.sh" "$dir" "$1"; }
+project=$(setting .github.project)
 [ -n "$project" ] || { echo "no board"; exit 0; }
 [[ $project =~ ^([^/]+)/([0-9]+)$ ]] || fail "github.project must be \"owner/number\", got \"$project\""
 owner=${BASH_REMATCH[1]} board=${BASH_REMATCH[2]}
@@ -40,7 +39,7 @@ items() {
 
 case "$action" in
   ready)
-    ready=$(jq -r '.github.ready // empty' "$config")
+    ready=$(setting .github.ready)
     [ -n "$ready" ] || ready=$(column 'IN("todo", "ready")')
     [ -n "$ready" ] || fail "project $project has no Todo or Ready column; name it in github.ready"
     without=

@@ -34,7 +34,7 @@ The cost is opinion, and a narrower reach: Claude Code, Codex and Antigravity on
 
 ## Using them together
 
-sdlc-kit does not require any other kit. Its planning, TDD, PR-body and review steps read a skills map in `.claude/sdlc.json`, so you can plug in a skill you prefer and keep the enforcement around it. With mattpocock/skills installed:
+sdlc-kit does not require any other kit. Its planning, TDD, PR-body and review steps read a skills map in `.sdlc/config.json`, so you can plug in a skill you prefer and keep the enforcement around it. With mattpocock/skills installed:
 
 ```json
 { "skills": { "tdd": "mattpocock-skills:tdd", "pr": "mattpocock-skills:pr", "review": "builtin" } }
