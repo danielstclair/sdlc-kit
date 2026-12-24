@@ -12,6 +12,7 @@
 # Markers live outside .git. Away and stc-mode runs get the full checks below too.
 # Each check belongs to a named guard (merge, pr, push, rebase, files, rules) that guards/guards.sh switches on or off;
 # a run can't switch its own guards off.
+# <KEY>.switch marks a run the switched-on factory queued; hold_to_exception applies to those only, whatever the switches say.
 # Every denial is appended to /tmp/sdlc-guard/<KEY>.denied so `run.sh finish` can name it.
 # Workers run under the parent session's settings, so the target repo's own .claude/settings.json
 # Bash deny/ask rules are enforced here (`git -C x commit` counts as `git commit`); with <KEY>.away (factory away mode)
@@ -98,6 +99,31 @@ deny() {
 }
 
 relaxed() { [ -f "$mark.unattended" ] && [ -f "$mark.away" ] && [ "$(guard_profile)" = relaxed ] && [ "$(cat "$(guard_switches)/$1" 2>/dev/null)" != on ]; }
+# Pushes this run may make under an ask's exception for factory runs: its own branch, no force, one at a time.
+own_push() {
+  grep -qxE "git( +-C +[^ ;&|]+)? +push( +(-u|--set-upstream|-q|--quiet))*( +origin( +(HEAD|$key|HEAD:$key|$key:$key))?)?( +[0-9]?>.*)? *" <<<"$1" || return 1
+  [ "$(git -C "$dir" rev-parse --abbrev-ref HEAD 2>/dev/null)" = "$key" ] || return 1
+  grep -qE "origin +[^ ]*$key|origin +HEAD" <<<"$1" || [ "$(git -C "$dir" rev-parse --abbrev-ref '@{push}' 2>/dev/null)" = "origin/$key" ]
+}
+hold_to_exception() {
+  local home verdict merges ci pushes push
+  [ -f "$mark.unattended" ] && [ -f "$mark.switch" ] || return 0
+  grep -qE 'asks\.sh["'\'']? +(allow|except-factory|satisfy|withdraw)' <<<"$cmd" && ! grep -qE -- '--ledger[ =]["'\'']?sdlc-' <<<"$cmd" \
+    && decide deny "changing the user's asks during an unattended run" "Only the user's own session does this. Name the ask under 'Needs you' in the report."
+  merges='gh +pr +merge|pulls/[0-9]+/merge|merge\.sh["'\'']? .*--head|mergePullRequest|enqueuePullRequest'
+  ci='gh +workflow +(enable|run)|gh +run +rerun|actions/permissions|actions/workflows/[^ ]+/(enable|dispatches)'
+  pushes=$(grep -oE "$GIT_OPTS +push([[:space:]][^;&|<]*|\$)" <<<"$cmd")
+  [ -n "$pushes" ] || grep -qE "$merges|$ci" <<<"$cmd" || return 0
+  home=$(head -1 "$G/factory-$key.run" 2>/dev/null)
+  verdict=$(CLAUDE_CODE_SESSION_ID=$session bash "$(dirname "$0")/asks.sh" check push "$(origin_repo "${home:-$dir}")@$key" --factory "$key" 2>/dev/null)
+  grep -q "for factory run $key" <<<"$verdict" || return 0
+  grep -qE "$merges" <<<"$cmd" && decide deny "merging a PR by hand" "Your ask lets the factory merge only through run.sh merge."
+  grep -qE "$ci" <<<"$cmd" && decide deny "switching CI on or running it" "The user keeps CI off for this repo."
+  while IFS= read -r push; do
+    [ -z "$push" ] || { own_push "$push" && [ "$(tail -1 <<<"$verdict")" = OK ]; } \
+      || decide deny "pushing anything but the run's own branch" "The user's ask lets this run push only $key, with git push -u origin HEAD."
+  done <<<"$pushes"
+}
 on_base_branch() { case "$(git -C "$dir" rev-parse --abbrev-ref HEAD 2>/dev/null)" in main|master|dev) return 0 ;; esac; return 1; }
 stages_env_file() {
   grep -oE "$GIT_OPTS +add[[:space:]][^;&|]*" <<<"$cmd" | grep -oE "(^|[[:space:]/\"'])\.env[^[:space:]\"';&|]*" | grep -qvE '\.(example|sample|template|dist)$'
@@ -157,6 +183,7 @@ case "$tool" in
     approves_for_factory "$cmd" && decide deny "approving a ticket for the factory during a run" "Only the user puts factory-ready on a ticket."
     grep -qE '(run\.sh|\$\{?RUN\}?)["'\'']? +send([[:space:]]|$)' <<<"$cmd" && decide deny "messaging the factory as the user during a run" "Only the user sends messages, from a terminal or a session with no run armed. A run answers with run.sh say."
     grep -qE '(run\.sh|\$\{?RUN\}?)["'\'']? +release[[:space:]][^;&|]*--now' <<<"$cmd" && decide deny "releasing without the wait during a run" "Only the user skips the wait, by typing /sdlc release <KEY> in a session with no run armed. A run is released with run.sh release <KEY>."
+    hold_to_exception
     stages_env_file && deny files "staging an .env file"
     grep -qE 'gh +pr +merge' <<<"$cmd" && deny merge "merging a PR"
     grep -qE 'gh +api\b.*pulls/[0-9]+/merge' <<<"$cmd" && deny merge "merging a PR via the API"

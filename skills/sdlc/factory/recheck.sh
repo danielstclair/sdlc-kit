@@ -58,7 +58,7 @@ check_branch() {
   git -C "$wt" fetch -q origin 2>/dev/null || { echo "origin could not be fetched"; return 3; }
   at_pr_head "$wt" "$branch" "$head" || { echo "$wt is not at the PR's latest commit on $branch"; return 1; }
   repo=$(origin_repo "$wt")
-  git -C "$wt" merge-base --is-ancestor "origin/$base" "$head" || out=$(bash "$PLUGIN_ROOT/skills/sdlc/asks.sh" check push "$repo@$branch") \
+  git -C "$wt" merge-base --is-ancestor "origin/$base" "$head" || out=$(bash "$PLUGIN_ROOT/skills/sdlc/asks.sh" check push "$repo@$branch" --factory "$key") \
     || { echo "$base has moved, and your asks do not let the factory push $branch: $out"; return 1; }
   if ! git -C "$wt" merge-base --is-ancestor "origin/$base" HEAD; then
     git -C "$wt" merge -q --no-edit "origin/$base" >/dev/null 2>&1 || { git -C "$wt" merge --abort 2>/dev/null; echo "$branch conflicts with $base"; return 1; }

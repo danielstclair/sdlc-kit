@@ -15,23 +15,26 @@
 #   asks.sh allow <id> <action> <target> --evidence "<the user's words>" [--sha S] [--ledger L] → the user asked for what a
 #       prohibition leaves to them ("never merge unless I ask"): that action on that one target, at S when given. Refused
 #       for any other prohibition ("never merge", "never without green CI"); those only the user can withdraw
+#   asks.sh except-factory <id> [off] --evidence "<the user's words>" [--ledger L] → factory runs may push their own branch
+#       although this prohibition stands. Only `check … --factory KEY` sees it, and it asks the factory whether KEY is such a run
 #   asks.sh satisfy|withdraw <id> --evidence E [--ledger L] → close an ask (withdraw: evidence is the user's words)
-#   asks.sh check <action> <target> [--sha S]           → every open ask, in any ledger, that names the action and covers the target;
+#   asks.sh check <action> <target> [--sha S] [--factory KEY] → every open ask, in any ledger, that names the action and covers the target;
 #       exit 1 when a prohibition matches that no `allow` covers or a condition is unmet for that target (or was met at another sha than S); none = nothing governs
 #   asks.sh hook                                        → SessionStart hook (resume, compact): open asks for the session's repo as context
 set -uo pipefail
-usage() { echo "usage: asks.sh add|list|open|meet|allow|satisfy|withdraw|check|hook … (see the header of $0)" >&2; exit 2; }
+usage() { echo "usage: asks.sh add|list|open|meet|allow|except-factory|satisfy|withdraw|check|hook … (see the header of $0)" >&2; exit 2; }
 home="${SDLC_KIT_HOME:-$HOME/.claude/sdlc-kit}/asks"
 now() { date -u +%Y-%m-%dT%H:%M:%SZ; }
 
 cmd=${1:-}; [ -n "$cmd" ] || usage; shift
-ledger="${SDLC_ASKS_LEDGER:-}" dir=. evidence="" sha="" all="" json="" pos=()
+ledger="${SDLC_ASKS_LEDGER:-}" dir=. evidence="" sha="" run="" all="" json="" pos=()
 while [ $# -gt 0 ]; do
   case "$1" in
     --ledger) ledger=${2:-}; shift 2 ;;
     --dir) dir=${2:-.}; shift 2 ;;
     --evidence) evidence=${2:-}; shift 2 ;;
     --sha) sha=${2:-}; shift 2 ;;
+    --factory) run=${2:-}; shift 2 ;;
     --all) all=1; shift ;;
     --json) json=1; shift ;;
     --*) usage ;;
@@ -58,6 +61,7 @@ need_open() {
 FMT='def fmt: "\(.id) \(.kind) [\(.ledger)]: \(.words | tojson)"
     + (if (.actions | length) > 0 or (.targets | length) > 0 then "\n  scope: \((.actions | join(",")) // "") \(.targets | join(" "))" else "" end)
     + ([.conditions[] | "\n  condition: \(.text)" + ([.met | to_entries[] | " | met for \(.key): \(.value.evidence)"] | join(""))] | join(""))
+    + (if .factory then "\n  except factory runs, for their own branch: \(.factory.evidence | tojson)" else "" end)
     + (if .status != "open" then "\n  \(.status): \(.evidence)" else "" end);'
 
 case "$cmd" in
@@ -111,6 +115,16 @@ case "$cmd" in
         | .updated_at = $at else . end)' "$file") || exit 1
     save <<<"$out" && echo "${pos[0]}: allowed ${pos[1]} ${pos[2]}"
     ;;
+  except-factory)
+    [ -n "$evidence" ] || usage
+    case "${#pos[@]} ${pos[1]:-}" in "1 "|"2 off") ;; *) usage ;; esac
+    need_open "${pos[0]}"
+    jq -e --arg id "${pos[0]}" '.asks[] | select(.id == $id) | .kind == "prohibition"' "$file" >/dev/null \
+      || { echo "asks.sh except-factory: ${pos[0]} is no prohibition" >&2; exit 1; }
+    out=$(jq --arg id "${pos[0]}" --arg off "${pos[1]:-}" --arg e "$evidence" --arg at "$(now)" '
+      .asks |= map(if .id == $id then .factory = (if $off == "" then {evidence: $e, at: $at} else null end) | .updated_at = $at else . end)' "$file") || exit 1
+    save <<<"$out" && echo "${pos[0]}: factory exception ${pos[1]:-on}"
+    ;;
   satisfy|withdraw)
     [ ${#pos[@]} = 1 ] && [ -n "$evidence" ] || usage
     need_open "${pos[0]}"
@@ -122,8 +136,13 @@ case "$cmd" in
   check)
     [ ${#pos[@]} = 2 ] || usage
     files=$(ls "$home"/*.json 2>/dev/null) || { echo none; exit 0; }
+    why=""
+    # shellcheck disable=SC2086
+    if [ -n "$run" ] && jq -es 'any(.[].asks[]; .status == "open" and .factory != null)' $files >/dev/null; then
+      if why=$(bash "$(dirname "$0")/factory/run.sh" covers "$run" "${pos[0]}" "${pos[1]}" 2>/dev/null); then why=""; else why=${why:-the factory did not answer}; fi
+    fi
     # shellcheck disable=SC2086,SC2016
-    out=$(jq -rs --arg a "${pos[0]}" --arg t "${pos[1]}" --arg s "$sha" '
+    out=$(jq -rs --arg a "${pos[0]}" --arg t "${pos[1]}" --arg s "$sha" --arg run "$run" --arg why "$why" '
       def covers($t): . as $p | $p == "*" or $p == $t or ($p | endswith("*")) and ($t | startswith($p | rtrimstr("*")))
         or ($t | startswith($p + "#")) or ($t | startswith($p + "@"));
       def state: .met[$t] as $m
@@ -131,7 +150,10 @@ case "$cmd" in
           elif $s != "" and $m.sha != null and $m.sha != $s then {ok: false, line: "unmet: \(.text) (met at \($m.sha[0:7]), head is now \($s[0:7]))"}
           else {ok: true, line: "met:   \(.text) — \($m.evidence)"} end;
       def permitted: ([.allowed[]? | select(.action == $a and .target == $t and ($s == "" or .sha == null or .sha == $s))] | last) as $ok
-        | if $ok then {ok: true, line: "allowed: \($ok.evidence | tojson)"} else {ok: false, line: "prohibited"} end;
+        | if $ok then {ok: true, line: "allowed: \($ok.evidence | tojson)"}
+          elif .factory == null or $run == "" then {ok: false, line: "prohibited"}
+          elif $why == "" then {ok: true, line: "allowed for factory run \($run): \(.factory.evidence | tojson)"}
+          else {ok: false, line: "prohibited, also for factory run \($run): \($why)"} end;
       ($t | sub("[#@].*$"; "") | ascii_downcase) as $target_repo
       | def own_repo: .repo != null and (.repo | ascii_downcase) == $target_repo;
         def scoped: if (.targets | length) == 0 then own_repo

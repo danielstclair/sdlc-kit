@@ -1,0 +1,97 @@
+#!/usr/bin/env bash
+# shellcheck disable=SC2016,SC2034,SC2329
+set -uo pipefail
+
+PLUGIN="$(cd "$(dirname "$0")/../../.." && pwd)"
+T="$(cd "$(mktemp -d)" && pwd -P)"
+H="$T/factory" G="$T/guard"
+export T H G SDLC_KIT_HOME="$T/kit" SDLC_CONFIG_HOME="$T/userconfig" SDLC_FACTORY_HOME="$H" SDLC_GUARD_DIR="$G" SDLC_FACTORY_NO_OPEN=1 PATH="$T/bin:$PATH"
+export CLAUDE_CODE_SESSION_ID=chef
+unset SDLC_TRACKER SDLC_ASKS_LEDGER SDLC_MERGE_GATE
+fails=0
+check() { if eval "$2"; then echo "ok    $1"; else echo "FAIL  $1"; fails=$((fails + 1)); fi; }
+sleep 300 & owner=$!
+trap 'disown -a; kill "$owner" 2>/dev/null; rm -rf "${T:?}"' EXIT
+export SDLC_FACTORY_OWNER=$owner
+
+mkdir -p "$T/bin" "$T/userconfig" "$H" "$G"
+printf '#!/usr/bin/env bash\necho "[]"\n' > "$T/bin/claude"
+printf '#!/usr/bin/env bash\nexit 1\n' > "$T/bin/gh"
+chmod +x "$T/bin/"*
+export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t
+git init -q --bare -b main "$T/remotes/org/app.git"
+git clone -q "$T/remotes/org/app.git" "$T/app" 2>/dev/null
+git -C "$T/app" checkout -q -b main
+echo '{"tracker":"file"}' > "$T/app/sdlc.json"; mkdir -p "$T/app/.claude"; mv "$T/app/sdlc.json" "$T/app/.claude/sdlc.json"
+git -C "$T/app" add -A; git -C "$T/app" commit -qm init; git -C "$T/app" push -q origin main
+for n in 1 2; do git -C "$T/app" worktree add -q -b "LOCAL-$n" "$T/wt$n" main; done
+
+f() { bash "$PLUGIN/skills/sdlc/factory/run.sh" "$@"; }
+asks() { (cd "$T/app" && bash "$PLUGIN/skills/sdlc/asks.sh" "$@"); }
+rule() { jq -cn --arg w "$1" --arg k "${2:-prohibition}" '{words: $w, kind: $k, actions: ["push", "publish", "merge"], targets: ["org/app"]}' | asks add; }
+may() { asks check "$1" "$2" --factory "${3:-LOCAL-1}" >"$T/out"; }
+g() { jq -cn --arg c "$1" --arg d "${2:-$T/wt1}" --arg s "${3:-chef}" '{session_id: $s, tool_name: "Bash", tool_input: {command: $c}, cwd: $d}' | bash "$PLUGIN/skills/sdlc/guard.sh"; }
+denied() { grep -q '"deny"' <<<"$(g "$@")"; }
+
+for s in merge push pr asks review; do bash "$PLUGIN/skills/guards/guards.sh" off "$s" >/dev/null; done
+A=$(rule "Do not push, open a pull request, or merge unless I ask")
+echo on > "$H/mode"; touch "$H/watch" "$H/away"
+f intake "LOCAL-1@$T/app" >/dev/null; f claim --factory >/dev/null
+
+echo "# before the exception"
+check "the run is under the rule like everyone" '! may push org/app@LOCAL-1 && grep -q "  prohibited$" $T/out'
+check "and the hook leaves pushes to the guard switches" '! denied "git push origin HEAD:elsewhere"'
+
+echo "# recording it"
+words="Exception for factory runs only: they may push their own branches"
+goal=$(rule "ship it" goal)
+check "it needs the user's words" '! asks except-factory $A 2>/dev/null'
+check "only a prohibition takes one" '! asks except-factory $goal --evidence x 2>/dev/null'
+asks withdraw "$goal" --evidence test >/dev/null
+asks except-factory "$A" --evidence "$words" >/dev/null
+check "the ask shows it" 'grep -qF "$words" <<<"$(asks open)"'
+
+echo "# what it covers"
+check "the run pushes its own branch" 'may push org/app@LOCAL-1 && grep -q "allowed for factory run LOCAL-1" $T/out'
+check "a check that names no run is still prohibited" '! asks check push org/app@LOCAL-1 >/dev/null'
+check "not from another session" '! CLAUDE_CODE_SESSION_ID=mine may push org/app@LOCAL-1'
+check "not another branch, repo or ticket" '! may push org/app@main && ! may push org/app@LOCAL-2 && ! may push org/app@LOCAL-2 LOCAL-2 && ! f covers LOCAL-1 push org/other@LOCAL-1 >/dev/null'
+check "not a merge or a release" '! may merge org/app#1 && ! may publish org/app@LOCAL-1'
+B=$(rule "never push on Fridays")
+check "another rule still blocks" '! may push org/app@LOCAL-1'
+asks withdraw "$B" --evidence test >/dev/null
+rm "$G/LOCAL-1.switch"
+check "nor a run the switched-on factory did not start" '! may push org/app@LOCAL-1'
+touch "$G/LOCAL-1.switch"
+mkdir "$T/broken"; cp "$H/queue" "$T/broken/"
+check "no answer from the factory is a no" '! SDLC_FACTORY_HOME=$T/broken/none may push org/app@LOCAL-1'
+
+echo "# the hook holds the run to it, guards off"
+for c in "git push -u origin HEAD" "git -C $T/wt1 push origin LOCAL-1" "git push origin HEAD:LOCAL-1 2>&1" "git push -q -u origin HEAD && echo done"; do
+  check "allows: ${c/$T/…}" '! denied "$c"'
+done
+for c in "git push origin main" "git push origin HEAD:main" "git push origin HEAD:LOCAL-2" "git push --all" "git push --force origin LOCAL-1" "git push origin LOCAL-1 LOCAL-2" "git push" \
+  "git push origin HEAD && git push origin HEAD:main" "gh pr merge 5" "bash /x/release/merge.sh org/app 5 --head abc" "gh api -X PUT repos/org/app/pulls/5/merge" \
+  "gh api graphql -f query='mutation{mergePullRequest(input:{})}'" "gh workflow enable ci.yml" "gh workflow run ci.yml" "gh api -X PUT repos/org/app/actions/workflows/1/enable" \
+  "bash /x/asks.sh allow $A merge org/app#1 --evidence y" "bash '/x/asks.sh' withdraw $A --evidence y" "bash /x/asks.sh except-factory $A --evidence y"; do
+  check "denies: $c" 'denied "$c"'
+done
+git -C "$T/wt1" push -q -u origin LOCAL-1
+check "a bare push is fine once the branch tracks itself" '! denied "git push"'
+check "from the main checkout only the run's worktree may be pushed" 'denied "git push origin HEAD" $T/app && ! denied "git -C $T/wt1 push origin HEAD" $T/app'
+check "the run may close asks of its own ledger" '! denied "bash /x/asks.sh satisfy A1 --ledger sdlc-LOCAL-1 --evidence y"'
+check "the user's session in the same repo is untouched" '! denied "git push origin main" $T/app mine && ! denied "gh pr merge 5" $T/app mine'
+
+f enqueue "LOCAL-2@$T/app" >/dev/null; f claim >/dev/null
+check "a batch the user typed is no such run, and not held to it" '[ -f $G/LOCAL-2.unattended ] && ! may push org/app@LOCAL-2 LOCAL-2 && ! denied "git push origin HEAD:x" $T/wt2 && ! denied "bash /x/asks.sh allow $A push org/app@LOCAL-2 --evidence y" $T/wt2'
+
+echo "# taking it back"
+asks except-factory "$A" off --evidence "no more" >/dev/null
+check "the run is under the rule again" '! may push org/app@LOCAL-1 && grep -q "  prohibited$" $T/out'
+asks except-factory "$A" --evidence "$words" >/dev/null
+f cancel LOCAL-1 >/dev/null
+check "a run that ended may push no more" '! may push org/app@LOCAL-1'
+
+echo
+[ "$fails" -eq 0 ] && echo "all passed" || echo "$fails failed"
+exit "$fails"
