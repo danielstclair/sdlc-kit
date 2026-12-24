@@ -680,6 +680,18 @@ Step 8 per item
 patch-id.sh <DIR> <base> refresh <KEY>
 Skip the `/deliver` offer; return to the caller
 EOF
+cat > "$T/fx.release" <<'EOF'
+whose request named these PRs and asked for the merge
+is left out with the reason, and so is every PR stacked on it
+start step 4's watch right after its merge or enqueue
+Never merge a PR into the branch of another PR of the request
+only on the user's own words in that request
+report it, no re-enqueue
+no investigation, no Slack draft
+EOF
+sed -n '/^## Unattended/,$p' "$PLUGIN/skills/release/SKILL.md" > "$T/release.unattended"
+check "release has a fixed answer for every question when unattended" 'phrases_in $T/release.unattended $T/fx.release'
+check "implement enters review mode for both callers" '[ "$(grep -c "pr-feedback. or .review --fix. hands over\|handed over by .pr-feedback. or .review --fix." $PLUGIN/skills/implement/SKILL.md)" = 2 ]'
 cat > "$T/fx.worktree" <<'EOF'
 `--worktree` runs ticket mode in an isolated worktree at `<MAIN>/.claude/worktrees/<KEY>`
 Never use `EnterWorktree`
