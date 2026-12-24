@@ -223,6 +223,7 @@ function card(t, now) {
     badges(t),
     t.stage === 'ready' && readyPanel(t),
     (t.stage === 'needs-you' || t.stage === 'failed') && needsPanel(t),
+    t.waiting && h('div', { className: 'sub', textContent: t.waiting }),
     t.closed_by && h('div', { className: 'sub', textContent: t.closed_by }),
     talk(t.messages, now, t.unanswered));
 }
