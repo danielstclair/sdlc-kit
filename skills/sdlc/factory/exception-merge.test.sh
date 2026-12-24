@@ -117,8 +117,8 @@ sleep 1; ended_before_now 6; review 6
 check "once it is in, the base comes in and the PR merges" 'grep -q "^recheck LOCAL-6 " <<<"$(f merge)" && f recheck LOCAL-6 >/dev/null && grep -q "^merged LOCAL-6 " <<<"$(f merge)"'
 
 touch "$T/no-diff"; ready 7; f recheck LOCAL-7 >/dev/null; ended_before_now 7; review 7
-check "a diff GitHub does not give is no reason for another review" 'grep -q "^waiting LOCAL-7 .*cannot read the diff" <<<"$(f merge)"'
-rm "$T/no-diff"; f merge >/dev/null
+check "a PR too large for GitHub to show its diff merges on a review of that commit" 'grep -q "^merged LOCAL-7 " <<<"$(f merge)"'
+rm "$T/no-diff"
 
 echo "# it ends"
 ready 3; f recheck LOCAL-3 >/dev/null
@@ -145,8 +145,10 @@ export SDLC_FACTORY_QUEUE_GRACE=0
 queued_times() { [ "$(wc -l < "$T/enqueued" | tr -d ' ')" = "$1" ]; }
 f release LOCAL-3 --now > "$T/out"; f status >/dev/null
 check "dropped by a merge queue, it is put back once" 'grep -q "^queued LOCAL-3" $T/out && queued_times 2'
-f send LOCAL-3 "wait" >/dev/null; f intent LOCAL-3 hold "wait" >/dev/null; f status >/dev/null
-check "but not after a hold" 'queued_times 2 && ! merged 3'
+check "which the exception covers" 'allows 3'
+f send LOCAL-3 "wait" >/dev/null; f intent LOCAL-3 hold "wait" >/dev/null
+edit_run 3 '.enqueued = {at: 0, tries: 1}'
+check "but not after a hold" '! allows 3 && f status >/dev/null && queued_times 2 && ! merged 3'
 rm "$T/merge-queue"
 
 echo "# without an exception nothing changes"
