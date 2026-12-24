@@ -8,8 +8,9 @@ BLOCKERS_QUERY='query($o: String!, $r: String!, $n: Int!) { repository(owner: $o
 
 body_blockers() {
   jq -r '.data.repository.issue.body // "" | split("\n")[]
-    | capture("^[\\s>*-]*blocked by[:*\\s]*(?<refs>#[0-9]+((\\s*,\\s*and\\s+|\\s*,\\s*|\\s+and\\s+)#[0-9]+)*)"; "i").refs
-    | scan("[0-9]+")' | sort -un
+    | capture("^[\\s>*-]*blocked by[:*\\s]*(?<refs>#[0-9].*)"; "i").refs
+    | gsub("\\([^)]*\\)"; "") | sub("([.]\\s|\\b(unlike|not|but|see|relate[sd]?)\\b).*"; ""; "i")
+    | scan("(?:^|[^A-Za-z0-9_/])#([0-9]+)")[]' | sort -un
 }
 
 open_blockers() {
@@ -46,8 +47,7 @@ waits() {
   [ "$(run_field "$1" continue)" != true ] && jq -e '.waits_error != null or (.waits_for // []) != []' "$H/runs/$1.json" >/dev/null 2>&1
 }
 
-# The queue's keys, those another queued ticket waits for first.
-claim_order() {
+blockers_first() {
   local key wanted
   wanted=$(for key in $(factory_keys); do
     [ "$(stage_of "$key")" != queued ] || jq -r '.waits_for // [] | .[]' "$H/runs/$key.json" 2>/dev/null
@@ -61,11 +61,14 @@ claim_order() {
 WAITING='def behind($queued; $dir; $keys):
     ($keys + [$queued[] | select(.dir == $dir and (.key | IN($keys[]))) | .waits_for // [] | .[]] | unique) as $more
     | if $more == $keys then $keys else behind($queued; $dir; $more) end;
-  def waiting($all): . as $t
+  def waiting($all; $past): . as $t
     | if .stage != "queued" or .continue == true then null
       elif .waits_error then "blockers could not be read: \(.waits_error)"
       elif (.waits_for // []) == [] then null
       elif behind([$all[] | select(.stage == "queued")]; .dir; .waits_for | unique) | index($t.key)
         then "waits for \(.waits_for | join(", ")) in a loop: remove one of the links"
       else "waits for " + ([.waits_for[] | . as $b
-        | if startswith("GH-") and all($all[]; .key != $b or .dir != $t.dir) then "\($b) (not queued)" else $b end] | join(", ")) end;'
+        | def same: .key == $b and .dir == $t.dir;
+          if (startswith("GH-") | not) or any($all[]; same) then $b
+          elif any($past[]; same and .stage == "ready") then "\($b) (its PR is not merged)"
+          else "\($b) (not queued)" end] | join(", ")) end;'

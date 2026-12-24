@@ -100,7 +100,7 @@ write_state() {
   done < "$H/queue" | jq -s --slurpfile hist "$H/history.jsonl" --argjson max "$(max)" --argjson clear_after "$CLEAR_AFTER" --argjson away "$(is_away && echo true || echo false)" --arg mode "$(mode)" \
       --argjson runner "$([ -n "$(active)" ] && echo true || echo false)" \
       --slurpfile m "$H/messages.jsonl" --argjson listening "$(listening factory && echo true || echo false)" \
-      "$WAITING"'. as $all | map(. + {waiting: waiting($all)}) | {now: now, listening: $listening, messages: ([$m[] | select(.key == "chef")] | .[-5:]), max: $max, clear_after: $clear_after, away: $away, mode: $mode, runner: $runner, tickets: ., history: $hist}' > "$H/state.json.$$" \
+      "$WAITING"'. as $all | map(. + {waiting: waiting($all; $hist)}) | {now: now, listening: $listening, messages: ([$m[] | select(.key == "chef")] | .[-5:]), max: $max, clear_after: $clear_after, away: $away, mode: $mode, runner: $runner, tickets: ., history: $hist}' > "$H/state.json.$$" \
     && mv "$H/state.json.$$" "$H/state.json"
 }
 
@@ -213,7 +213,7 @@ claim() {
   done
   owner="${SDLC_FACTORY_OWNER:-$(claude_pid)}"
   running=$(active | wc -l | tr -d ' ')
-  for key in $(claim_order); do
+  for key in $(blockers_first); do
     [ "$running" -lt "$(max)" ] || break
     [ "$(stage_of "$key")" = queued ] || continue
     if [ "$(batch_of "$key")" = "$FACTORY" ]; then [ -n "$chef" ] && ! waits "$key" || continue; else [ -z "$chef" ] || continue; fi
