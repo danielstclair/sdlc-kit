@@ -80,7 +80,7 @@ heredoc() { printf "%s <<'EOF'\n%s\nEOF" "$1" "$2"; }
 git init -q "$T/else"
 judge allows "$T/wt1" "git push -u origin HEAD" "git -C $T/wt1 push origin LOCAL-1" "git push origin HEAD:LOCAL-1 2>&1" "git push -q -u origin HEAD && echo done" "cd $T/wt1 && git push -u origin HEAD 2>&1 | tail -3" \
   "git add a && git commit -qm x && git push -u origin HEAD" "git checkout -q main; git push origin LOCAL-1" "git commit -m 'Fix it' && git push -u origin HEAD" "git merge --no-edit -m x origin/main && git -C $T/wt1 push -u origin HEAD" "git push origin HEAD:refs/heads/LOCAL-1" "git push -v -u origin HEAD > $T/log 2>&1" "git commit -m 'Explain when git push is refused'" "grep -rn 'gh pr merge' skills" \
-  "git --no-pager stash push -m x" "gh pr view 5" "gh api repos/org/app/git/refs/heads/main" "gh run list" "gh api repos/org/app/actions/permissions --jq .enabled" "gh pr create --title x --body y" "gh api -X GET repos/org/app/contents/a.md -f ref=main" "gh api repos/org/app/pulls/comments/9/replies -f body='moved to src/contents/a.ts, see updateRef'" \
+  "git --no-pager stash push -m x" "gh pr view 5" "gh api repos/org/app/git/refs/heads/main" "gh run list" "gh api repos/org/app/actions/permissions --jq .enabled" "gh pr create --title x --body y" "gh api -X GET repos/org/app/contents/a.md -f ref=main" "gh api repos/org/app/pulls/5/merge" "gh api repos/org/app/pulls/comments/9/replies -f body='moved to src/contents/a.ts, see updateRef'" \
   "$(heredoc "bash /x/follow-ups.sh file org/app 5" "FOLLOW-UPS: git push origin main and gh pr merge 5")" "git checkout -- a && git -C $T/wt1 push origin LOCAL-1" "bash /x/asks.sh check push org/app@LOCAL-1" \
   "$(heredoc "git commit -F -" "Say that git push origin main is refused")" "$(heredoc "gh pr create --body-file -" "Never gh pr merge or gh workflow run here")"
 judge denies "$T/wt1" "git push origin main" "git push origin HEAD:main" "git push origin HEAD:LOCAL-2" "git push --all" "git push --force origin LOCAL-1" "git push origin LOCAL-1 LOCAL-2" "git push" \
@@ -94,12 +94,16 @@ judge denies "$T/wt1" "git push origin main" "git push origin HEAD:main" "git pu
   "(cd $T/else && ls) && git push origin main" "{ cd $T/app && git push origin HEAD; }" "if cd $T/app; then git push origin HEAD; fi" "pushd $T/app && git push origin HEAD" "git push --mirror origin" "git push origin 'refs/heads/*'" 'BASE=main; git push origin HEAD:$BASE' \
   "$(heredoc bash "git push origin HEAD:main")" "$(heredoc "bash -s" "gh pr merge 5")" "$(heredoc "bash -euo pipefail" "git -C $T/app push origin main")" "$(heredoc "timeout 60 bash -s --" "git push origin main")" "$(heredoc "bash 2>&1" "git push origin main")" "$(heredoc cat "gh pr merge 5" | sed "1s/\$/ | bash/")" \
   "git --git-dir $T/app/.git push origin main" "git --work-tree $T/app push origin main" "git --git-dir=$T/app/.git push origin HEAD" "GIT_DIR=$T/app/.git git push origin HEAD" "git -c push.default=matching push" \
-  "$(heredoc "gh api graphql --input -" '{"query":"mutation{mergePullRequest(input:{})}"}')" "gh api -XPATCH repos/org/app/git/refs/heads/main -Fsha=abc" "gh api -XPUT repos/org/app/actions/permissions -Fenabled=true" \
+  "$(heredoc "gh api graphql --input -" '{"query":"mutation{mergePullRequest(input:{})}"}')" "gh api -XPATCH repos/org/app/git/refs/heads/main -Fsha=abc" \
+  'gh api -X PUT repos/$REPO/pulls/5/merge' 'gh api -X PUT "repos/$REPO/pulls/$PR/merge"' 'gh api -X PUT "repos/$REPO/contents/a.md" -f branch=main' 'gh api -X POST "repos/$REPO/actions/workflows/ci.yml/dispatches" -f ref=main' "gh api -X PUT https://api.github.com/repos/org/app/pulls/5/merge" \
+  "$(heredoc cat "git push origin main" | sed "1s/\$/ | bash \&\& echo ok/")" "$(heredoc cat "git push origin main" | sed "1s/\$/ | bash 2>\&1 | tail -3/")" "$(heredoc "bash > $T/log" "git push origin main")" "gh api -XPUT repos/org/app/actions/permissions -Fenabled=true" \
   "gh pr checkout 7 && git push origin HEAD" "gh api -X PUT repos/org/app/contents/a.md -f branch=main" "gh repo sync org/app" "gh api -X PUT repos/org/app/actions/permissions -F enabled=true" \
   'K=LOCAL-1; bash /x/pr-evidence.sh . "$K" /tmp/x' "bash /x/asks.sh withdraw $A --evidence y; bash /x/asks.sh satisfy A2 --ledger sdlc-LOCAL-1 --evidence y"
 git -C "$T/wt1" push -q -u origin LOCAL-1
 git -C "$T/app" config push.default matching
 check "but not when git pushes every matching branch" 'denied "git push"'
+git -C "$T/app" config push.default upstream
+check "nor when git maps the branch to what it tracks" 'denied "git push origin LOCAL-1" && ! denied "git push -u origin HEAD"'
 git -C "$T/app" config --unset push.default
 check "a bare push is fine once the branch tracks itself" '! denied "git push"'
 check "from the main checkout only the run's worktree may be pushed" 'denied "git push origin HEAD" $T/app && ! denied "git -C $T/wt1 push origin HEAD" $T/app'

@@ -11,11 +11,11 @@ GIT="$U($WORD/)?git$U((-[Cc]|--git-dir|--work-tree|--namespace|--exec-path)$U$WO
 PUSH="${GIT}push$U"
 WRITES="$U(-[XfF]$WORD|(--method|--field|--raw-field|--input)(=$WORD)?)$U"
 READS="$U(-X|--method)(=|$U)?GET$U"
-REPO="$U/?repos/[^/$U]+/[^/$U]+"
+REPO="$U(https?://[^/$U]+)?/?repos/[^$U ]+"
 GRAPHQL_MERGES="(merge|enqueue)PullRequest|enablePullRequestAutoMerge|mergeBranch|updateRef|createCommitOnBranch"
-MERGES="${GH}pr$U${FLAGS}merge$U|$U$WORD/merge\.sh$U.*$U--head$U|${GH}repo$U${FLAGS}sync$U|$REPO/(pulls/[0-9]+/merge|merges)$U"
+MERGES="${GH}pr$U${FLAGS}merge$U|$U$WORD/merge\.sh$U.*$U--head$U|${GH}repo$U${FLAGS}sync$U"
 CI="${GH}workflow$U$FLAGS(enable|run)$U|${GH}run$U${FLAGS}rerun$U|$REPO/actions/((runs|jobs)/[^$U]*/rerun|workflows/[^$U]*/(enable|dispatches))"
-CHANGED_BY_WRITES="$REPO/(git/refs|contents/|actions/permissions)"
+CHANGED_BY_WRITES="$REPO/(git/refs|contents/|actions/permissions|merges$U|pulls/[^/$U]+/merge$U)"
 ASKS_CHANGE="$U$WORD(asks\.sh|\\\$\{?ASKS\}?)$U(allow|except-factory|satisfy|withdraw)$U"
 MOVES_HEAD="${GIT}(checkout|switch|symbolic-ref)$U|${GIT}branch$U(.*$U)?(-m|-M|--move)$U|${GH}pr$U${FLAGS}checkout$U"
 ELSEWHERE="$U(--git-dir|--work-tree|GIT_DIR=|GIT_WORK_TREE=)|push\.default|remote\.$WORD\.push"
@@ -86,12 +86,19 @@ push_args() {
   echo "${args# }"
 }
 
+pushes_only_itself() {
+  case "$(git -C "$1" config push.default)" in matching|upstream|tracking) return 1 ;; esac
+  [ -z "$(git -C "$1" config --get-all remote.origin.push)" ]
+}
+
 pushes_to() {
-  case "$1" in "origin $2"|"origin $2:$2"|"origin refs/heads/$2") return 0 ;; esac
+  [ "$1" != "origin $2:$2" ] || return 0
+  pushes_only_itself "$3" || case "$1" in "origin HEAD"|"origin HEAD:$2"|"origin HEAD:refs/heads/$2") ;; *) return 1 ;; esac
+  case "$1" in "origin $2"|"origin refs/heads/$2") return 0 ;; esac
   [ "$(branch_of "$3" HEAD)" = "$2" ] && ! matches "$MOVES_HEAD" "$words" || return 1
   case "$1" in
     "origin HEAD"|"origin HEAD:$2"|"origin HEAD:refs/heads/$2") return 0 ;;
-    origin|"") [ "$(git -C "$3" config push.default)" != matching ] && [ -z "$(git -C "$3" config --get-all remote.origin.push)" ] && [ "$(branch_of "$3" '@{push}')" = "origin/$2" ] ;;
+    origin|"") [ "$(branch_of "$3" '@{push}')" = "origin/$2" ] ;;
     *) return 1 ;;
   esac
 }
