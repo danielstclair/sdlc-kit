@@ -26,7 +26,7 @@ remote() { git --git-dir "$T/remotes/org/app.git" rev-parse "$1"; }
 case "$*" in
   "pr view "*"id,baseRefName"*) echo "PR main" ;;
   "pr view"*) jq -n --arg b "LOCAL-$n" --arg h "$(remote "LOCAL-$n")" '{headRefName: $b, baseRefName: "main", headRefOid: $h, state: "OPEN", isDraft: false, mergeable: (env.MERGEABLE // "MERGEABLE"), reviewDecision: ""}' | jq -r "$filter" ;;
-  "pr checks"*) if [ -f "$T/ci" ]; then jq -r "$filter" "$T/ci"; else echo "no checks reported on the 'x' branch" >&2; exit 1; fi ;;
+  "pr checks"*) [ ! -f "$T/down" ] || { echo "HTTP 502" >&2; exit 1; }; if [ -f "$T/ci" ]; then jq -r "$filter" "$T/ci"; else echo "no checks reported on the 'x' branch" >&2; exit 1; fi ;;
   "pr merge"*) echo "$*" >> "$T/merges" ;;
   "api graphql"*) ;;
   "api repos/org/app/commits/main"*) remote main ;;
@@ -140,6 +140,21 @@ check "also when the base moves again before they do" 'grep -q "^waiting LOCAL-1
 echo '[{"bucket":"pass"}]' > "$T/ci"
 check "and merges on them" 'grep -q "^merged LOCAL-16" <<<"$(f merge)"'
 rm "$T/ci"
+
+fresh; ready 22; main_moves
+echo '[{"bucket":"pass"}]' > "$T/ci"
+f recheck LOCAL-22 >/dev/null
+rm "$T/ci"
+check "but not for ever: then its own checks decide" 'grep -q "^merged LOCAL-22" <<<"$(SDLC_FACTORY_CI_WAIT=0 f merge)"'
+fresh; ready 20; main_moves
+echo '[{"bucket":"skipping"}]' > "$T/ci"
+f recheck LOCAL-20 >/dev/null
+check "checks that only skip are not waited for" 'grep -q "^merged LOCAL-20" <<<"$(f merge)"'
+rm "$T/ci"
+ready 21; main_moves; before=$(remote LOCAL-21); touch "$T/down"
+f recheck LOCAL-21 >/dev/null
+check "checks that cannot be read push nothing and blame no one" '[ "$(remote LOCAL-21)" = "$before" ] && [ "$(stage LOCAL-21)" = ready ]'
+rm "$T/down"; f cancel LOCAL-21 >/dev/null
 
 echo "# what is not the PR's fault"
 fresh; ready 17

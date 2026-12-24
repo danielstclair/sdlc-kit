@@ -8,10 +8,11 @@ CHECKS="${SDLC_KIT_HOME:-$HOME/.claude/sdlc-kit}/checks"
 
 local_checks() {
   local repo=$1 head=$2 base=$3 latest why
-  [ ! -f "$CHECKS/$head.ci" ] || { echo "GitHub's checks have not started on ${head:0:7}"; return 1; }
   latest=$(gh api "repos/$repo/commits/$base" --jq .sha 2>/dev/null) && [ -n "$latest" ] || { echo "cannot read $base of $repo"; return 1; }
   why=$(bash "$PLUGIN_ROOT/skills/deliver/local-checks.sh" status "$head" "$latest") || { echo "local checks: $why"; return 2; }
 }
+
+awaits_github() { [ -f "$CHECKS/$1.ci" ] && [ $(($(date +%s) - $(mtime "$CHECKS/$1.ci"))) -lt "${SDLC_FACTORY_CI_WAIT:-600}" ]; }
 
 rechecking() { alive "$(cat "$H/recheck.pid" 2>/dev/null)"; }
 
@@ -30,7 +31,15 @@ worktree_of() {
   [ -d "$wt" ] && echo "$wt"
 }
 
-github_checked() { [ -f "$CHECKS/$2.ci" ] || [[ $(gh pr checks "$1" --json bucket --jq length 2>/dev/null) =~ ^[1-9] ]]; }
+github_checks() {
+  local count
+  count=$(gh pr checks "$1" --json bucket --jq 'map(select(.bucket != "skipping")) | length' 2>&1)
+  case "$count" in
+    *"no checks reported"*|""|0) awaits_github "$2" && echo some || echo none ;;
+    [1-9]|[1-9][0-9]*) echo some ;;
+    *) return 1 ;;
+  esac
+}
 
 fetch_origin() {
   local _
@@ -93,7 +102,8 @@ check_branch() {
   echo "$out"
   can_recheck "$key" || { echo "$key changed meanwhile: nothing pushed"; return 3; }
   [ "$(git -C "$wt" rev-parse HEAD)" = "$head" ] && return
-  ! github_checked "$pr" "$head" || touch "$CHECKS/$(git -C "$wt" rev-parse HEAD).ci"
+  out=$(github_checks "$pr" "$head") || { echo "the checks of $pr could not be read: nothing pushed"; return 3; }
+  [ "$out" = none ] || touch "$CHECKS/$(git -C "$wt" rev-parse HEAD).ci"
   git -C "$wt" push -q origin "HEAD:$branch" 2>/dev/null || { echo "$branch could not be pushed with the latest $base"; return 1; }
   wait_for_github "$pr" "$(git -C "$wt" rev-parse HEAD)"
 }
