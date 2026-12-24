@@ -129,6 +129,33 @@ app rm -q broken; app commit -qm fixed; app push -q origin main
 check "it is sent to its checks" 'grep -q "^recheck LOCAL-14" <<<"$(f release LOCAL-14 --now)"'
 check "and merges once they pass" 'grep -q "LOCAL-14 rechecked" <<<"$(f recheck LOCAL-14)" && grep -q "^merged LOCAL-14" <<<"$(f release LOCAL-14 --now)"'
 
+echo "# a repo with CI"
+fresh; ready 16; main_moves
+echo '[{"bucket":"pass"}]' > "$T/ci"
+f recheck LOCAL-16 >/dev/null
+rm "$T/ci"
+check "waits for GitHub's checks to start on the head it pushed" 'grep -q "^waiting LOCAL-16 .*have not started" <<<"$(f merge)"'
+main_moves; f recheck LOCAL-16 >/dev/null
+check "also when the base moves again before they do" 'grep -q "^waiting LOCAL-16 .*have not started" <<<"$(f merge)"'
+echo '[{"bucket":"pass"}]' > "$T/ci"
+check "and merges on them" 'grep -q "^merged LOCAL-16" <<<"$(f merge)"'
+rm "$T/ci"
+
+echo "# what is not the PR's fault"
+fresh; ready 17
+git -C "$(wt 17)" remote set-url origin "$T/remotes/old/app.git"; mkdir -p "$T/remotes/old"; ln -s "$T/remotes/org/app.git" "$T/remotes/old/app.git"
+f recheck LOCAL-17 >/dev/null
+check "a repo that was renamed still finds its results" 'grep -q "^merged LOCAL-17" <<<"$(f merge)"'
+git -C "$(wt 17)" remote set-url origin "$T/remotes/org/app.git"
+fresh; ready 18; main_moves mine; echo x > "$(wt 18)/mine"
+f recheck LOCAL-18 >/dev/null
+check "a merge git refuses is not called a conflict" 'jq -r ".blockers[0].blocker" $H/runs/LOCAL-18.json | grep -q "does not merge into LOCAL-18.*mine"'
+fresh; ready 19
+git -C "$(wt 19)" remote set-url origin "$T/gone.git"
+f recheck LOCAL-19 >/dev/null
+check "an origin git cannot reach asks for you instead of blocking the others" '[ "$(stage LOCAL-19)" = needs-you ] && [ ! -e $H/recheck.pid ]'
+git -C "$(wt 19)" remote set-url origin "$T/remotes/org/app.git"
+
 echo "# dependencies"
 fresh; ready 15
 printf '#!/bin/sh\necho "$*" >> "%s/deps"\n' "$T" > "$T/bin/go"; chmod +x "$T/bin/go"

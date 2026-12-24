@@ -49,8 +49,8 @@ pr() { jq -n --arg s "$1" '{headRefOid:"aaa1",baseRefName:"main",state:$s,isDraf
 issue() { jq -n --arg s "$1" --arg r "${2:-}" '{state:$s,stateReason:$r,title:"t",body:"b"}' > "$T/issue.json"; }
 checks() { echo "$1" > "$T/checks"; }
 pr OPEN; issue OPEN; checks pass
-mkdir -p "$SDLC_KIT_HOME/checks/org_app"
-echo '{"base":"base1","results":[{"name":"test","exit":0}]}' > "$SDLC_KIT_HOME/checks/org_app/aaa1.json"
+mkdir -p "$SDLC_KIT_HOME/checks"
+echo '{"base":"base1","results":[{"name":"test","exit":0}]}' > "$SDLC_KIT_HOME/checks/aaa1.json"
 A="$T/app" WT="$T/wt"
 git init -q -b main "$A"
 git -C "$A" remote add origin git@github.com:org/app.git

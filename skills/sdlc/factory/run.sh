@@ -100,7 +100,7 @@ write_state() {
   done < "$H/queue" | jq -s --slurpfile hist "$H/history.jsonl" --argjson max "$(max)" --argjson clear_after "$CLEAR_AFTER" --argjson away "$(is_away && echo true || echo false)" --arg mode "$(mode)" \
       --argjson runner "$([ -n "$(active)" ] && echo true || echo false)" \
       --slurpfile m "$H/messages.jsonl" --argjson listening "$(listening factory && echo true || echo false)" \
-      '{now: now, listening: $listening, messages: ([$m[] | select(.key == "chef")] | .[-5:]), max: $max, clear_after: $clear_after, away: $away, mode: $mode, runner: $runner, tickets: ., history: $hist}' > "$H/state.json.$$" \
+      "$WAITING"'. as $all | map(. + {waiting: waiting($all; $hist)}) | {now: now, listening: $listening, messages: ([$m[] | select(.key == "chef")] | .[-5:]), max: $max, clear_after: $clear_after, away: $away, mode: $mode, runner: $runner, tickets: ., history: $hist}' > "$H/state.json.$$" \
     && mv "$H/state.json.$$" "$H/state.json"
 }
 
@@ -194,7 +194,7 @@ auto_clear() {
 # it, else `resume`, each with a model, and<TAB>the path of its notes).
 # Runs orphaned by a dead session (crash, reboot, closed terminal) go back to the queue first.
 # `claim --factory` is the factory chef's: it takes only tickets intake queued, and nothing unless the factory is on.
-# Any other claim leaves those alone.
+# Any other claim leaves those alone. One whose blockers are open stays queued.
 claim() {
   local chef=
   if [ "${1:-}" = --factory ]; then
@@ -205,6 +205,7 @@ claim() {
     local m=$1; [ "$m" -gt 3 ] && m=3; [ "$m" -lt 1 ] && m=1
     echo "$m" > "$H/max"
   fi
+  [ -z "$chef" ] || find_blockers
   lock
   local key stage owner running next
   for key in $(cut -f1 "$H/queue"); do
@@ -213,10 +214,10 @@ claim() {
   done
   owner="${SDLC_FACTORY_OWNER:-$(claude_pid)}"
   running=$(active | wc -l | tr -d ' ')
-  for key in $(cut -f1 "$H/queue"); do
+  for key in $(blockers_first); do
     [ "$running" -lt "$(max)" ] || break
     [ "$(stage_of "$key")" = queued ] || continue
-    if [ "$(batch_of "$key")" = "$FACTORY" ]; then [ -n "$chef" ] || continue; else [ -z "$chef" ] || continue; fi
+    if [ "$(batch_of "$key")" = "$FACTORY" ]; then [ -n "$chef" ] && ! waits "$key" || continue; else [ -z "$chef" ] || continue; fi
     next=
     if [ "$(run_field "$key" continue)" = true ]; then next=$(go_on "$key")
     elif needs_scoping "$key"; then next=$(scoped "$key"); fi
@@ -540,7 +541,7 @@ status() {
       (if .started then "\((((.ended // $now) - .started) / 60) | floor)m" else "-" end),
       (.handoff.pr // "-"), (.handoff.ci // "-"),
       (if .stage == "needs-you" or .stage == "failed" then "\(.blockers[0].blocker // "see its report in logs/\(.key).log") → \(.resume)"
-        elif .stage == "ready" and .enqueued then "in the merge queue" elif .stage == "ready" then "review the PR, or /sdlc tell \(.key) \"release it\"" else .closed_by // "-" end)])
+        elif .stage == "ready" and .enqueued then "in the merge queue" elif .stage == "ready" then "review the PR, or /sdlc tell \(.key) \"release it\"" else .waiting // .closed_by // "-" end)])
     | @tsv' "$H/state.json" | if command -v column >/dev/null; then column -t -s $'\t'; else cat; fi
   jq -r '.now as $now | [.messages[], .tickets[].messages[]] | sort_by(.at) | .[-6:] | if . == [] then empty else "messages:",
     (.[] | "  \((($now - .at) / 60) | floor)m ago  \(.key)  \(.from)\(if .question then " asks" else "" end): \(.text | gsub("\n"; " · ") | .[0:200])") end' "$H/state.json"
@@ -969,6 +970,7 @@ clear_done() {
 . "$PLUGIN_ROOT/skills/sdlc/factory/releases.sh"
 . "$PLUGIN_ROOT/skills/sdlc/factory/recheck.sh"
 . "$PLUGIN_ROOT/skills/sdlc/factory/exception.sh"
+. "$PLUGIN_ROOT/skills/sdlc/factory/order.sh"
 
 cmd=${1:-status}
 shift || true

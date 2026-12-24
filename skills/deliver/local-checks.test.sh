@@ -10,7 +10,7 @@ check() { if eval "$2"; then echo "ok    $1"; else echo "FAIL  $1"; fails=$((fai
 trap 'rm -rf "$T"' EXIT
 g() { git -C "$T/app" -c user.name=t -c user.email=t@t "$@"; }
 commands() { mkdir -p "$T/app/.sdlc"; echo "{\"commands\":$1}" > "$T/app/.sdlc/config.json"; }
-status() { bash "$LC" status Org/app "$(g rev-parse HEAD)" "$(g rev-parse "${1:-origin/main}")"; }
+status() { bash "$LC" status "$(g rev-parse HEAD)" "$(g rev-parse "${1:-origin/main}")"; }
 run() { bash "$LC" run "$T/app" main; }
 
 git init -q --bare -b main "$T/remotes/Org/app.git"
