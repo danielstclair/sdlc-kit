@@ -26,14 +26,16 @@ function end_command() {
 function reset() { modes = "N"; word = command = last = heredoc = ""; in_word = 0 }
 
 function runs_shell(text) {
-  return text ~ /(^|[^A-Za-z0-9_.$-])(ba|z)?sh([ \t]+([-+][^ \t]*|pipefail|errexit|nounset|[0-9&]*[<>]+[ \t]*[^ \t]+))*([ \t]+-[a-z]*s[ \t].*|[ \t]*($|[;&|)#]))/ || text ~ /\|[ \t]*$/
+  return text ~ /(^|[^A-Za-z0-9_.$-])(ba|z)?sh([ \t]+([-+][^ \t]*|pipefail|errexit|nounset|[0-9&]*[<>]+[ \t]*[^ \t]+))*([ \t]+-[a-z]*s[ \t].*|[ \t]*($|[;&|)#]))/ || text ~ /\|[ \t]*\\?$/
 }
 
-function before_heredoc(  text) {
-  text = command word
-  if (top() != "P") gsub(/[ \t]/, "_", text)
-  gsub(/\037/, " ", text)
-  return text
+function before_heredoc(  finished, open) {
+  finished = command; open = word
+  if (top() == "P") gsub(/"[^"]*"|'[^']*'/, "_", open)
+  else { finished = finished open; open = "" }
+  gsub(/[^A-Za-z0-9_\037\/.$<>&=+-]/, "_", finished)
+  gsub(/\037/, " ", finished)
+  return finished open
 }
 
 function open_heredoc(rest,  size) {
@@ -43,13 +45,17 @@ function open_heredoc(rest,  size) {
   sub(/^<<-?[ \t]*/, "", heredoc)
   gsub(/["'\\]/, "", heredoc)
   dropped_count = 0
-  for_shell = runs_shell(before_heredoc() " " substr(rest, size + 1))
+  for_shell = last ~ /^(-[a-z]*c|eval)$/ || runs_shell(before_heredoc() " " substr(rest, size + 1))
   return size
 }
 
 function close_heredoc(  k) {
   heredoc = ""
-  if (for_shell) for (k = 1; k <= dropped_count; k++) nested[++nested_count] = dropped[k]
+  if (!for_shell) return
+  for (k = 1; k <= dropped_count; k++) {
+    while (k < dropped_count && sub(/\\$/, "", dropped[k])) { dropped[k + 1] = dropped[k] dropped[k + 1]; k++ }
+    nested[++nested_count] = dropped[k]
+  }
 }
 
 function arithmetic(start, rest,  end) {
