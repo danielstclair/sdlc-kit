@@ -31,7 +31,7 @@ asks() { (cd "$T/app" && bash "$PLUGIN/skills/sdlc/asks.sh" "$@"); }
 rule() { jq -cn --arg w "$1" --arg k "${2:-prohibition}" '{words: $w, kind: $k, actions: ["push", "publish", "merge"], targets: ["org/app"]}' | asks add; }
 may() { asks check "$1" "$2" --factory "${3:-LOCAL-1}" >"$T/out"; }
 g() { jq -cn --arg c "$1" --arg d "${2:-$T/wt1}" --arg s "${3:-chef}" '{session_id: $s, tool_name: "Bash", tool_input: {command: $c}, cwd: $d}' | bash "$PLUGIN/skills/sdlc/guard.sh"; }
-denied() { grep -q '"deny"' <<<"$(g "$@")"; }
+denied() { local out; out=$(g "$@"); echo "$out" > "$T/verdict"; grep -q '"deny"' <<<"$out"; }
 
 for s in merge push pr asks review; do bash "$PLUGIN/skills/guards/guards.sh" off "$s" >/dev/null; done
 A=$(rule "Do not push, open a pull request, or merge unless I ask")
@@ -64,36 +64,46 @@ mkdir "$T/broken"; cp "$H/queue" "$T/broken/"
 check "no answer from the factory is a no" '! SDLC_FACTORY_HOME=$T/broken/none may push org/app@LOCAL-1'
 
 echo "# the hook holds the run to it, guards off"
+judge() {
+  local want=$1 dir=$2 n=0 c jobs=(); shift 2
+  mkdir -p "$T/verdicts"
+  for c in "$@"; do
+    n=$((n + 1)); { denied "$c" "$dir" && echo denies || echo allows; } > "$T/verdicts/$n" &
+    jobs+=($!)
+    [ $((n % 6)) != 0 ] || { wait "${jobs[@]}"; jobs=(); }
+  done
+  [ ${#jobs[@]} = 0 ] || wait "${jobs[@]}"
+  n=0
+  for c in "$@"; do n=$((n + 1)); check "$want: ${c//$T/…}" '[ "$(cat $T/verdicts/$n)" = "$want" ]'; done
+}
 heredoc() { printf "%s <<'EOF'\n%s\nEOF" "$1" "$2"; }
-for c in "git push -u origin HEAD" "git -C $T/wt1 push origin LOCAL-1" "git push origin HEAD:LOCAL-1 2>&1" "git push -q -u origin HEAD && echo done" "cd $T/wt1 && git push -u origin HEAD 2>&1 | tail -3" \
+git init -q "$T/else"
+judge allows "$T/wt1" "git push -u origin HEAD" "git -C $T/wt1 push origin LOCAL-1" "git push origin HEAD:LOCAL-1 2>&1" "git push -q -u origin HEAD && echo done" "cd $T/wt1 && git push -u origin HEAD 2>&1 | tail -3" \
   "git add a && git commit -qm x && git push -u origin HEAD" "git checkout -q main; git push origin LOCAL-1" "git commit -m 'Fix it' && git push -u origin HEAD" "git merge --no-edit -m x origin/main && git -C $T/wt1 push -u origin HEAD" "git push origin HEAD:refs/heads/LOCAL-1" "git push -v -u origin HEAD > $T/log 2>&1" "git commit -m 'Explain when git push is refused'" "grep -rn 'gh pr merge' skills" \
-  "git --no-pager stash push -m x" "gh pr view 5" "gh api repos/org/app/git/refs/heads/main" "gh run list" "bash /x/asks.sh check push org/app@LOCAL-1" \
-  "$(heredoc "git commit -F -" "Say that git push origin main is refused")" "$(heredoc "gh pr create --body-file -" "Never gh pr merge or gh workflow run here")"; do
-  check "allows: ${c//$T/…}" '! denied "$c"'
-done
-for c in "git push origin main" "git push origin HEAD:main" "git push origin HEAD:LOCAL-2" "git push --all" "git push --force origin LOCAL-1" "git push origin LOCAL-1 LOCAL-2" "git push" \
+  "git --no-pager stash push -m x" "gh pr view 5" "gh api repos/org/app/git/refs/heads/main" "gh run list" "gh api repos/org/app/actions/permissions --jq .enabled" "gh pr create --title x --body y" "git checkout -- a && git -C $T/wt1 push origin LOCAL-1" "bash /x/asks.sh check push org/app@LOCAL-1" \
+  "$(heredoc "git commit -F -" "Say that git push origin main is refused")" "$(heredoc "gh pr create --body-file -" "Never gh pr merge or gh workflow run here")"
+judge denies "$T/wt1" "git push origin main" "git push origin HEAD:main" "git push origin HEAD:LOCAL-2" "git push --all" "git push --force origin LOCAL-1" "git push origin LOCAL-1 LOCAL-2" "git push" \
   "git push; echo done" "(git push)" "git push&&echo x" "bash -c 'git push origin main'" "git push origin HEAD && git push origin HEAD:main" \
   "git -C $T/wt1 status && git -C $T/app push origin HEAD" "git status && cd $T/app && git push origin HEAD" "git -C $T/wt1 push origin HEAD; git -C $T/wt2 push origin HEAD" \
   "git checkout -q main && git merge LOCAL-1 && git push origin HEAD" "git switch -c other && git push -u origin HEAD" "git checkout -q main; git push origin HEAD:LOCAL-1" "git branch -m x && git push origin HEAD" 'WT=/x; git -C "$WT" push origin main' "(cd $T/wt1 && ls); git push origin HEAD" \
   "gh pr merge 5" "gh pr -R org/app merge 5 --squash" "gh pr merge 5 -R org/app" "bash /x/release/merge.sh org/app 5 --head abc" "gh api -X PUT repos/org/app/pulls/5/merge" \
   "gh api repos/org/app/merges -f base=main -f head=LOCAL-1" "gh api -X PATCH repos/org/app/git/refs/heads/main -f sha=abc" "gh api graphql -f query='mutation{mergePullRequest(input:{})}'" "gh api graphql -f query='mutation{enablePullRequestAutoMerge(input:{})}'" "bash /x/pr-evidence.sh $T/wt1 LOCAL-1 /tmp/x" \
   "gh workflow enable ci.yml" "gh workflow run ci.yml" "gh run rerun 7" "gh api -X POST repos/org/app/actions/runs/1/rerun" "gh api -X PUT repos/org/app/actions/workflows/1/enable" \
-  "bash /x/asks.sh allow $A merge org/app#1 --evidence y" "bash '/x/asks.sh' withdraw $A --evidence y" "bash /x/asks.sh except-factory $A --evidence y"; do
-  check "denies: ${c//$T/…}" 'denied "$c"'
-done
+  "bash /x/asks.sh allow $A merge org/app#1 --evidence y" "bash '/x/asks.sh' withdraw $A --evidence y" "bash /x/asks.sh except-factory $A --evidence y" \
+  "(cd $T/else && ls) && git push origin main" "{ cd $T/app && git push origin HEAD; }" "if cd $T/app; then git push origin HEAD; fi" "pushd $T/app && git push origin HEAD" "git push --mirror origin" "git push origin 'refs/heads/*'" 'BASE=main; git push origin HEAD:$BASE' \
+  "$(heredoc bash "git push origin HEAD:main")" "$(heredoc "bash -s" "gh pr merge 5")" "gh pr checkout 7 && git push origin HEAD" "gh api -X PUT repos/org/app/contents/a.md -f branch=main" "gh repo sync org/app" "gh api -X PUT repos/org/app/actions/permissions -F enabled=true" \
+  'K=LOCAL-1; bash /x/pr-evidence.sh . "$K" /tmp/x' "bash /x/asks.sh withdraw $A --evidence y; bash /x/asks.sh satisfy A2 --ledger sdlc-LOCAL-1 --evidence y"
 git -C "$T/wt1" push -q -u origin LOCAL-1
 check "a bare push is fine once the branch tracks itself" '! denied "git push"'
 check "from the main checkout only the run's worktree may be pushed" 'denied "git push origin HEAD" $T/app && ! denied "git -C $T/wt1 push origin HEAD" $T/app'
-for c in "# Push"$'\n'"git -C $T/wt1 push origin main" "cd $T && git -C wt1 push origin main" "cd /tmp && cd $T/wt1 && git push origin main" "WT=$T/wt1; git -C \"\$WT\" push origin main"; do
-  check "held from anywhere: ${c//$T/…}" 'denied "$c" $T'
-done
-check "but not in a repo that has no run" 'git init -q $T/else && ! denied "git -C $T/else push origin main" $T'
+judge denies "$T" "# Push"$'\n'"git -C $T/wt1 push origin main" "cd $T && git -C wt1 push origin main" "cd /tmp && cd $T/wt1 && git push origin main" "WT=$T/wt1; git -C \"\$WT\" push origin main" "(cd $T/wt1 && git push origin main)" "git clone -q $T/x y && cd y && git push origin main"
+check "but not in a repo that has no run" '! denied "git -C $T/else push origin main" $T'
 check "the run may close asks of its own ledger" '! denied "bash /x/asks.sh satisfy A1 --ledger sdlc-LOCAL-1 --evidence y"'
 check "the user's session in the same repo is untouched" '! denied "git push origin main" $T/app mine && ! denied "gh pr merge 5" $T/app mine'
 
 f intake "LOCAL-2@$T/app" >/dev/null; f claim --factory >/dev/null
 check "of two runs, each pushes its own branch from its own worktree" '! denied "# x"$'"'\\n'"'"git -C $T/wt2 push -u origin HEAD" $T/app && ! denied "git -C $T/wt1 push -u origin HEAD" $T/app && denied "git -C $T/wt2 push -u origin HEAD:LOCAL-1" $T/app'
-check "and the denial is not blamed on the other" 'denied "git -C $T/wt2 push origin main" $T/app && grep -q "own branch" $G/LOCAL-2.denied'
+check "a push in another form is sent back, not counted against the run" 'denied "git -C $T/wt2 push origin main" $T/app && grep -q "Not a hard stop" $T/verdict && ! grep -qs "plain form" $G/LOCAL-1.denied $G/LOCAL-2.denied && [ ! -e $T/app/.denied ]'
 f cancel LOCAL-2 >/dev/null; f clear >/dev/null
 asks allow "$A" push org/app@LOCAL-1 --evidence "push it" >/dev/null
 check "a yes from the user for this branch loosens nothing else" 'denied "git push origin main" && denied "gh pr merge 5" && ! denied "git push origin HEAD"'
@@ -112,11 +122,14 @@ asks withdraw "$A" --evidence test >/dev/null
 A=$(rule "Do not push, open a pull request, or merge unless I ask")
 asks except-factory "$A" --evidence "$words" >/dev/null
 asks except-factory "$A" off --evidence "no more" >/dev/null
-check "the run is under the rule again" '! may push org/app@LOCAL-1 && grep -q "  prohibited$" $T/out && denied "git push origin HEAD" && denied "gh pr merge 5"'
+check "the run is under the rule again" '! may push org/app@LOCAL-1 && grep -q "  prohibited$" $T/out && denied "git push origin HEAD" && denied "gh pr merge 5" && denied "gh pr create --title x"'
 asks except-factory "$A" --evidence "$words" >/dev/null
 M=$(jq -cn '{words: "never push to main", kind: "prohibition", actions: ["push"], targets: ["org/app@main"]}' | asks add)
 asks withdraw "$A" --evidence test >/dev/null
-check "a rule about one branch holds too" 'denied "git push origin HEAD:main" && ! denied "git push -u origin HEAD" && ! denied "gh pr merge 5"'
+check "a rule about one branch holds too" 'denied "git push origin HEAD:main" && denied "git push --all" && denied "git checkout main && git merge LOCAL-1 && git push" && ! denied "git push -u origin HEAD"'
+asks withdraw "$M" --evidence test >/dev/null
+M=$(jq -cn '{words: "leave 5 to me", kind: "prohibition", actions: ["merge"], targets: ["org/app#5"]}' | asks add)
+check "and so does one about a single PR" 'denied "gh pr merge 5"'
 asks withdraw "$M" --evidence test >/dev/null
 check "with no rule the hook adds nothing" '! denied "git push origin HEAD:x" && ! denied "gh pr merge 5"'
 A=$(rule "Do not push unless I ask"); asks except-factory "$A" --evidence "$words" >/dev/null

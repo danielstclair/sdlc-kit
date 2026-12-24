@@ -1,6 +1,6 @@
 # Splits shell text into its commands: one per line, words between \037 with quotes removed, so a guard can tell a flag
 # from prose in a quoted title or body. Text inside $(…), `…`, `bash -c` and `eval` is listed as commands of its own.
-# Heredoc bodies and comments are dropped, but a heredoc that never closes is read as commands. Not a full parser: variables stay as written.
+# Heredoc bodies and comments are dropped, but a heredoc that a shell runs or that never closes is read as commands. Not a full parser: variables stay as written.
 
 function top() { return substr(modes, length(modes)) }
 function push(mode) { modes = modes mode }
@@ -31,7 +31,13 @@ function open_heredoc(rest) {
   sub(/^<<-?[ \t]*/, "", heredoc)
   gsub(/["'\\]/, "", heredoc)
   dropped_count = 0
+  for_shell = (command word (in_word ? "\037" : "")) ~ /^([A-Za-z_0-9]+=[^\037]*\037)*([^\037]*\/)?(ba|z)?sh\037(-[a-z]*\037)*$/
   return RLENGTH
+}
+
+function close_heredoc(  k) {
+  heredoc = ""
+  if (for_shell) for (k = 1; k <= dropped_count; k++) nested[++nested_count] = dropped[k]
 }
 
 function arithmetic(start, rest,  end) {
@@ -84,7 +90,7 @@ function scan(line,  i, n, c, following, mode, skipped) {
 }
 
 BEGIN { reset() }
-heredoc != "" { sub(/^\t+/, ""); if ($0 == heredoc) heredoc = ""; else dropped[++dropped_count] = $0; next }
+heredoc != "" { sub(/^\t+/, ""); if ($0 == heredoc) close_heredoc(); else dropped[++dropped_count] = $0; next }
 { scan($0) }
 END {
   end_command()
