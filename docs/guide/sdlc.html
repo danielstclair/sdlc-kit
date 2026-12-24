@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Choose the front-door command based on what you want to run.">
+  <title>SDLC modes · sdlc-kit</title>
+  <link rel="stylesheet" href="guide.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="site-header">
+    <div class="wrap">
+      <a class="brand" href="../">sdlc<span>-kit</span></a>
+      <nav aria-label="Site">
+        <a href="../">Overview</a>
+        <a href="./" aria-current="page">Docs</a>
+        <a href="https://github.com/danielstclair/sdlc-kit">GitHub</a>
+      </nav>
+    </div>
+  </header>
+  <div class="wrap layout">
+    <aside>
+      <nav class="contents" aria-label="Documentation">
+        <p class="eyebrow">Documentation</p>
+        <ul>
+          <li><a href="./">Start here</a></li>
+          <li><a href="sdlc.html" aria-current="page">SDLC modes</a></li>
+          <li><a href="tickets.html">Tickets &amp; implementation</a></li>
+          <li><a href="pull-requests.html">Pull requests &amp; release</a></li>
+          <li><a href="exploration.html">Exploration &amp; triage</a></li>
+          <li><a href="factory.html">Factory &amp; dashboard</a></li>
+          <li><a href="guards.html">Guards &amp; approvals</a></li>
+          <li><a href="trackers.html">Trackers &amp; configuration</a></li>
+          <li><a href="troubleshooting.html">Troubleshooting</a></li>
+          <li><a href="reference.html">Reference</a></li>
+        </ul>
+      </nav>
+    </aside>
+    <main id="main" tabindex="-1">
+      <div class="intro">
+        <p class="eyebrow">Documentation / SDLC modes</p>
+        <h1>SDLC modes</h1>
+        <p class="lede">Choose the front-door command based on what you want to run.</p>
+      </div>
+      <p class="syntax">Examples use short commands. <a href="./#install">See how to invoke skills in your client.</a></p>
+      <nav class="jumps" aria-label="Skills on this page"><a href="#sdlc">/sdlc</a> <a href="#stc-mode">/stc-mode</a></nav>
+      <section aria-labelledby="sdlc">
+        <h2 id="sdlc"><code>/sdlc</code></h2>
+        <p>Take a ticket to a reviewed PR, start a batch, or route an existing task.</p>
+        <table data-skill="sdlc">
+          <caption>/sdlc interface</caption>
+          <thead><tr><th scope="col">Input</th><th scope="col">Behavior</th></tr></thead>
+          <tbody>
+            <tr><th scope="row"><code>/sdlc "description"</code></th><td>Draft a ticket. Approve the preview before implementation.</td></tr>
+            <tr><th scope="row"><code>/sdlc KEY</code></th><td>Check and build a ticket, or resume its paused run. A Jira epic can offer to batch its open children.</td></tr>
+            <tr><th scope="row"><code>/sdlc @ticket.md</code></th><td>Import a Markdown ticket as a local ticket.</td></tr>
+            <tr><th scope="row"><code>/sdlc [--away] [MAX=n] KEY KEY…</code></th><td>Run a <a href="factory.html#batch">batch</a>. Use <code>KEY@/abs/repo</code> to specify a checkout.</td></tr>
+            <tr><th scope="row"><code>/sdlc chain "task"</code></th><td>Route to one workflow when possible; otherwise approve a sequence of skills, then run it unattended.</td></tr>
+            <tr><th scope="row"><code>/sdlc "research task; no PR"</code></th><td>Route explicitly ticketless or exploratory work to <a href="exploration.html#agent-team">agent-team</a>.</td></tr>
+            <tr><th scope="row"><code>/sdlc pick | on | off | status | …</code></th><td>Operate the queue. See the <a href="factory.html#controls">factory command table</a>.</td></tr>
+          </tbody>
+        </table>
+        <p class="source-link"><a href="https://github.com/danielstclair/sdlc-kit/blob/main/skills/sdlc/SKILL.md">Full sdlc reference ↗</a></p>
+      </section>
+      <section aria-labelledby="stc-mode">
+        <h2 id="stc-mode"><code>/stc-mode</code></h2>
+        <p>Deprecated alias. Use <code>/sdlc chain "task"</code> instead.</p>
+        <table data-skill="stc-mode">
+          <caption>/stc-mode interface</caption>
+          <thead><tr><th scope="col">Input</th><th scope="col">Behavior</th></tr></thead>
+          <tbody>
+            <tr><th scope="row"><code>/stc-mode "task"</code></th><td>Run chain mode with this task. No task prints usage.</td></tr>
+          </tbody>
+        </table>
+        <p class="source-link"><a href="https://github.com/danielstclair/sdlc-kit/blob/main/skills/stc-mode/SKILL.md">Full stc-mode reference ↗</a></p>
+      </section>
+    </main>
+  </div>
+  <footer class="wrap"><a href="../">Back to the landing page</a> · <a href="https://github.com/danielstclair/sdlc-kit/tree/main/docs/guide">Docs source on GitHub</a></footer>
+</body>
+</html>

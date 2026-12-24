@@ -36,6 +36,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+      - name: Check Pages links and anchors
+        run: python3 scripts/check-pages.py
       - name: shellcheck
         run: shellcheck -S warning $(git ls-files '*.sh')
       - name: Manifest versions match
