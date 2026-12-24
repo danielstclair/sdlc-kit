@@ -37,7 +37,7 @@ function open_heredoc(rest,  size) {
   sub(/^<<-?[ \t]*/, "", heredoc)
   gsub(/["'\\]/, "", heredoc)
   dropped_count = 0
-  for_shell = runs_shell(command word (in_word ? "\037" : "")) || substr(rest, size + 1) ~ /\|[ \t]*([^ \t|]*\/)?(ba|z)?sh([ \t]+[-0-9<>][^|;&]*)?[ \t]*($|[|;&]|[0-9]*>)/
+  for_shell = runs_shell(command word (in_word ? "\037" : "")) || substr(rest, size + 1) ~ /\|([^|;&]*[ \t\/])?(ba|z)?sh([ \t]+[-0-9<>][^|;&]*)?[ \t]*($|[|;&]|[0-9]*>)/
   return size
 }
 
