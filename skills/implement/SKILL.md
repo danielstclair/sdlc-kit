@@ -63,7 +63,7 @@ Build an implementation plan from the ticket. Apply the `plan` step per [`builti
 
 ### 6. Test command discovery
 
-Determine how to run tests (and lint/typecheck/build, which `deliver` reuses) for this repo by the first match in [`test-command.md`](test-command.md). Print the resolved command and run it. Ask (AskUserQuestion: "Test command?") only when discovery finds none.
+Determine how to run tests (and lint/typecheck/build, which `deliver` reuses) for this repo per [`test-command.md`](test-command.md): one `detect-commands.sh` call. Print the resolved commands and run the test command. Ask (AskUserQuestion: "Test command?") only when discovery finds none.
 
 ### 7. Baseline tests
 

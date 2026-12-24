@@ -847,7 +847,7 @@ open_tickets() {
   case "$tracker" in
     file) bash "$PLUGIN_ROOT/skills/sdlc/ticket-file.sh" "$dir" "$which" "$LABEL" ;;
     github)
-      if jq -e '.github.project' "$dir/.claude/sdlc.json" >/dev/null 2>&1; then
+      if [ -n "$(bash "$PLUGIN_ROOT/skills/sdlc/config.sh" "$dir" .github.project)" ]; then
         bash "$PLUGIN_ROOT/skills/sdlc/board.sh" "$dir" ready "$LABEL" "$which"
         return
       fi
@@ -862,7 +862,7 @@ open_tickets() {
         | if any(.[]; test("^\\s*Repo:\\s*(https://github[.]com/)?\($repo | gsub("[.]"; "[.]"))/?(\\s|$)"; "i")) then $t.key else empty end' <<<"$out" ;;
     sous)
       project=$(sous_project "$dir")
-      [ -n "$project" ] || { echo "skip $dir: no sous.project in .claude/sdlc.json" >&2; return 1; }
+      [ -n "$project" ] || { echo "skip $dir: no sous.project in the sdlc config" >&2; return 1; }
       if [ "$which" = unlabelled ]; then search=(); else search=(--label "$LABEL"); fi
       out=$("$(sous_cli)" tasks "$project" ${search[@]+"${search[@]}"} 2>&1) || { echo "skip $dir: $out" >&2; return 1; }
       jq -r '{"urgent": 0, "high": 1, "medium": 2, "low": 3} as $rank

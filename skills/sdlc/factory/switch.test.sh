@@ -7,6 +7,7 @@ RUN="$PLUGIN/skills/sdlc/factory/run.sh"
 T="$(cd "$(mktemp -d)" && pwd -P)"
 H="$T/factory" G="$T/guard"
 export PLUGIN RUN T H G SDLC_KIT_HOME="$T/kit" SDLC_FACTORY_HOME="$H" SDLC_GUARD_DIR="$G" SDLC_FACTORY_NO_OPEN=1 PATH="$T/bin:$PATH"
+export SDLC_CONFIG_HOME="$T/userconfig"
 export SDLC_FACTORY_PORT=$((20000 + RANDOM % 20000))
 unset CLAUDE_CODE_SESSION_ID SDLC_TRACKER SDLC_ASKS_LEDGER SDLC_MERGE_GATE
 fails=0
@@ -77,6 +78,7 @@ repo hub '{"tracker":"github"}'
 repo hub2 '{"tracker":"github"}'
 repo jira '{"tracker":"jira"}'
 repo pots '{"tracker":"sous","sous":{"project":"POT"}}'
+mkdir "$T/pots/.sdlc" && mv "$T/pots/.claude/sdlc.json" "$T/pots/.sdlc/config.json"
 repo lin '{"tracker":"linear"}'
 ticket() { mkdir -p "$T/files/.sdlc/tickets"; printf -- '---\ntitle: t\nstatus: %s\nlabels: %s\n---\n\nx\n' "$2" "$3" > "$T/files/.sdlc/tickets/LOCAL-$1.md"; }
 f() { bash "$RUN" "$@"; }

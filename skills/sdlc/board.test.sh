@@ -5,7 +5,7 @@ set -uo pipefail
 PLUGIN="$(cd "$(dirname "$0")/../.." && pwd)"
 B="$PLUGIN/skills/sdlc/board.sh"
 T="$(cd "$(mktemp -d)" && pwd -P)"
-export PLUGIN B T PATH="$T/bin:$PATH"
+export PLUGIN B T PATH="$T/bin:$PATH" SDLC_CONFIG_HOME="$T/userconfig"
 unset SDLC_TRACKER
 fails=0
 check() { if eval "$2"; then echo "ok    $1"; else echo "FAIL  $1"; fails=$((fails + 1)); fi; }
@@ -36,6 +36,13 @@ moved() { grep -c "project item-edit" "$T/gh.log" 2>/dev/null; }
 echo "# no board"
 config '{"tracker":"github"}'
 check "says so and calls nothing" '[ "$(bash $B $T/app move GH-1 start)" = "no board" ] && [ ! -f $T/gh.log ]'
+
+echo "# config location"
+columns Backlog "To Do" Done
+echo '{"items":[]}' | tee "$T/items.json" > "$T/drafts.json"
+mkdir "$T/app/.sdlc"; echo '{"github":{"project":"org/7"}}' > "$T/app/.sdlc/config.json"
+check "a board set in .sdlc/config.json is found" 'bash $B $T/app ready factory-ready >/dev/null 2>&1; grep -q "field-list 7 --owner org" $T/gh.log'
+rm -r "$T/app/.sdlc" "$T/gh.log"
 
 config '{"tracker":"github","github":{"project":"org/3"}}'
 columns Backlog "To Do" "In Progress" "In Review" Done

@@ -6,7 +6,7 @@ PLUGIN="$(cd "$(dirname "$0")/../.." && pwd)"
 STAGE="$PLUGIN/skills/sdlc/stage.sh"
 T="$(mktemp -d)"
 export PLUGIN STAGE T
-export SDLC_KIT_HOME="$T/kit" SDLC_FACTORY_HOME="$T/factory" SDLC_GUARD_DIR="$T/guard"
+export SDLC_KIT_HOME="$T/kit" SDLC_FACTORY_HOME="$T/factory" SDLC_GUARD_DIR="$T/guard" SDLC_CONFIG_HOME="$T/userconfig"
 unset SOUS_RUN_ID CLAUDE_SESSION_ID
 R="$SDLC_KIT_HOME/runs"
 fails=0
@@ -326,6 +326,39 @@ check "sdlc.json tracker beats Issue tracker line" 'echo "Issue tracker: jira" >
 check "Sous task beats sdlc.json" '[ "$(PATH=$SP SDLC_TRACKER= bash $TR "$T/cfgrepo" LOC-1)" = sous ]'
 check "sdlc.json without tracker → Issue tracker line" 'echo "{\"jira\":{\"project\":\"P\"}}" > $T/cfgrepo/.claude/sdlc.json; [ "$(PATH=$SP SDLC_TRACKER= bash $TR "$T/cfgrepo")" = jira ]'
 
+echo "# config.sh"
+CF="$PLUGIN/skills/sdlc/config.sh"
+export CF
+mkdir -p "$T/cfg2/.claude" "$T/cfg2/.sdlc" "$SDLC_CONFIG_HOME" && git -C "$T/cfg2" init -q
+check "no files → {}" '[ "$(bash $CF "$T/cfg2")" = "{}" ] && [ -z "$(bash $CF files "$T/cfg2")" ]'
+check "missing key prints nothing" '[ -z "$(bash $CF "$T/cfg2" .tracker)" ]'
+echo '{"tracker":"jira","commands":{"test":"u-test","lint":"u-lint"}}' > "$SDLC_CONFIG_HOME/config.json"
+echo '{"tracker":"linear","commands":{"test":"legacy-test"}}' > "$T/cfg2/.claude/sdlc.json"
+echo '{"commands":{"test":"new-test"}}' > "$T/cfg2/.sdlc/config.json"
+check "files lowest precedence first" '[ "$(bash $CF files "$T/cfg2" | sed -E "s#.*/(userconfig|cfg2)/#\1/#" | tr "\n" " ")" = "userconfig/config.json cfg2/.claude/sdlc.json cfg2/.sdlc/config.json " ]'
+check ".sdlc/config.json beats .claude/sdlc.json" '[ "$(bash $CF "$T/cfg2" .commands.test)" = new-test ]'
+check "objects merge deeply: user lint survives" '[ "$(bash $CF "$T/cfg2" .commands.lint)" = u-lint ]'
+check "repo tracker beats user tracker" '[ "$(bash $CF "$T/cfg2" .tracker)" = linear ]'
+check "--user reads only the user file" '[ "$(bash $CF "$T/cfg2" --user .commands.test)" = u-test ]'
+check "--repo skips the user file" '[ -z "$(bash $CF "$T/cfg2" --repo .commands.lint)" ]'
+check "objects print as compact JSON" '[ "$(bash $CF "$T/cfg2" --repo .commands)" = "{\"test\":\"new-test\"}" ]'
+check "invalid file is skipped with a note" 'echo "not json" > $T/cfg2/.sdlc/config.json; out=$(bash $CF "$T/cfg2" .commands.test 2>$T/cf.err); [ "$out" = legacy-test ] && grep -q "skipping .*config.json" $T/cf.err'
+git -C "$T/cfg2" commit -q --allow-empty -m init
+git -C "$T/cfg2" worktree add -q "$T/cfg2-wt" -b wt
+echo '{"commands":{"test":"main-test"}}' > "$T/cfg2/.sdlc/config.json"
+check "worktree without .sdlc/config.json reads the main checkout's" '[ "$(bash $CF "$T/cfg2-wt" --repo .commands.test)" = main-test ]'
+check "worktree without .claude/sdlc.json reads the main checkout's" '[ "$(bash $CF "$T/cfg2-wt" --repo .tracker)" = linear ]'
+mkdir -p "$T/cfg2-wt/.sdlc" && echo '{"commands":{"test":"wt-test"}}' > "$T/cfg2-wt/.sdlc/config.json"
+check "worktree .sdlc/config.json beats the main checkout's" '[ "$(bash $CF "$T/cfg2-wt" --repo .commands.test)" = wt-test ]'
+
+echo "# tracker.sh config locations"
+mkdir -p "$T/cfg3/.claude" "$T/cfg3/.sdlc" && git -C "$T/cfg3" init -q
+check "user config tracker, nothing else → user-config" '[ "$(PATH=$NOACLI SDLC_TRACKER= bash $TR --source "$T/cfg3")" = "jira user-config" ]'
+check "Issue tracker line beats user config" 'echo "Issue tracker: github" > $T/cfg3/AGENTS.md; [ "$(PATH=$NOACLI SDLC_TRACKER= bash $TR --source "$T/cfg3")" = "github AGENTS.md" ]'
+check ".sdlc/config.json tracker beats the Issue tracker line" 'echo "{\"tracker\":\"Sous\"}" > $T/cfg3/.sdlc/config.json; [ "$(PATH=$NOACLI SDLC_TRACKER= bash $TR --source "$T/cfg3")" = "sous config.json" ]'
+check ".sdlc/config.json tracker beats .claude/sdlc.json" 'echo "{\"tracker\":\"linear\"}" > $T/cfg3/.claude/sdlc.json; [ "$(PATH=$NOACLI SDLC_TRACKER= bash $TR --source "$T/cfg3")" = "sous config.json" ]'
+rm -f "$SDLC_CONFIG_HOME/config.json"
+
 echo "# tracker.sh file default"
 mkdir -p "$T/bare" "$T/filecfg/.claude" && git -C "$T/bare" init -q && git -C "$T/filecfg" init -q
 check "no config, acli missing → file" '[ "$(PATH=$NOACLI SDLC_TRACKER= bash $TR "$T/bare")" = file ]'
@@ -408,6 +441,21 @@ check "null value → FAIL naming skills" 'out=$(skills_cfg "{\"skills\":{\"pr\"
 check "skills as a string → FAIL naming skills" 'out=$(skills_cfg "{\"skills\":\"plan\"}"); [ $? = 1 ] && grep -q "^FAIL  .*skills" <<<"$out"'
 check "skills as an array → FAIL naming skills" 'out=$(skills_cfg "{\"skills\":[\"plan\"]}"); [ $? = 1 ] && grep -q "^FAIL  .*skills" <<<"$out"'
 rm -f "$T/filecfg/.claude/sdlc.json"
+
+echo "# preflight.sh commands key and config locations"
+cmds_cfg() { mkdir -p $T/filecfg/.sdlc; echo "$1" > $T/filecfg/.sdlc/config.json; pf "$GB" github "$T/filecfg"; }
+export -f cmds_cfg
+check "valid commands → OK" 'out=$(cmds_cfg "{\"commands\":{\"test\":\"pnpm test\",\"lint\":\"pnpm lint\",\"typecheck\":\"tsc\",\"build\":\"pnpm build\"}}"); [ $? = 0 ] && grep -q "^OK    config .*\.sdlc/config.json" <<<"$out"'
+check "unknown commands key → FAIL naming commands" 'out=$(cmds_cfg "{\"commands\":{\"deploy\":\"x\"}}"); [ $? = 1 ] && grep -q "^FAIL  .*config.json is invalid.*commands" <<<"$out"'
+check "empty command → FAIL" 'out=$(cmds_cfg "{\"commands\":{\"test\":\"\"}}"); [ $? = 1 ]'
+check "commands as a string → FAIL" 'out=$(cmds_cfg "{\"commands\":\"pnpm test\"}"); [ $? = 1 ]'
+check "null config → FAIL" 'out=$(cmds_cfg "null"); [ $? = 1 ] && grep -q "^FAIL  .*config.json is invalid" <<<"$out"'
+check "tracker false → FAIL" 'out=$(cmds_cfg "{\"tracker\":false}"); [ $? = 1 ] && grep -q "^FAIL  .*config.json is invalid" <<<"$out"'
+check "skills false → FAIL" 'out=$(cmds_cfg "{\"skills\":false}"); [ $? = 1 ] && grep -q "^FAIL  .*config.json is invalid" <<<"$out"'
+check "commands false → FAIL" 'out=$(cmds_cfg "{\"commands\":false}"); [ $? = 1 ] && grep -q "^FAIL  .*config.json is invalid" <<<"$out"'
+check "all three false → FAIL" 'out=$(cmds_cfg "{\"commands\":false,\"skills\":false,\"tracker\":false}"); [ $? = 1 ] && grep -q "^FAIL  .*config.json is invalid" <<<"$out"'
+check "invalid user config → FAIL naming it" 'rm -f $T/filecfg/.sdlc/config.json; echo "{\"tracker\":\"trello\"}" > $SDLC_CONFIG_HOME/config.json; out=$(pf "$GB" github "$T/filecfg"); rc=$?; rm $SDLC_CONFIG_HOME/config.json; [ $rc = 1 ] && grep -q "^FAIL  .*userconfig/config.json is invalid" <<<"$out"'
+rm -rf "$T/filecfg/.sdlc"
 
 echo "# ticket-file.sh"
 saved_kit=$SDLC_KIT_HOME

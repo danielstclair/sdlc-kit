@@ -26,14 +26,25 @@ if [ -n "${2:-}" ]; then
   [ -n "$sous_tracker" ] && emit "$sous_tracker" sous
 fi
 
+config_tracker() {
+  local f t found=
+  while IFS= read -r f; do
+    [ -n "$f" ] || continue
+    t="$(jq -r '.tracker // empty | ascii_downcase' "$f" 2>/dev/null)"
+    case "$t" in jira|linear|github|sous|file) found="$t $(config_source "$f")" ;; esac
+  done < <(bash "$(dirname "$0")/config.sh" files "$dir" "$1")
+  [ -n "$found" ] || return 0
+  read -r t f <<<"$found"
+  emit "$t" "$f"
+}
+config_source() { case "$1" in */.claude/sdlc.json) echo sdlc.json ;; */.sdlc/config.json) echo config.json ;; *) echo user-config ;; esac; }
+
 top="$(git -C "$dir" rev-parse --show-toplevel 2>/dev/null || echo "$dir")"
-tracker="$(jq -r '.tracker // empty | ascii_downcase' "$top/.claude/sdlc.json" 2>/dev/null)"
-case "$tracker" in
-  jira|linear|github|sous|file) emit "$tracker" sdlc.json ;;
-esac
+config_tracker --repo
 for config in "$top/AGENTS.md" "$top/CLAUDE.md"; do
   tracker="$(grep -oiE '^[-* ]*issue tracker:[* ]*(linear|jira|github|sous|file)\b' "$config" 2>/dev/null | head -1 | grep -oiE '(linear|jira|github|sous|file)$' | tr '[:upper:]' '[:lower:]')"
   [ -n "$tracker" ] && emit "$tracker" "$(basename "$config")"
 done
+config_tracker --user
 command -v acli >/dev/null 2>&1 && acli jira auth status >/dev/null 2>&1 && emit jira acli
 emit file default

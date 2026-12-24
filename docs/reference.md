@@ -16,7 +16,7 @@ If you already have loose copies of any of these skills in `~/.claude/skills`, o
 
 ## Stack discovery
 
-sdlc-kit works with any stack. Test, lint and build commands are discovered from `AGENTS.md`/`CLAUDE.md`, CI workflows, then manifests (package.json + lockfile, Makefile, pyproject, Cargo, go.mod, Gradle/Maven, …).
+sdlc-kit works with any stack. Test, lint, typecheck and build commands come from `commands` in the [sdlc config](#sdlc-config) when pinned, else `skills/implement/detect-commands.sh` discovers them from `AGENTS.md`/`CLAUDE.md`, CI workflows, then manifests (package.json + lockfile, Makefile, pyproject, Cargo, go.mod, Gradle/Maven, …).
 
 ## Agents
 
@@ -75,7 +75,7 @@ Autonomous runs (`/sdlc` after its gate, `/sdlc chain` after its gate, and every
 
 ### First run
 
-1. Set the repo's tracker in [`.claude/sdlc.json`](#github-projects), for GitHub `{ "tracker": "github" }`, plus `github.project` to use a board.
+1. Set the repo's tracker in the [sdlc config](#sdlc-config), for GitHub `{ "tracker": "github" }`, plus `github.project` to use a board.
 2. Create a `factory-ready` label in that tracker, then type `/sdlc pick` and choose one small ticket (or label one yourself). On a board, its card must be in the ready column.
 3. In a Claude Code session in the repo's main folder, type `/sdlc on MAX=1`. It prints a `claude attach <id>` command: run that in another terminal to watch.
 4. Follow it with `/sdlc status` or the dashboard. `needs-you` says what it needs: answer with `/sdlc tell <KEY> "…"`, or start over with `/sdlc retry <KEY>`.
@@ -135,10 +135,11 @@ The tracker is the first of these that applies; `sdlc` preflight prints it as `t
 1. a `LOCAL-<n>` key whose file exists in `.sdlc/tickets` (`ticket`)
 2. `SDLC_TRACKER` (`env`)
 3. a ticket key that `sous show` finds in a local Sous project (`sous`)
-4. `tracker` in `.claude/sdlc.json` (`sdlc.json`)
+4. `tracker` in the repo's `.sdlc/config.json` (`config.json`), else in its `.claude/sdlc.json` (`sdlc.json`)
 5. an `Issue tracker:` line in `AGENTS.md` or `CLAUDE.md` (`AGENTS.md`, `CLAUDE.md`)
-6. `jira`, when `acli jira auth status` succeeds (`acli`)
-7. `file` (`default`)
+6. `tracker` in your user config (`user-config`), so a personal default never overrides a repo's own choice
+7. `jira`, when `acli jira auth status` succeeds (`acli`)
+8. `file` (`default`)
 
 Repos that already use Jira keep working when `acli` is signed in; a repo with no tracker configured and no `acli` gets the file tracker, and `sdlc PROJ-123` there fails preflight with the fix (`! acli jira auth login`, or set a tracker) instead of looking for a ticket file. `LOCAL-<n>` numbers are unique per machine only (a counter in `~/.claude/sdlc-kit/local-seq`), so run state and queues keyed by ticket never collide across repos on one machine; committed tickets can collide across teammates, since each machine counts on its own. A file ticket is `.sdlc/tickets/LOCAL-<n>.md`: frontmatter with `title:` and `status:` (`todo`, `in-progress`, `in-review`, `done`), then the body in the [`template.md`](../skills/create-ticket/template.md) shape. `sdlc` moves `status:` as the run goes (`in-progress` at start, `in-review` at the end, `done` after `release`). Tickets live in the main checkout, so every worktree shares them. Add `.sdlc/tickets` to `.gitignore` to keep them local, or commit it to share them. `/sdlc @ticket.md` (or `/sdlc ticket.md` for an existing file) imports the file as the next `LOCAL-<n>` and runs the ticket check on it. `skills/sdlc/ticket-file.sh <repo> new|show|status` holds the file logic.
 
@@ -146,7 +147,7 @@ Repos that already use Jira keep working when `acli` is signed in; a repo with n
 
 `implement` and `deliver` use a planning skill, a TDD skill and a PR-body skill, and `implement` can swap its self-review. None is required. For each step the kit uses, in order:
 
-1. `skills.<step>` in `.claude/sdlc.json`: a skill name, or `builtin` for the kit's own short instructions in [`skills/implement/builtin.md`](../skills/implement/builtin.md). A named skill that is not in the session falls back to the builtin.
+1. `skills.<step>` in the [sdlc config](#sdlc-config): a skill name, or `builtin` for the kit's own short instructions in [`skills/implement/builtin.md`](../skills/implement/builtin.md). A named skill that is not in the session falls back to the builtin.
 2. Otherwise the default, when it is in the session's skill list: `plan` → `superpowers:writing-plans`, `tdd` → `mattpocock-skills:tdd`, `pr` → `mattpocock-skills:pr`.
 3. Otherwise the builtin. `review` has no default skill: absent means the kit's own two-reviewer pass.
 
@@ -160,7 +161,7 @@ Preflight rejects keys other than `plan`, `tdd`, `pr`, `review` and any value th
 
 | Env var | Effect |
 |---|---|
-| `SDLC_TRACKER` | `file`, `jira`, `linear`, `github` or `sous`; overrides Sous detection and the repo config below. Without it, see [Trackers](#trackers) |
+| `SDLC_TRACKER` | `file`, `jira`, `linear`, `github` or `sous`; overrides Sous detection and the [sdlc config](#sdlc-config). Without it, see [Trackers](#trackers) |
 | `CHECKPR_REPO_ROOTS` | optional colon-separated dirs `check-pr` scans (depth ≤3) for a local clone of the PR's repo when invoked from outside it; a worktree or the current checkout on the PR branch is always preferred |
 | `SDLC_MERGE_GATE` | `off` disables the merge gate hook for one session, even with the `asks` or `review` guard on; set it in the environment you start Claude Code from (a tool call can't) |
 | `SDLC_ASKS_LEDGER` | ledger name for `sdlc/asks.sh` (default `repo-<owner>_<name>` of the repo) |
@@ -172,8 +173,17 @@ Preflight rejects keys other than `plan`, `tdd`, `pr`, `review` and any value th
 | `SDLC_FACTORY_CLEAR_AFTER` | seconds after a factory run ends `ready`, `done` or `cancelled` before it moves off the dashboard into History (default `86400`) |
 | `DAILY_TRIAGE_PLANNING_DIR` | planning dir `daily-triage` reads (`now/todo.md`, `now/follow-ups.md`, `plans/*-plan.md`, `weekly/*.md`; see its SKILL.md); default: the current dir when it has `now/todo.md` or `plans/` |
 | `SDLC_FACTORY_STALE` | seconds without a stage change before a run with no known owner session counts as orphaned (default `7200`) |
+| `SDLC_CONFIG_HOME` | directory of your user [sdlc config](#sdlc-config) file (default `${XDG_CONFIG_HOME:-~/.config}/sdlc-kit`) |
 
-Repo config, in the target repo's `.claude/sdlc.json` (every key optional; `sdlc` preflight validates it):
+### sdlc config
+
+Every key is optional, and `sdlc` preflight validates each file. `skills/sdlc/config.sh <repo> [<jq filter>]` prints the merged config. Up to three files are merged, later ones winning and objects merging key by key:
+
+1. your user config: `$SDLC_CONFIG_HOME/config.json`, default `${XDG_CONFIG_HOME:-~/.config}/sdlc-kit/config.json`
+2. the repo's `.claude/sdlc.json` (the older location, still read)
+3. the repo's `.sdlc/config.json`
+
+A worktree without one of the repo files reads the main checkout's.
 
 ```json
 {
@@ -182,11 +192,15 @@ Repo config, in the target repo's `.claude/sdlc.json` (every key optional; `sdlc
   "linear": { "team": "ENG" },
   "github": { "project": "my-org/3", "ready": "To Do" },
   "sous": { "project": "WEB" },
-  "skills": { "plan": "builtin", "tdd": "my-tdd-skill" }
+  "skills": { "plan": "builtin", "tdd": "my-tdd-skill" },
+  "commands": { "test": "pnpm test", "lint": "pnpm lint", "typecheck": "pnpm tsc --noEmit", "build": "pnpm build" }
 }
 ```
 
-`tracker` is `file`, `jira`, `linear`, `github` or `sous` (see [Trackers](#trackers)); `skills` is the [skills map](#skills-map); the rest are `create-ticket` defaults. Repos without the file can keep `Issue tracker: Linear`, `Jira project: PROJ`, `Jira components: a, b`, `Linear team: ENG` and `Sous project: WEB` lines in `AGENTS.md` or `CLAUDE.md`; the JSON wins when both exist.
+- `tracker` is `file`, `jira`, `linear`, `github` or `sous` (see [Trackers](#trackers); a user-level `tracker` ranks below a repo's `Issue tracker:` line).
+- `skills` is the [skills map](#skills-map).
+- `commands` pins any of `test`, `lint`, `typecheck` and `build`. A pinned command skips discovery for that key; the others are still discovered by `skills/implement/detect-commands.sh` (see [`test-command.md`](../skills/implement/test-command.md)). Preflight rejects other keys and empty values.
+- The rest are `create-ticket` defaults. Repos without a config file can keep `Issue tracker: Linear`, `Jira project: PROJ`, `Jira components: a, b`, `Linear team: ENG` and `Sous project: WEB` lines in `AGENTS.md` or `CLAUDE.md`; the config wins when both exist.
 
 ### GitHub Projects
 
