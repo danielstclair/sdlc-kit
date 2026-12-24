@@ -19,7 +19,7 @@ for a in "$@"; do
 done
 case "$1 $2" in
   "pr view") [ -f "$S/pr.json" ] || exit 1; jq -r "$filter" "$S/pr.json" ;;
-  "issue view") [ -f "$S/issue-$3.json" ] || exit 1; jq -r "$filter" "$S/issue-$3.json" ;;
+  "issue view") set -- "$1" "$2" "${3##*/}"; [ -f "$S/issue-$3.json" ] || exit 1; jq -r "$filter" "$S/issue-$3.json" ;;
   "issue list") jq -r "$filter" "$S/issues.json" ;;
   "issue create")
     [ "$title" != "$(cat "$S/refuse" 2>/dev/null)" ] || exit 1
@@ -33,7 +33,7 @@ esac
 STUB
 chmod +x "$T/bin/gh"
 fresh() { S=$(mktemp -d "$T/state.XXXXXX"); echo '[]' > "$S/issues.json"; }
-pr() { jq -n --arg b "$1" --argjson c "${2:-[]}" '{headRefName: $b, closingIssuesReferences: [$c[] | {number: .}]}' > "$S/pr.json"; }
+pr() { jq -n --arg b "$1" --argjson c "${2:-[]}" '{headRefName: $b, closingIssuesReferences: [$c[] | {number: ., url: "https://github.com/o/other/issues/\(.)"}]}' > "$S/pr.json"; }
 issue() { jq -n --arg l "$2" --arg b "${3:-}" '{labels: [{name: $l}], body: $b}' > "$S/issue-$1.json"; }
 plain() { fresh; pr GH-7; issue 7 bug; }
 ticket() { jq -cn --arg t "$1" --argjson s "${2:-false}" '{call: "ticket", item: "src/a.ts:4 · loses the draft", why: "read it", serious: $s, title: $t, fix: "save first", check: "Given a draft, when it fails, then it is kept"}'; }
@@ -56,7 +56,9 @@ for bad in "no line" "FOLLOW-UPS: [{" 'FOLLOW-UPS: [{"call":"maybe","item":"a","
   check "refused: $bad" '! fu file o/r 5 <<<"$bad" && grep -q "nothing filed" $S/err && lines created 0 && lines comments 0'
 done
 say "$(ticket "Keep the draft")" | fu file o/r 5 --print > "$S/out"
-check "for another tracker the ticket is printed, not opened" 'lines created 0 && grep -q "^# Keep the draft" $S/out && grep -q "^AC1" $S/out'
+check "for another tracker the ticket is printed, not opened" 'lines created 0 && grep -q "^# Keep the draft" $S/out && grep -q "^AC1" $S/out && grep -qx "Labels: review-follow-up" $S/out'
+say "$(ticket Minor)" "$(ticket Loss true)" | fu file o/r 5 --print --follow-up > "$S/out"
+check "and only a serious one when its own ticket was a follow-up" '! grep -q "^# Minor" $S/out && grep -q "^# Loss" $S/out && grep -q "^Labels: .*follow-up-of-follow-up" $S/out'
 
 echo "# a rerun after a failure"
 plain; echo Second > "$S/refuse"
@@ -73,10 +75,10 @@ fresh; pr fix-it '[8]'; issue 8 review-follow-up; say "$(ticket Minor)" | fu fil
 check "also when only the PR's text names the ticket" 'lines created 0 && lines comments 1'
 fresh; pr fix-it; say "$(ticket Minor)" | fu file o/r 5 >/dev/null
 check "a PR without a ticket files as usual" 'lines created 1'
-fresh; pr GH-7; say "$(ticket Minor)" | fu file o/r 5 >/dev/null
-check "an unreadable ticket counts as a follow-up" 'lines created 0'
-fresh; say "$(ticket Minor)" | fu file o/r 5 >/dev/null
-check "and so does an unreadable PR" 'lines created 0'
+for case in "pr GH-7" :; do
+  fresh; $case; say "$(ticket Minor)" | fu file o/r 5 >/dev/null; code=$?
+  check "an unreadable ${case%% *} files nothing and says so" '[ $code = 1 ] && grep -q "cannot tell" $S/err && lines created 0 && lines comments 0'
+done
 
 echo "# old bundles"
 fresh; issue 30 bug $'Raised in #2.\n\n- [x] fixed\n- [ ] one\n- [ ] two\n- [ ] three'
@@ -87,6 +89,12 @@ check "each item gets its verdict, then the bundle is closed" 'lines created 1 &
 fresh; issue 30 bug $'- one\n- two'; echo Two > "$S/refuse"
 say "$(ticket One)" "$(ticket Two)" | fu split o/r 30 >/dev/null; code=$?
 check "a failed create leaves it open" '[ $code = 1 ] && lines created 1 && lines closed 0'
+fresh; issue 30 bug $'1. one\n2. two'; echo 'FOLLOW-UPS: []' | fu split o/r 30 >/dev/null; code=$?
+check "numbered items count too" '[ $code = 1 ] && lines closed 0'
+fresh; issue 30 bug 'Only prose.'; echo 'FOLLOW-UPS: []' | fu split o/r 30 >/dev/null; code=$?
+check "an issue without a list is left alone" '[ $code = 1 ] && lines closed 0'
+fresh; issue 30 bug $'- [x] one\n- [X] two'; echo 'FOLLOW-UPS: []' | fu split o/r 30 >/dev/null
+check "one with every item ticked is closed" 'lines closed 1'
 echo '[{"number":30,"title":"Follow-ups from the review of #2","labels":[]},{"number":31,"title":"Follow-ups from x","labels":[{"name":"review-follow-up"}]},{"number":32,"title":"Else","labels":[]}]' > "$S/issues.json"
 check "list names the bundles only" '[ "$(fu list o/r | cut -f1)" = 30 ]'
 

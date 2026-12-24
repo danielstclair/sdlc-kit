@@ -23,7 +23,7 @@ The prompt gives findings text. Check each claim against its source: open the ci
 
 ## mode: follow-ups
 
-The prompt gives a PR or an old follow-up issue, the repo dir, and the medium and low findings still open. Judge each one on the current base branch: does it still hold, and would anyone miss the fix? Give exactly one call per finding, minor ones too.
+The prompt gives a PR or an old follow-up issue, the repo dir, and the medium and low findings still open. Judge a PR's findings on the PR's own latest code, in the repo dir or `gh pr diff`: it is not merged yet. Judge an old issue's findings on the current base branch. Does it still hold, and would anyone miss the fix? Give exactly one call per finding, minor ones too.
 
 - `ticket`: a real bug, lost data, a security hole, or something a user would notice. Small enough for one PR.
 - `note`: true but minor: naming, a missing test for code that works, a tidy-up, a case nobody reaches. In doubt between ticket and note, it is a note.

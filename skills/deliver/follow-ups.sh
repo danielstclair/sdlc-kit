@@ -1,15 +1,16 @@
 #!/usr/bin/env bash
 # What a review left over: a small GitHub issue for each finding worth doing, one comment for the rest.
 # stdin is the verifier's message (agents/verifier.md, mode: follow-ups), ending in its FOLLOW-UPS: line.
-#   follow-ups.sh file <owner/repo> <pr> [--print]  → issues labelled review-follow-up, the rest a comment on the PR;
-#       --print writes the tickets to stdout for another tracker instead of opening issues
+#   follow-ups.sh file <owner/repo> <pr> [--print [--follow-up]]  → issues labelled review-follow-up, the rest a comment on the PR;
+#       --print writes the tickets to stdout for another tracker instead of opening issues, and there
+#       --follow-up says that the PR's own ticket carries the label, which only GitHub tickets show by themselves
 #   follow-ups.sh split <owner/repo> <issue>        → the same for an old issue that bundles many, then closes it
 #   follow-ups.sh list <owner/repo>                 → the open issues that still bundle many: number, title
 # A PR that itself came from a follow-up opens an issue only for a serious finding, labelled follow-up-of-follow-up too.
 # A rerun opens nothing twice. Exit 1: stdin could not be read, or not everything was written; nothing is closed then.
 set -uo pipefail
-LABEL=review-follow-up AGAIN=follow-up-of-follow-up
-usage() { sed -n '2,9p' "$0" | cut -c3- >&2; exit 2; }
+LABEL=review-follow-up AGAIN=follow-up-of-follow-up ITEM='^[[:space:]]*([-*]|[0-9]+[.)]) +'
+usage() { sed -n '2,10p' "$0" | cut -c3- >&2; exit 2; }
 say() { jq -r "$@" <<<"$calls"; }
 
 read_calls() {
@@ -21,10 +22,11 @@ read_calls() {
 
 born_from_follow_up() {
   local parents parent labels
+  [ -z "$again" ] || return 0
   parents=$(gh pr view "$2" --repo "$1" --json headRefName,closingIssuesReferences \
-    --jq '[(.headRefName | capture("^GH-(?<n>[0-9]+)").n), (.closingIssuesReferences[].number | tostring)] | unique[]' 2>/dev/null) || return 0
+    --jq '[(.headRefName | capture("^GH-(?<n>[0-9]+)").n), .closingIssuesReferences[].url] | unique[]') || return 2
   for parent in $parents; do
-    labels=$(gh issue view "$parent" --repo "$1" --json labels --jq '.labels[].name' 2>/dev/null) || return 0
+    labels=$(gh issue view "$parent" --repo "$1" --json labels --jq '.labels[].name') || return 2
     ! grep -qx "$LABEL" <<<"$labels" || return 0
   done
   return 1
@@ -82,10 +84,14 @@ counts() { say '"notes \(map(select(.call == "note")) | length), dropped \(map(s
 file() {
   local ticket
   read_calls
-  ! born_from_follow_up "$1" "$2" || { again=1; only_serious; }
+  born_from_follow_up "$1" "$2"
+  case $? in
+    0) again=1; only_serious ;;
+    2) echo "follow-ups: cannot tell whether #$2 came from a follow-up, nothing filed" >&2; exit 1 ;;
+  esac
   if [ "${3:-}" = --print ]; then
     while IFS= read -r ticket; do
-      printf '# %s\n' "$(jq -r .title <<<"$ticket")"
+      printf '# %s\nLabels: %s\n\n' "$(jq -r .title <<<"$ticket")" "$LABEL${again:+, $AGAIN}"
       ticket_body "$1" "$2" <<<"$ticket"
     done < <(say -c '.[] | select(.call == "ticket")')
   else
@@ -99,8 +105,9 @@ split() {
   local body items
   read_calls
   body=$(gh issue view "$2" --repo "$1" --json body --jq .body) || { echo "follow-ups: cannot read #$2" >&2; exit 1; }
-  items=$(grep -c '^[-*] \[ \]' <<<"$body")
-  [ "$items" != 0 ] || items=$(grep -cE '^[-*] ' <<<"$body")
+  items=$(grep -cE "$ITEM\[ \]" <<<"$body")
+  [ "$items" != 0 ] || items=$(grep -E "$ITEM" <<<"$body" | grep -cvE "$ITEM\[[xX]\]")
+  grep -qE "$ITEM" <<<"$body" || { echo "follow-ups: #$2 has no list of items, nothing filed" >&2; exit 1; }
   [ "$(say length)" -ge "$items" ] \
     || { echo "follow-ups: #$2 has $items items and only $(say length) were judged, nothing filed" >&2; exit 1; }
   file_tickets "$1" "$2" || exit 1
@@ -116,8 +123,9 @@ list() {
 }
 
 calls='' again='' filed=''
-case "${1:-} $# ${4:-}" in
+case "${1:-} $# ${4:-}${5:+ $5}" in
   "file 3 "|"file 4 --print") file "$2" "$3" "${4:-}" ;;
+  "file 5 --print --follow-up") again=1; file "$2" "$3" "${4:-}" ;;
   "split 3 ") split "$2" "$3" ;;
   "list 2 ") list "$2" ;;
   *) usage ;;

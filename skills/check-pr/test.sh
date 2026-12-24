@@ -134,7 +134,7 @@ case "$*" in
   "api graphql"*) out threads1.json; out threads2.json ;;
   "api user"*) echo me ;;
   *pulls/*/reviews*) cat "$FB/reviews.json" ;;
-  *issues/*/comments*) echo '[]' ;;
+  *issues/*/comments*) cat "$FB/issue-comments.json" ;;
   *pulls/*/comments*) cat "$FB/comments.json" ;;
 esac
 EOF
@@ -145,8 +145,16 @@ thread '{"isResolved":false},{"isResolved":true}' > "$FB/threads1.json"
 thread '{"isResolved":false}' > "$FB/threads2.json"
 echo '[{"user":{"login":"ann"},"state":"CHANGES_REQUESTED"},{"user":{"login":"bob"},"state":"CHANGES_REQUESTED"},{"user":{"login":"ann"},"state":"COMMENTED"},{"user":{"login":"bob"},"state":"APPROVED"}]' > "$FB/reviews.json"
 echo '[{"id":1,"user":{"login":"bot[bot]","type":"Bot"},"in_reply_to_id":null},{"id":2,"user":{"login":"me","type":"User"},"in_reply_to_id":1},{"id":3,"user":{"login":"bot[bot]","type":"Bot"},"in_reply_to_id":null}]' > "$FB/comments.json"
+echo '[]' > "$FB/issue-comments.json"
 fb() { PATH="$FB/bin:$PATH" bash "$CI" feedback org/a 9; }
 check "threads from every page, latest review per reviewer, unreplied bot comments" '[ "$(fb)" = 4 ]'
+verdict='{"user":{"login":"claude[bot]"},"body":"**Claude finished**\n## Changes requested","created_at":"2026-01-01T00:00:00Z","updated_at":"2026-01-01T00:00:00Z"}'
+mine() { printf '[%s,{"user":{"login":"me"},"body":"%s","created_at":"2026-01-02T00:00:00Z"}]' "$verdict" "$1" > "$FB/issue-comments.json"; }
+mine "Fixed, thanks"
+check "a reply after Claude's verdict answers it" '[ "$(fb)" = 4 ]'
+mine "Left over from the review of this PR"
+check "the leftovers comment does not" '[ "$(fb)" = 5 ]'
+echo '[]' > "$FB/issue-comments.json"
 check "a gh failure exits 1, never reads as 0" 'out=$(FB_FAIL=reviews fb 2>/dev/null); [ $? = 1 ] && [ -z "$out" ]'
 check "a failed thread query exits 1" 'FB_FAIL=graphql fb >/dev/null 2>&1; [ $? = 1 ]'
 
