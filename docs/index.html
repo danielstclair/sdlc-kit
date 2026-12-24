@@ -453,7 +453,7 @@ footer .wrap { display: flex; justify-content: space-between; gap: 16px; flex-wr
   <div class="wrap">
     <div class="eyebrow">Which skill?</div>
     <h2>Start with <span class="cmd-name">/sdlc</span>.</h2>
-    <p class="lede">It's the one command to learn. What you type after it decides what happens.</p>
+    <p class="lede">It's the one command to learn. What you type after it decides what happens. The last two rows change how it behaves.</p>
     <div class="start reveal">
       <div class="start-row">
         <h3>An idea</h3>
@@ -471,9 +471,14 @@ footer .wrap { display: flex; justify-content: space-between; gap: 16px; flex-wr
         <p>Runs them in parallel, one PR each. You approve any previews up front. Add <code>--away</code> if you are leaving.</p>
       </div>
       <div class="start-row">
-        <h3>A backlog to work through</h3>
+        <h3>A backlog to choose from</h3>
         <button class="copy" data-copy='/sdlc pick'><b>/sdlc pick</b><span class="hint">copy</span></button>
-        <p>Checks open tickets against the code and labels the ones you choose. Then <code>/sdlc on</code> runs them in the background until you type <code>/sdlc off</code>. Claude Code only.</p>
+        <p>Checks open tickets against the code, then labels the ones you choose <code>factory-ready</code>.</p>
+      </div>
+      <div class="start-row">
+        <h3>Labelled tickets to run in the background</h3>
+        <button class="copy" data-copy='/sdlc on'><b>/sdlc on</b><span class="hint">copy</span></button>
+        <p>Takes <code>factory-ready</code> tickets to PRs, two at a time, in every repo you turn it on in. <code>/sdlc off</code> finishes what is running, then stops. <code>/sdlc off now</code> stops at once. Claude Code only.</p>
       </div>
       <div class="start-row">
         <h3>A job that takes several skills</h3>
@@ -484,6 +489,16 @@ footer .wrap { display: flex; justify-content: space-between; gap: 16px; flex-wr
         <h3>A question to investigate</h3>
         <button class="copy" data-copy='/sdlc "Find out why &lt;symptom&gt; happens"'><b>/sdlc "Find out why …"</b><span class="hint">copy</span></button>
         <p>Research needs no ticket or PR, so this goes to <code>agent-team</code>, which checks in with you as it learns.</p>
+      </div>
+      <div class="start-row">
+        <h3>Your repo's settings</h3>
+        <button class="copy" data-copy='{ "tracker": "github" }'><b>{ "tracker": "github" }</b><span class="hint">copy</span></button>
+        <p>Save as <code>.claude/sdlc.json</code> in your repo. Sets where tickets live: <code>file</code>, <code>jira</code>, <code>linear</code>, <code>github</code> or <code>sous</code>. It can also set your project, board and preferred skills. <a href="https://github.com/danielstclair/sdlc-kit/blob/main/docs/reference.md#optional-config">All settings</a></p>
+      </div>
+      <div class="start-row">
+        <h3>Guards to switch on or off</h3>
+        <button class="copy" data-copy='/guards on review'><b>/guards on review</b><span class="hint">copy</span></button>
+        <p><code>review</code> blocks merging unreviewed changes into protected branches. <code>asks</code> blocks merges that miss a condition you set. Both start off. <code>push</code>, <code>rebase</code>, <code>merge</code> and <code>files</code> limit unattended runs and start on. <code>/guards</code> lists them all.</p>
       </div>
     </div>
     <p class="muted start-note">Commands are shown by their short names. In Claude Code the full name is <code>/sdlc-kit:sdlc</code>, and the other skills follow the same pattern. In Codex, pick the skill from the <code>$</code> picker.</p>
