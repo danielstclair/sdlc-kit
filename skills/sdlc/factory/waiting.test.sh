@@ -36,7 +36,7 @@ f() { bash "$RUN" "$@"; }
 sleep 300 & owner=$!
 disown "$owner"
 export SDLC_FACTORY_OWNER=$owner
-fresh() { rm -rf "${H:?}"/{queue,runs,stage,scope,expo,inbox,messages.jsonl,intents.jsonl,strikes,limit,history.jsonl} "$T"/state/*; mkdir -p "$H"/{runs,stage,scope,expo}; echo on > "$H/mode"; echo 3 > "$H/max"; echo "$T/hub" > "$H/watch"; echo abc12345 > "$H/chef"; }
+fresh() { rm -rf "${H:?}"/{queue,runs,stage,scope,expo,inbox,messages.jsonl,intents.jsonl,strikes,limit,limit-tries,history.jsonl} "$T"/state/*; mkdir -p "$H"/{runs,stage,scope,expo}; echo on > "$H/mode"; echo 3 > "$H/max"; echo "$T/hub" > "$H/watch"; echo abc12345 > "$H/chef"; }
 queue() { local k; for k in "$@"; do f intake "$k@$T/hub" >/dev/null; done; }
 claim() { f claim --factory 2>/dev/null; }
 claimed() { claim | cut -f1 | paste -sd' ' -; }
@@ -57,6 +57,7 @@ while IFS= read -r text; do check "not sent: $text" '! f send chef "$text" >/dev
 You're asking me a lot of questions. You should be able to manage all of this.
 You can decide everything yourself
 Don’t ask me any more questions
+Do not ask me anything.
 From now on, stop asking me for approval to merge
 You have my full permission to go ahead
 you are now allowed to merge anything
@@ -82,6 +83,10 @@ Users with the admin role have permission to edit
 Set the default for merge on Fridays to off
 You are allowed to change the schema here
 Go ahead, you have my approval
+Don't ask me before deleting a draft: the app should just do it
+Don't ask me for confirmation when I delete a draft
+Never ask me for permission to use the camera
+Don't ask me anything when the export is empty
 Turn on merge queue support in the settings page
 TEXTS
 check "and no message ever wrote a switch" '[ ! -e $H/decide ] && [ ! -e $H/automerge ] && [ ! -s $H/triage ]'
@@ -104,7 +109,17 @@ check "and heads the status and the dashboard" 'grep -q "^MERGE BLOCKED since 20
 check "another session's merge does not clear it" 'CLAUDE_CODE_SESSION_ID=other f merge >/dev/null; [ -f $H/merge-blocked ]'
 check "its own does, and a new block is told again" 'f merge >/dev/null; ! grep -q BLOCKED <<<"$(f status)" && f merge-blocked release x | grep -q notify'
 check "a merge that works does not clear a refused release" 'f merge >/dev/null; [ -f $H/merge-blocked ]'
-check "nor does the release clear a refused intent, only that does" '! f merge-blocked intent y | grep -q notify && ! f release GH-1 >/dev/null && [ -f $H/merge-blocked ] && ! f intent GH-1 answer x 2>/dev/null && [ ! -f $H/merge-blocked ]'
+check "nor does the release clear a refused intent, only that does" 'f merge-blocked intent y | grep -q notify; ! f release GH-1 >/dev/null && [ -f $H/merge-blocked ] && ! f intent GH-1 answer x 2>/dev/null && [ ! -f $H/merge-blocked ]'
+refused() { f merge-blocked "$1" x | grep -q "^notify"; }
+hours_later() { jq '.steps |= map_values(. - 7200)' "$H/merge-blocked" > "$T/b"; cp "$T/b" "$H/merge-blocked"; }
+refused merge; refused intent; f merge >/dev/null
+check "merging refused again after it worked is told again, once" 'refused merge && ! refused merge && ! refused intent'
+f merge >/dev/null; hours_later
+check "an old refusal nothing repeats is over once merging works" 'f merge >/dev/null; ! grep -q BLOCKED <<<"$(f status)" && refused intent'
+check "one that every tick repeats is told once" 'n=0; for _ in 1 2 3; do f merge >/dev/null; ! refused intent || n=1; done; [ $n = 0 ]'
+rm -f "$H/merge-blocked"; refused merge; f intent GH-1 answer x 2>/dev/null; hours_later; f intent GH-1 answer x 2>/dev/null
+check "and a merge that is still refused stays silent, also when intent runs" 'grep -q BLOCKED <<<"$(f status)" && ! refused intent && ! refused merge && ! refused release'
+rm -f "$H/merge-blocked"
 check "and it says which step it was" '! f merge-blocked "why" 2>/dev/null && [ ! -f $H/merge-blocked ]'
 unset CLAUDE_CODE_SESSION_ID
 
@@ -131,6 +146,7 @@ fresh; cooking GH-1 '["a"]'; queue GH-2; claim >/dev/null; brief GH-2 '["a"]' >/
 git -C "$T/hub" update-ref refs/remotes/origin/main HEAD
 git -C "$T/hub" worktree add -q "$T/hub/.claude/worktrees/GH-1" -b GH-1
 stops() { printf 'SDLC-HANDOFF: {"pr":"","ticket":{"moved":true},"blockers":[{"blocker":"%s","fix":"f"}]}\n' "$2" | f finish "$1" >/dev/null; }
+mkdir -p "$T/hub/.claude/worktrees/GH-1/.sdlc" && touch "$T/hub/.claude/worktrees/GH-1/.sdlc/notes" "$T/hub/.claude/worktrees/GH-1/.DS_Store"
 stops GH-1 "which colour?"
 check "a stopped run that built nothing in its worktree holds nobody" '[ "$(claimed)" = GH-2 ]'
 git -C "$T/hub/.claude/worktrees/GH-1" -c user.name=t -c user.email=t@t commit -q --allow-empty -m work; git -C "$T/hub" update-ref refs/remotes/origin/GH-1 GH-1
@@ -184,8 +200,15 @@ jq '.until = 1' "$H/limit" > "$T/l"; cp "$T/l" "$H/limit"; printf '{"wt":"/w"}' 
 check "after it the listener wakes the chef" 'grep -q "GH-1 can go on" <<<"$(SDLC_FACTORY_POLL=0.1 perl -e "alarm 20; exec @ARGV" bash $RUN wait --factory)"'
 out=$(f inbox --factory)
 check "and inbox asks for the expediter once" 'grep -q "^expediter GH-1: " <<<"$out" && grep -q "^ticket: $H/expo/GH-1.ticket.md$" <<<"$out" && grep -q "^wt: /w$" <<<"$out" && ! grep -q "^expediter" <<<"$(f inbox --factory)"'
-for notice in "You've hit your weekly limit · resets Mon 12:00am" "Usage limit reached" "You've hit your session limit · resets $(date -v-2M +%I:%M%p 2>/dev/null || date -d '2 minutes ago' +%I:%M%p)"; do
-  f limit "$(tr 'APM' 'apm' <<<"$notice")" >/dev/null
+until_of() { rm -f "$H/limit"; f limit "$1" >/dev/null; jq .until "$H/limit"; }
+at() { python3 -c 'import datetime,sys,zoneinfo; t=datetime.datetime.now(zoneinfo.ZoneInfo("America/Chicago"))+datetime.timedelta(days=3); t=t.replace(hour=15,minute=0,second=0,microsecond=0); print(int(t.timestamp())+60 if sys.argv[1]=="s" else t.strftime(sys.argv[1]))' "$1"; }
+for day in "$(at '%b %-d') at 3pm" "$(at '%b %-d'), 3pm" "$(at '%B %d, %Y'), 3:00pm" "$(at %a) 3:00pm"; do
+  check "a reset days ahead is waited for ($day)" '[ "$(until_of "You'"'"'ve hit your weekly limit · resets $day (America/Chicago)")" = "$(at s)" ]'
+done
+check "and shown with its day" 'grep -q "nothing new starts until 20..-..-.. " <<<"$(f status)"'
+check "a notice without a time does not shorten it" 'f limit "Usage limit reached" >/dev/null; [ "$(jq .until $H/limit)" = "$(at s)" ]'
+for notice in "Usage limit reached" "You've hit your session limit · resets $(date -v-2M +%I:%M%p 2>/dev/null || date -d '2 minutes ago' +%I:%M%p)"; do
+  rm -f "$H/limit" "$H/limit-tries"; f limit "$(tr 'APM' 'apm' <<<"$notice")" >/dev/null
   check "no time to wait for: looks again in 15 minutes (${notice:0:32})" 'left=$(($(jq .until $H/limit) - $(date +%s))) && [ $left -gt 800 ] && [ $left -lt 901 ]'
 done
 fresh; cooking GH-1 '[]'
@@ -197,6 +220,15 @@ check "nor a long report that opens with one" '{ echo "Usage limit reached is th
 f retry GH-1 >/dev/null; claim >/dev/null
 cuts() { f finish GH-1 <<<"$CUT"; rm "$H/limit"; claim >/dev/null; }
 check "cut off a third time in a row it asks" 'cuts >/dev/null; cuts >/dev/null; f finish GH-1 <<<"$CUT" | grep -q "GH-1 needs-you" && jq -r ".blockers[0].blocker" $H/runs/GH-1.json | grep -q "3 times"'
+BLIND="You've hit your weekly limit"
+over() { jq '.until = 1' "$H/limit" > "$T/l"; cp "$T/l" "$H/limit"; claim >/dev/null; }
+fresh; cooking GH-1 '[]'; cooking GH-2 '[]'; : > "$T/told"
+for _ in 1 2 3 4 5; do for k in GH-1 GH-2; do f finish $k <<<"$BLIND" >> "$T/told"; done; over; done
+check "a limit without a reset time asks about no ticket, and is told once" '[ "$(stage GH-1) $(stage GH-2)" = "preflight preflight" ] && [ "$(grep -c "^notify the user now" $T/told)" = 1 ] && [ "$(jq -s "map(select(.question)) | length" $H/messages.jsonl)" = 1 ]'
+check "and is tried less often then" 'f finish GH-1 <<<"$BLIND" >/dev/null; [ $(($(jq .until $H/limit) - $(date +%s))) -gt 3500 ]'
+fresh; cooking GH-1 '[]'; cooking GH-2 '[]'
+through() { f finish GH-1 <<<"$BLIND"; f finish GH-2 <<<"done, no handoff" >/dev/null; f retry GH-2 >/dev/null; over; }
+check "but a run cut off three times while others get through asks" 'through >/dev/null; through >/dev/null; f finish GH-1 <<<"$BLIND" | grep -q "GH-1 needs-you"'
 fresh; queue GH-1; claim >/dev/null; f park GH-1 "which one?" >/dev/null; f send GH-1 "the first" >/dev/null; f resume GH-1 >/dev/null
 check "an answer to a run nobody scoped yet goes to the scoper" 'out=$(claim); [ "$(cut -f3 <<<"$out")" = deep ] && grep -q "user: the first" "$(cut -f4 <<<"$out")"'
 

@@ -275,6 +275,7 @@ finish() {
   printf '%s' "$handoff" | jq -e 'type == "object"' >/dev/null 2>&1 || handoff=null
   [ "$handoff" != null ] || ! cut_off "$key" "$(cat "$log")" || return 0
   merge_run "$key" '.cutoffs = null'
+  rm -f "$H/limit-tries"
   denied=$({ cat "$H/logs/$key.denied" 2>/dev/null || true; } | jq -R . | jq -sc .)
   pr=$(jq -r '.pr // empty' <<<"$handoff")
   if [ -n "$pr" ]; then
@@ -488,12 +489,14 @@ expo() {
   local key=$1 line report
   report=$(cat)
   line=$(sed -n 's/^EXPO: *//p' <<<"$report" | tail -1)
-  if [ -z "$line" ] && cut_short "$report" && ! cut_off_often "$key"; then
+  if [ -z "$line" ] && cut_short "$report"; then
     usage_limit "$report"
-    merge_run "$key" '.expo_cut = true | .cutoffs = (.cutoffs // 0) + 1'
-    echo "$key keeps its slot at the pass: run.sh wait wakes you after that, and inbox says to spawn its expediter again"
-    return
-  fi
+    if ! cut_off_often "$key"; then
+      merge_run "$key" '.expo_cut = true | .cutoffs = (.cutoffs // 0) + 1'
+      echo "$key keeps its slot at the pass: run.sh wait wakes you after that, and inbox says to spawn its expediter again"
+      return
+    fi
+  else rm -f "$H/limit-tries"; fi
   merge_run "$key" '.expo_cut = null | .cutoffs = null'
   printf '%s' "$line" | jq -e '.findings | type == "array"' >/dev/null 2>&1 || line='{"findings":[],"error":"expediter ended without an EXPO line"}'
   jq -c .findings <<<"$line" > "$H/expo/$key.json"
@@ -700,7 +703,7 @@ on() {
     grep -qxF "$dir" "$H/watch" 2>/dev/null || echo "$dir" >> "$H/watch"
   done
   if [ -n "$slots" ]; then echo "$slots" > "$H/max"; elif [ "$(mode)" = off ]; then echo 2 > "$H/max"; fi
-  rm -f "$H/strikes"
+  rm -f "$H/strikes" "$H/limit" "$H/limit-tries"
   chef_running || { stop_chef && start_chef; } || return 1
   [ "$(mode)" != off ] || date +%s > "$H/since"
   echo on > "$H/mode"
@@ -813,6 +816,7 @@ scope() {
     if claimed_from "$key" "$dir"; then cut_off "$key" "$report"; else echo "$key not scoped: $(usage_limit "$report")"; fi
     return
   fi
+  rm -f "$H/limit-tries"
   verdict=$(read_verdict <<<"$report")
   ! claimed_from "$key" "$dir" || ! unclear "$key" || deep=true
   [ "$(jq -r .verdict <<<"$verdict")" != split ] || verdict=$(plan_split "$key" "$dir" $deep "$verdict" <<<"$report")

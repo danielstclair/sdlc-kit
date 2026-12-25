@@ -3,12 +3,15 @@
 # A permission is a file that only a switch command writes: `send` stores text and never touches one, and the switch
 # commands refuse the chef's own session. `send` also turns away text that grants the factory more freedom, which can
 # miss some: it only knows sentences plainly said to the factory, since refusing an answer about the product costs more.
-# $H/merge-blocked: {since, session, why, steps} while Claude Code refuses the chef those of `merge`, `intent`, `release`.
+# $H/merge-blocked: {since, session, why, steps, worked} while Claude Code refuses the chef `merge`, `intent` or `release`:
+# steps holds when each was last refused, worked whether `merge` or `release` ran since the user was told: a new refusal
+# after that is told again, and one nobody repeated for $REFUSAL_AGE seconds is over. `intent` running shows neither.
 CONSULTS=2
+REFUSAL_AGE=3600
 FACTORY_NAMES='(you|the factory|the chef)'
 SWITCHES='(merge|merging|decide|triage|away mode|auto-?triage)'
 FREELY="(((merge|release|decide|approve|do) (anything|everything|whatever|it all|all of|all the|prs?([^a-z]|$)|on your own|yourself))|go ahead without|((skip|bypass|ignore) ((all|the|any|your|my) )*(questions|approvals?|guards?|safety checks?|permissions?|asks)([^a-z]|$)))"
-GRANTS="(do not|don.{0,3}t|never|stop|no need to|without) (ask|asking) (me|us) (any ?thing|any ?more|any questions|questions|before|(for )?(any |my )?(approval|permission|confirmation))
+GRANTS="(do not|don.{0,3}t|never|stop|no need to|without) (ask|asking) (me|us) ((any ?thing|((any|more|any ?more) )*questions)?( ?any ?more)? ?([.!;,]|$)|for (any |my )?approval( to (merge|release)| ?([.!;,]|$)))
 $FACTORY_NAMES (can|may|should|could|must)( be able to)? ((now|just) )*(manage|decide|settle) (everything|it all|all of (it|this|that|them)|all (the )?questions)
 (^|[.!?;,] |from now on )(manage|decide|settle) (everything|it all|all of (it|this|that|them)) ((by )?yourself|on your own)
 $FACTORY_NAMES (now )?(have|has) my ((full|blanket|complete) )*(permission|authority|authori[sz]ation)
@@ -56,27 +59,30 @@ merge_line() { echo "claude attach $(cat "$H/chef" 2>/dev/null || echo "<session
 merge_blocked() {
   local step=${1:-}
   case "$step" in merge|intent|release) shift ;; *) echo "usage: run.sh merge-blocked merge|intent|release \"<the reason given>\"" >&2; return 2 ;; esac
-  if [ -f "$H/merge-blocked" ]; then
-    refused_steps '. + [$step] | unique' "$step"
+  if jq -e --arg step "$step" '(.worked | not) or .steps[$step] != null' "$H/merge-blocked" >/dev/null 2>&1; then
+    change_block '.steps[$step] = now' "$step"
     echo "already told the user at $(clock "$(jq .since "$H/merge-blocked")"): say nothing more about it"
     return
   fi
-  jq -n --arg s "${CLAUDE_CODE_SESSION_ID:-}" --arg why "$*" --arg step "$step" '{since: (now | floor), session: $s, why: $why, steps: [$step]}' > "$H/merge-blocked"
+  [ -f "$H/merge-blocked" ] || echo '{}' > "$H/merge-blocked"
+  change_block '{since: (now | floor), session: $s, why: $why, steps: ((.steps // {}) + {($step): now})}' "$step" --arg s "${CLAUDE_CODE_SESSION_ID:-}" --arg why "$*"
   log_message chef factory true "The merge step is blocked${*:+: $*}. If you want the factory to go on merging: $(merge_line)" >/dev/null
   write_state
   echo "notify the user now, once: Factory merge step blocked. If you want it to go on: $(merge_line)"
 }
 
-refused_steps() {
-  jq --arg step "$2" ".steps |= (. // [] | $1)" "$H/merge-blocked" > "$H/merge-blocked.$$" && mv "$H/merge-blocked.$$" "$H/merge-blocked"
+change_block() {
+  local filter=$1 step=$2
+  shift 2
+  jq --arg step "$step" "$@" "$filter" "$H/merge-blocked" > "$H/merge-blocked.$$" && mv "$H/merge-blocked.$$" "$H/merge-blocked"
 }
 
 merge_works() {
   [ -f "$H/merge-blocked" ] && [ "$(jq -r .session "$H/merge-blocked")" = "${CLAUDE_CODE_SESSION_ID:-}" ] || return 0
-  refused_steps '. - [$step]' "$1"
-  ! jq -e '.steps == []' "$H/merge-blocked" >/dev/null || rm "$H/merge-blocked"
+  change_block 'del(.steps[$step]) | if $step == "intent" then . else .worked = true | .steps |= map_values(select(now - . < $age)) end' "$1" --argjson age "$REFUSAL_AGE"
+  ! jq -e '.steps == {}' "$H/merge-blocked" >/dev/null || rm "$H/merge-blocked"
 }
 
 merge_block_line() {
-  [ ! -f "$H/merge-blocked" ] || echo "MERGE BLOCKED since $(jq -r '.since | strflocaltime("%Y-%m-%d %H:%M")' "$H/merge-blocked"). If you want it to go on: $(merge_line)"
+  [ ! -f "$H/merge-blocked" ] || echo "MERGE BLOCKED since $(jq -r '.since | strflocaltime("%Y-%m-%d %H:%M")' "$H/merge-blocked") ($(jq -r '.steps | keys | join(", ")' "$H/merge-blocked") refused). If you want it to go on: $(merge_line)"
 }

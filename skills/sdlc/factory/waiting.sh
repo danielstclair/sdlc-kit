@@ -5,7 +5,8 @@
 # never hold each other; a run that itself waits for a ticket holds nothing. A run that stopped holds its files only while
 # it has a PR or work in its worktree, and never holds back a ticket its blocker names.
 # `wake` in a run: `wait` tells its chef once that it can go on. `expo_cut`: `inbox` asks for its expediter again.
-# $H/limit: {until, notice}; nothing is claimed before `until`.
+# $H/limit: {until, notice}; nothing is claimed before `until`. $H/limit-tries: how often in a row a notice without a
+# reset time stopped the factory, with no worker getting through; that is told once and never held against a run.
 LIMIT_PAUSE="${SDLC_FACTORY_LIMIT_PAUSE:-900}"
 LIMIT_ERROR='Agent terminated early due to an API error: '
 LIMIT_NOTICE="(you.{0,3}ve (hit|reached) your .{0,40}limit|\\[?usage limit (was |is )?reached)"
@@ -26,7 +27,7 @@ parked_for() { jq -r '.parked_for // [] | join(", ")' "$H/runs/$1.json" 2>/dev/n
 built_something() {
   local wt
   wt=$(worktree_of "$1") || return 1
-  [ -n "$(git -C "$wt" status --porcelain 2>&1)" ] || [ "$(git -C "$wt" rev-list --count HEAD --not --exclude="origin/$1" --remotes=origin 2>/dev/null)" != 0 ]
+  [ -n "$(uncommitted "$wt")" ] || [ "$(git -C "$wt" rev-list --count HEAD --not --exclude="origin/$1" --remotes=origin 2>/dev/null)" != 0 ]
 }
 
 stopped_over() {
@@ -186,39 +187,66 @@ scope_from_answer() {
 }
 
 reset_time() {
-  python3 -I - "$1" "$LIMIT_PAUSE" <<'PY'
-import datetime, re, sys, time
+  python3 -I - "$1" <<'PY'
+import datetime, re, sys
 from zoneinfo import ZoneInfo
 
-notice, pause = sys.argv[1], int(sys.argv[2])
-until = time.time() + pause
-m = re.search(r"resets (\d{1,2})(?::(\d\d))?\s*([ap])m(?: \(([\w+/-]+)\))?", notice)
-if m:
-    try:
-        now = datetime.datetime.now(ZoneInfo(m[4])) if m[4] else datetime.datetime.now().astimezone()
-        reset = now.replace(hour=int(m[1]) % 12 + (12 if m[3] == "p" else 0), minute=int(m[2] or 0), second=0, microsecond=0)
+m = re.search(r"resets\s+(?:(mon|tue|wed|thu|fri|sat|sun)[a-z]*,?\s*)?(?:(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+(\d{1,2})(?:,?\s+(\d{4}))?,?\s*)?"
+              r"(?:at\s+)?(?:(\d{1,2})(?::(\d\d))?\s*([ap])m)?(?:\s*\(([\w+/-]+)\))?", sys.argv[1], re.I)
+try:
+    weekday, month, day, year, hour, minute, half, zone = m.groups()
+    now = datetime.datetime.now(ZoneInfo(zone)) if zone else datetime.datetime.now().astimezone()
+    reset = now.replace(hour=int(hour) % 12 + (12 if half in "pP" else 0) if hour else 0, minute=int(minute or 0), second=0, microsecond=0)
+    longest = datetime.timedelta(days=8)
+    if month:
+        reset = reset.replace(month="jan feb mar apr may jun jul aug sep oct nov dec".split().index(month.lower()) + 1, day=int(day), year=int(year or now.year))
+        if not year and reset < now - datetime.timedelta(days=180):
+            reset = reset.replace(year=now.year + 1)
+    elif weekday:
+        reset += datetime.timedelta(days=("mon tue wed thu fri sat sun".split().index(weekday.lower()) - now.weekday()) % 7)
+        if reset <= now:
+            reset += datetime.timedelta(days=7)
+    elif hour:
+        longest = datetime.timedelta(hours=5)
         if reset <= now:
             reset += datetime.timedelta(days=1)
-        if reset - now <= datetime.timedelta(hours=5):
-            until = reset.timestamp() + 60
-    except Exception:
-        pass
-print(int(until))
+    if now < reset and reset - now <= longest:
+        print(int(reset.timestamp()) + 60)
+except Exception:
+    pass
 PY
 }
 
 limited_until() { jq -r 'select(.until > now) | .until' "$H/limit" 2>/dev/null; }
 
+blind_tries() { cat "$H/limit-tries" 2>/dev/null || echo 0; }
+
 usage_limit() {
+  local until
   [[ $* == *[![:space:]]* ]] || { echo "usage: run.sh limit \"<the usage limit notice>\"" >&2; return 2; }
-  jq -n --argjson until "$(reset_time "$*")" --arg notice "$*" '{until: $until, notice: $notice}' > "$H/limit"
+  until=$(reset_time "$*")
+  if [ -n "$until" ]; then rm -f "$H/limit-tries"
+  elif [ -z "$(limited_until)" ]; then
+    echo $(($(blind_tries) + 1)) > "$H/limit-tries"
+    until=$(($(date +%s) + LIMIT_PAUSE * ($(blind_tries) < CUT_OFFS ? 1 : 4)))
+    [ "$(blind_tries)" != "$CUT_OFFS" ] || tell_blind_limit
+  fi
+  [ -z "$until" ] || jq -n --argjson until "$until" --arg notice "$*" '{until: $until, notice: $notice}' > "$H/limit"
   limit_line
 }
+
+tell_blind_limit() {
+  local text="The usage limit has stopped the factory's workers $CUT_OFFS times in a row, and its notice names no reset time. Every run keeps its place, and the factory tries again about every hour."
+  log_message chef factory true "$text" >/dev/null
+  echo "notify the user now, once: $text"
+}
+
+limit_clock() { jq -rn --argjson t "$1" '$t | if . - now < 43200 then strflocaltime("%H:%M:%S") else strflocaltime("%Y-%m-%d %H:%M") end'; }
 
 limit_line() {
   local until
   until=$(limited_until)
-  [ -z "$until" ] || echo "usage limit: nothing new starts until $(clock "$until"), then the factory goes on by itself"
+  [ -z "$until" ] || echo "usage limit: nothing new starts until $(limit_clock "$until"), then the factory goes on by itself"
 }
 
 cut_short() {
@@ -229,18 +257,22 @@ cut_short() {
   grep -qiE "^$LIMIT_NOTICE" <<<"$text"
 }
 
-cut_off_often() { [ "$(jq '.cutoffs // 0' "$H/runs/$1.json" 2>/dev/null || echo 0)" -ge $((CUT_OFFS - 1)) ]; }
+cut_off_often() {
+  local before
+  before=$(jq '.cutoffs // 0' "$H/runs/$1.json" 2>/dev/null || echo 0)
+  [ "$before" -ge $((CUT_OFFS - 1)) ] && [ "$(blind_tries)" -le "$before" ]
+}
 
 cut_off() {
   local key=$1 findings when
   cut_short "$2" || return 1
-  usage_limit "$2" >/dev/null
+  usage_limit "$2" | grep "^notify the user now"
   if cut_off_often "$key"; then
     merge_run "$key" '.no_strike = true'
     finish "$key" <<<"SDLC-HANDOFF: $(jq -cn --arg k "$key" --arg n "$CUT_OFFS" --arg pr "$(pr_of "$key")" '{pr: $pr, ci: "none", ticket: {moved: true}, blockers: [{blocker: "cut off by the usage limit \($n) times in a row", fix: "/sdlc tell \($k) \"go on\" once there is room"}]}')"
     return
   fi
-  when=$(clock "$(jq .until "$H/limit")")
+  when=$(limit_clock "$(jq .until "$H/limit")")
   findings=$(cat "$H/expo/$key.json" 2>/dev/null || cat "$H/expo/$key.taken.json" 2>/dev/null || echo '[]')
   merge_run "$key" '. + {ended: now, wake: true, cutoffs: ((.cutoffs // 0) + 1), last_stage: $last, continue: (if .cooked then true else null end),
       blockers: ([{blocker: "cut off by the usage limit"}] + [$found[]? | {blocker: "finding of the expediter, check that it is settled: \(.item // .) \(.why // "")"}])}' \
