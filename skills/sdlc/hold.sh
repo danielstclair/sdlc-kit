@@ -47,9 +47,17 @@ stop_run() {
   decide deny "$2" "$3"
 }
 
+worktree_of() {
+  git -C "$(home_of "$1")" worktree list --porcelain 2>/dev/null | awk -v ref="branch refs/heads/$1" '/^worktree / { path = substr($0, 10) } $0 == ref { print path }'
+}
+
 refuse_form() {
+  local run=${1:-} tree=''
+  [ -n "$run" ] || [ "$(wc -l <<<"$bound")" -gt 1 ] || run=$bound
+  [ -z "$run" ] || tree=$(worktree_of "$run")
+  [ -z "$tree" ] || tree=$(printf %q "$tree")
   mark=''
-  decide deny "a push that is not in a plain form for the run's own branch" "Not a hard stop: run it once more in a Bash call of its own as: git -C <absolute worktree path> push -u origin HEAD. Never push anything else; when the ticket needs another push, hard-stop and name it under 'Needs you' in the report."
+  decide deny "a push that is not in a plain form for the run's own branch" "Not a hard stop: push with only this, in a Bash call of its own: \`git -C ${tree:-<absolute worktree path>} push -u origin HEAD\`. Never push anything else; when the ticket needs another push, hard-stop and name it under 'Needs you' in the report."
 }
 
 ask_about() {
@@ -125,7 +133,7 @@ judge_push() {
     if pushes_to "$args" "$run" "$from"; then own_branch_allowed "$run" push; return; fi
     ! grep -qx "$run" <<<"$bound" || here=$run
   done
-  [ -z "$here" ] || refuse_form
+  [ -z "$here" ] || refuse_form "$here"
 }
 
 hold_pr_create() {

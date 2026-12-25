@@ -106,6 +106,13 @@ judge denies "$T/wt1" "git push origin main" "git push origin HEAD:main" "git pu
   "$(heredoc cat "git push origin main" | sed "1s/\$/ | bash \&\& echo ok/")" "$(heredoc cat "git push origin main" | sed "1s/\$/ | bash 2>\&1 | tail -3/")" "$(heredoc "bash > $T/log" "git push origin main")" "gh api -XPUT repos/org/app/actions/permissions -Fenabled=true" \
   "gh pr checkout 7 && git push origin HEAD" "gh api -X PUT repos/org/app/contents/a.md -f branch=main" "gh repo sync org/app" "gh api -X PUT repos/org/app/actions/permissions -F enabled=true" \
   'K=LOCAL-1; bash /x/pr-evidence.sh . "$K" /tmp/x' "bash /x/asks.sh withdraw $A --evidence y; bash /x/asks.sh satisfy A2 --ledger sdlc-LOCAL-1 --evidence y"
+offered() { denied "$@"; jq -r .hookSpecificOutput.permissionDecisionReason "$T/verdict" | grep -oE '`git -C [^`]+`' | tr -d '`'; }
+only="git -C $T/wt1 push -u origin HEAD"
+check "a refused push names the single command to run, and that one passes" '[ "$(offered "git push; echo done")" = "$only" ] && [ "$(offered "git -C $T/wt1 status && git -C $T/app push origin HEAD")" = "$only" ] && [ "$(offered "git status && cd $T/app && git push" $T)" = "$only" ] && ! denied "$only" $T/app'
+check "without repeating a token from the refused one" 'denied "git push https://x:s3cret@github.com/org/app.git HEAD; ls" && ! grep -q s3cret $T/verdict'
+git -C "$T/app" worktree move "$T/wt1" "$T/a tree"
+check "also when its path has a space" 'moved=$(offered "git push; ls" "$T/a tree") && [ -n "$moved" ] && ! denied "$moved" $T/app'
+git -C "$T/app" worktree move "$T/a tree" "$T/wt1"
 git -C "$T/wt1" push -q -u origin LOCAL-1
 git -C "$T/app" config push.default matching
 check "but not when git pushes every matching branch" 'denied "git push"'

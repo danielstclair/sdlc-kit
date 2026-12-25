@@ -14,3 +14,4 @@
 - `land`, and the local checks it runs, ignore untracked system files (`.DS_Store`, `Thumbs.db`, `desktop.ini`) and name every other file that holds a PR up.
 - Review fixes follow the repo's changelog convention: a fragment where it keeps them, never the changelog itself.
 - The asks ledger lists prohibitions and constraints first.
+- A push the guard refuses for its form, such as one chained with other commands, is answered with the exact single command to run instead.
