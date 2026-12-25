@@ -12,6 +12,7 @@
 #   asks.sh list [--ledger L] [--dir D] [--all] [--json] → the ledger's open asks (--all: every status)
 #   asks.sh open [--dir D]                              → open asks of every ledger for this repo (resume, after compaction)
 #   asks.sh meet <id> <n|condition text> <target> --evidence E [--sha S] [--ledger L] → one condition met for one target
+#   asks.sh unmeet <id> <condition text> <target> [--ledger L] → that condition no longer holds there
 #   asks.sh allow <id> <action> <target> --evidence "<the user's words>" [--sha S] [--ledger L] → the user asked for what a
 #       prohibition leaves to them ("never merge unless I ask"): that action on that one target, at S when given. Refused
 #       for any other prohibition ("never merge", "never without green CI"); those only the user can withdraw
@@ -23,7 +24,7 @@
 #   asks.sh limits <owner/repo> → ids of the open asks, in any ledger, that limit pushing, publishing or merging anywhere in it (exit 0), else none (exit 1)
 #   asks.sh hook                                        → SessionStart hook (resume, compact): open asks for the session's repo as context
 set -uo pipefail
-usage() { echo "usage: asks.sh add|list|open|meet|allow|except-factory|satisfy|withdraw|check|limits|hook … (see the header of $0)" >&2; exit 2; }
+usage() { echo "usage: asks.sh add|list|open|meet|unmeet|allow|except-factory|satisfy|withdraw|check|limits|hook … (see the header of $0)" >&2; exit 2; }
 home="${SDLC_KIT_HOME:-$HOME/.claude/sdlc-kit}/asks"
 now() { date -u +%Y-%m-%dT%H:%M:%SZ; }
 
@@ -94,6 +95,13 @@ case "$cmd" in
     # shellcheck disable=SC2086
     jq -rs --arg r "$repo" "$FMT"'[.[] | .ledger as $l | .asks[] | select(.status == "open" and ($r == "" or .repo == null or .repo == $r))
       | . + {ledger: $l} | fmt] | if length == 0 then "none" else join("\n") end' $files
+    ;;
+  unmeet)
+    [ ${#pos[@]} = 3 ] || usage
+    need_open "${pos[0]}"
+    out=$(jq --arg id "${pos[0]}" --arg c "${pos[1]}" --arg t "${pos[2]}" --arg at "$(now)" '
+      .asks |= map(if .id == $id then .conditions |= map(if .text == $c then del(.met[$t]) else . end) | .updated_at = $at else . end)' "$file") || exit 1
+    save <<<"$out" && echo "${pos[0]}: not met for ${pos[2]}"
     ;;
   meet)
     [ ${#pos[@]} = 3 ] && [ -n "$evidence" ] || usage

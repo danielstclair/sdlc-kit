@@ -544,6 +544,10 @@ footer .wrap { display: flex; justify-content: space-between; gap: 16px; flex-wr
         <div class="more"><div><p>Makes a headless first pass over a pull request for the Sous app. It marks each file focus, skim or skip, drafts line comments for real problems, and saves a review brief. It never submits a review, and on high-risk PRs it suggests running <code>review deep</code>.</p></div></div>
       </div>
       <div class="card">
+        <button class="card-toggle" aria-expanded="false"><span class="q">PRs to finish while you're away</span><span class="cmd">/land</span><span class="blurb">Review, fix, repeat until clean, then merge.</span><span class="plus" aria-hidden="true">+</span></button>
+        <div class="more"><div><p>Takes the PRs you name. It reviews each one, fixes every high and medium finding, pushes, and reviews again until a round finds none. Then it runs the repo's own checks on the exact commit and merges the PRs in stack order through <code>release</code>. It leaves a PR out when a problem survives two fixes or after five rounds, and tells you why. Low findings are listed and never hold a merge. Only runs when you ask for it, and asks nothing after that.</p></div></div>
+      </div>
+      <div class="card">
         <button class="card-toggle" aria-expanded="false"><span class="q">Green, approved PRs</span><span class="cmd">/release</span><span class="blurb">Merge, then watch prod.</span><span class="plus" aria-hidden="true">+</span></button>
         <div class="more"><div><p>Takes one PR, several, or <code>--ready</code> for all of yours that are ready. It first reviews only the commits that haven't been reviewed yet; high-severity findings block; of the rest, the ones worth doing become small tickets. <code>--no-review</code> skips that when you ask for it. Then it merges through the merge queue or a squash, stacked PRs in order, and watches post-merge CI/CD and the app's Grafana signals. If everything holds, it moves the tickets to done. On a regression it reports what it saw and offers an investigation or a Slack draft. Only runs when you ask for a release or merge.</p></div></div>
       </div>

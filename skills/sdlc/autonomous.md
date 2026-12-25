@@ -12,6 +12,7 @@ A run is unattended once it is past its gate in any of these forms:
 - `/sdlc` after its phase 1 gate.
 - A factory run: `/tmp/sdlc-guard/<KEY>.unattended` exists.
 - `/sdlc chain` (or the deprecated `/stc-mode`) after its gate: `/tmp/sdlc-guard/stc-mode-<slug>.run` exists.
+- `/land` from its first step: asking for it is its gate.
 
 Inside one, every sibling skill applies its `## Unattended` section and asks nothing. When the run has no ticket key (a ticketless chain), skip a sibling's `stage.sh <stage> <KEY>` calls and treat its `patch-id.sh … check <KEY>` as `changed`.
 
