@@ -163,7 +163,7 @@ feeds_auto_triage() {
   calls=$(LC_ALL=C grep -E "${gh}issue$u(.*$u)?(create|new|transfer)$u|${gh}issue$u(.*$u)?edit$u.*$u--remove-label(=|$u)[^$u]*follow-up" <<<"$words")
   api=$(LC_ALL=C grep -E "${gh}api$u.*(repos/[^$u]+/issues([?][^$u]*)?$u|repos/[^$u]+/issues/[^/$u]+/labels)|createIssue|removeLabels" <<<"$words" \
     | LC_ALL=C grep -vE "$u(-X|--method)(=|$u)?GET$u" | LC_ALL=C grep -E "$u(-[XfF]|--method|--(raw-)?field|--input)|createIssue|removeLabels")
-  triaged=$(while read -r d; do origin_repo "$d"; done < "$triage" | grep .) || return 1
+  triaged=$(while read -r d; do origin_repo "$d" || true; done < "$triage" | grep .) || return 1
   while IFS= read -r call; do
     [ -n "$call" ] || continue
     repo=$(LC_ALL=C sed -nE "s#.*$u(--repo|-R)(=|$u)?([^$u]+).*#\3#p" <<<"$call")

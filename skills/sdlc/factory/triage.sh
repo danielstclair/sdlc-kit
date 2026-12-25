@@ -163,9 +163,12 @@ questions() {
 }
 
 ask_again() {
-  local file
+  local file key
   for file in "$H/scope"/GH-*.json; do
-    [ ! -f "$file" ] || ! jq -e --arg d "$1" '.dir == $d and .why_asked != null' "$file" >/dev/null || seen "$(jq -r .key "$file")" "$1" || { jq '.asked = true' "$file" > "$file.tmp" && mv "$file.tmp" "$file"; }
+    [ -f "$file" ] && jq -e --arg d "$1" '.dir == $d and .why_asked != null' "$file" >/dev/null || continue
+    key=$(jq -r .key "$file")
+    { in_queue "$key" && [ "$(dir_of "$key")" != "$1" ]; } || ! seen "$key" "$1" || continue
+    jq '.asked = true' "$file" > "$file.tmp" && mv "$file.tmp" "$file"
   done
 }
 
