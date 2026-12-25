@@ -80,6 +80,15 @@ protected() {
   [ "$1" = "$default" ] || [ "$rules" != false ]
 }
 
+registered() { git -C "$main" worktree list --porcelain | awk -v p="worktree $dir" '$0 == p { on = 1 } $0 == "" { on = 0 } on'; }
+
+undo_half_start() {
+  [ -f "$state" ] && [ -n "$(field starting)" ] || return 0
+  local dir
+  dir=$(field dir)
+  if grep -qx "locked initializing" <<<"$(registered)"; then git -C "$main" worktree remove --force --force "$dir" >&2; fi
+}
+
 make_checkout() {
   local main=$1 branch=$2 exclude
   dir="$main/.claude/worktrees/${branch//\//-}"
@@ -88,8 +97,9 @@ make_checkout() {
   git -C "$main" show-ref -q --verify "refs/heads/$branch" || git -C "$main" branch -q "$branch" "$3" || refuse "cannot create $branch"
   jq -n --argjson was "${before:-null}" --arg n "$n" --arg dir "$dir" --arg main "$main" --arg branch "$branch" \
     '{round: 0, findings: [], low: []} + $was + {pr: $n, dir: $dir, main: $main, branch: $branch, made: true, new: true, starting: true}' | save
-  [ -d "$dir" ] || ! git -C "$main" worktree list --porcelain | grep -A2 -xF "worktree $dir" | grep -qxF "branch refs/heads/$branch" || git -C "$main" worktree remove --force "$dir" >&2
-  git -C "$main" worktree add -q "$dir" "$branch" >&2 || { restore; refuse "cannot check out $branch"; }
+  [ -d "$dir" ] || ! grep -qxF "branch refs/heads/$branch" <<<"$(registered)" || git -C "$main" worktree remove --force --force "$dir" >&2
+  [ ! -d "$dir" ] || { restore; refuse "cannot check out $branch: $dir exists"; }
+  git -C "$main" worktree add -q "$dir" "$branch" >&2 || { git -C "$main" worktree remove --force --force "$dir" >&2; restore; refuse "cannot check out $branch"; }
 }
 
 restore() { if [ -n "$before" ]; then save <<<"$before"; else rm -f "$state"; fi; }
@@ -122,6 +132,7 @@ start() {
   git -C "$dir" fetch -q origin || fail "retry: cannot fetch origin"
   bash "$ASKS" check push "$repo@$branch" --dir "$dir" >/dev/null || refuse "the user's asks do not allow a push to $branch"
   main=$(main_checkout "$dir")
+  undo_half_start
   dir=$(checkout_of "$main" "$branch")
   known=$dir
   if [ -z "$dir" ]; then make_checkout "$main" "$branch" "$pr_head"; made=true new=true
@@ -131,7 +142,7 @@ start() {
   [ -z "$key" ] || [ -z "$(repo_marker "$dir" "factory-$key.run")" ] || refuse_start "a live factory run owns $branch"
   clean_tree || { [ "$made" = true ] && merging; } || refuse_start "uncommitted files in $dir"
   [ "$(head_of)" = "$pr_head" ] || git -C "$dir" merge -q --ff-only "$pr_head" >&2
-  git -C "$dir" merge-base --is-ancestor "$pr_head" HEAD && { [ "$(head_of)" = "$pr_head" ] || { [ -n "$known" ] && [ "$made" = true ]; }; } || refuse_start "$dir has commits that are not on the PR"
+  git -C "$dir" merge-base --is-ancestor "$pr_head" HEAD && { [ "$(head_of)" = "$pr_head" ] || { [ -n "$known" ] && [ "$made" = true ] && [ -z "$(field starting)" ]; }; } || refuse_start "$dir has commits that are not on the PR"
   ask=$(bash "$ASKS" list --json --dir "$dir" | jq -r --arg t "$repo#$n" --arg c "$CONDITION" \
     '[.[] | select(.status == "open" and .targets == [$t] and any(.conditions[]; .text == $c)).id] | last // empty')
   [ -n "$ask" ] || ask=$(jq -cn --arg w "$words" --arg t "$repo#$n" --arg c "$CONDITION" \
@@ -239,10 +250,10 @@ report() {
   for f in "$STORE/${repo//\//_}_"*.json; do
     [ -f "$f" ] || continue
     ! jq -e '.merged != null and now - .merged > 86400' "$f" >/dev/null || { rm "$f"; continue; }
-    jq -r --arg asks "$ASKS" '"#\(.pr) \(if .merged then "merged" elif .stop then "stopped: \(.stop)" elif .clean then "clean at \(.clean[0:7])" else "in progress" end) · round \(.round) · \(.dir)",
+    jq -r --arg asks "$ASKS" '"#\(.pr) \(if .merged then "merged" elif .starting then "in progress" elif .stop then "stopped: \(.stop)" elif .clean then "clean at \(.clean[0:7])" else "in progress" end) · round \(.round) · \(.dir)",
       (.findings[] | "  \(if .open then "open" else "fixed" end) \(.severity) \(.file):\(.line) \(.issue)"),
       (.low[] | "  low \(.file):\(.line) \(.issue)"),
-      (if .stop and .ask then "  to merge it anyway: bash \($asks) withdraw \(.ask) --dir \(.main) --evidence \"<your words>\"" else empty end)' "$f"
+      (if .stop and .ask and (.starting | not) then "  to merge it anyway: bash \($asks) withdraw \(.ask) --dir \(.main) --evidence \"<your words>\"" else empty end)' "$f"
   done
 }
 

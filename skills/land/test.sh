@@ -174,6 +174,24 @@ check "the checkout goes" 'land finish 12 >/dev/null && [ ! -d $(wt 12) ]'
 echo "# starting is safe to interrupt and to repeat"
 stop_it() { jq '.stop = "too many rounds"' "$SDLC_KIT_HOME/land/org_app_$1.json" > "$T/s" && cp "$T/s" "$SDLC_KIT_HOME/land/org_app_$1.json"; }
 state_of() { jq -r "$2" "$SDLC_KIT_HOME/land/org_app_$1.json"; }
+die_during_add() {
+  printf '#!/bin/sh\nkill -9 "$(ps -o ppid= -p $PPID | tr -d " ")" $PPID\n' > "$T/hooks/post-checkout"; chmod +x "$T/hooks/post-checkout"
+  app config core.hooksPath "$T/hooks"
+  bash -c 'bash "$0" start "$1" "$2" words; exit 0' "$PLUGIN/skills/land/land.sh" "$T/app" "$1" >/dev/null 2>&1
+  app config --unset core.hooksPath
+}
+mkdir -p "$T/hooks"
+pr 18; die_during_add 18
+check "a start that died is no stop, and has to be done again" '[ "$(state_of 18 .starting)" = true ] && ! grep -q "^#18 stopped" <<<"$(land report)" && grep -q "^stop: land.sh start" <<<"$(land gate 18)"'
+check "which sets it up as new" '[ "$(start 18 | jq -c "[.next, .new]")" = "[\"review\",true]" ] && [ "$(state_of 18 .made)" = true ]'
+pr 19; app branch -q b19 origin/b19; app worktree add -q "$T/t19" b19; echo wip > "$T/t19/wip"; git -C "$T/t19" add -A; git -C "$T/t19" commit -qm wip; app worktree remove "$T/t19"
+die_during_add 19
+check "it does not take the user's own unpushed commits for its own" 'grep -q "^stop: .*commits that are not on the PR" <<<"$(start 19)"'
+pr 20; start 20 >/dev/null; app worktree lock --reason initializing "$(wt 20)"; rm "$(wt 20)/f20"
+jq '.starting = true' "$SDLC_KIT_HOME/land/org_app_20.json" > "$T/s" && cp "$T/s" "$SDLC_KIT_HOME/land/org_app_20.json"
+check "a checkout cut off halfway is made again" '[ "$(start 20 | jq -r .next)" = review ] && [ -f "$(wt 20)/f20" ]'
+pr 21; printf '#!/bin/sh\nexit 1\n' > "$T/hooks/post-checkout"; app config core.hooksPath "$T/hooks"; start 21 > "$T/out"; app config --unset core.hooksPath
+check "a checkout git calls failed is not left behind" 'grep -q "^stop: cannot check out" "$T/out" && [ ! -e "$(wt 21)" ]'
 pr 14
 for call in "pr view" "api"; do
   echo "$call" > "$T/down"
