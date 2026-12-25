@@ -41,6 +41,7 @@ plan_split() {
 }
 
 stop_split() {
+  claimed_from "$1" "$(dir_of "$1")" || { tell_filed "$1"; return; }
   finish "$1" <<<"SDLC-HANDOFF: $(jq -cn --arg b "$2" --arg f "$3" '{pr: "", ci: "none", ticket: {moved: true}, blockers: [{blocker: $b, fix: $f}]}')"
 }
 
@@ -48,6 +49,19 @@ tell_split() {
   log_message "$1" factory false "$2" >/dev/null
   write_state
   echo "$2"
+}
+
+tell_filed() {
+  local keys
+  keys=$(awk '{ printf " GH-%s", $2 }' "$(parts_dir "$1" "$(dir_of "$1")")/filed" 2>/dev/null)
+  tell_split "$1" "$1 was cancelled while it was split${keys:+; already filed, close what you do not want:$keys}"
+}
+
+name_cancelled() {
+  local how
+  if in_queue "$2"; then [ "$(dir_of "$2")" = "$3" ] && [ "$(stage_of "$2")" = cancelled ] || return 0; how="/sdlc retry $2"
+  else jq -es --arg k "$2" --arg d "$3" 'map(select(.key == $k and .dir == $d)) | last.stage == "cancelled"' "$H/history.jsonl" >/dev/null 2>&1 || return 0; how="/sdlc $2"; fi
+  tell_split "$1" "$2 stays cancelled, and the parts after it wait: $how runs it"
 }
 
 split_ticket() {
@@ -83,15 +97,15 @@ split_ticket() {
     previous=$number keys+=" GH-$number"
   done
   lock
-  claimed_from "$key" "$dir" || { unlock; tell_split "$key" "$key was cancelled while it was split${keys:+; already filed, close what you do not want:$keys}"; return; }
+  claimed_from "$key" "$dir" || { unlock; tell_filed "$key"; return; }
   merge_run "$key" '.parts = ($keys | split(" ") | map(select(. != ""))) | .ended = now | .stage = "split" | .blockers = [] | .continue = null' --arg keys "$keys"
   echo split > "$H/stage/$key"
   unlock
   disarm "$key"
   unstrike "$key"
   queue_parts "$key"
-  [ "$(stage_of "$key")" = split ] || { tell_split "$key" "$key was cancelled while it was split; already filed, close what you do not want:$keys"; return; }
-  for number in $keys; do [ "$(dir_of "$number")" != "$(dir_of "$key")" ] || [ "$(stage_of "$number")" != cancelled ] || tell_split "$key" "$number stays cancelled, and the parts after it wait: /sdlc retry $number runs it"; done
+  [ "$(stage_of "$key")" = split ] || { tell_filed "$key"; return; }
+  for number in $keys; do name_cancelled "$key" "$number" "$(dir_of "$key")"; done
   left=$(jq -r --arg m "of $key " --arg p "$PART" --arg keys "$keys " '[.data.repository.issue.subIssues.nodes[] | select((.body | contains($p) and contains($m)) and ("GH-\(.number) " as $k | $keys | contains(" " + $k) | not)) | "#\(.number)"] | join(", ")' <<<"$filed")
   [ -z "$left" ] || tell_split "$key" "left from an earlier plan, close them if they are not needed: $left"
   echo "$key split into$keys$([ "$(mode)" = on ] || echo "; they start once the factory is on")"

@@ -595,6 +595,7 @@ cancel() {
   forget_messages "$key"
   forget_release "$key"
   write_state
+  case "$before" in split|"done") ;; *) ! parts_filed "$key" || tell_filed "$key" ;; esac
   echo "cancelled $key (stop its scope-$key, scope-$key-deep, cook-$key and expo-$key workers)"
 }
 

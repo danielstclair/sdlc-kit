@@ -30,6 +30,7 @@ case "$*" in
   *issueOrPullRequest*) all | jq --arg q "$*" '{data: {repository: (map(select(.number as $n | $q | contains("r\($n):")) | {key: "r\(.number)", value: {number, state}}) | from_entries)}}' ;;
   "issue view"*) jq -r "$filter" "$T/issues/$3" ;;
   "issue create"*)
+    [ ! -f "$T/cancel-failing" ] || [ "$(cat "$T/left")" -gt 0 ] || { rm "$T/cancel-failing"; bash "$RUN" cancel GH-1 >/dev/null; }
     [ ! -f "$T/left" ] || { left=$(cat "$T/left"); [ "$left" -gt 0 ] || { echo "HTTP 502" >&2; exit 1; }; echo $((left - 1)) > "$T/left"; }
     n=$(($(cat "$T/last") + 1)); echo "$n" > "$T/last"
     jq -n --argjson n "$n" --argjson p "$parent" --arg t "$title" --arg l "$label" --rawfile b /dev/stdin '{number: $n, title: $t, body: $b, state: "OPEN", stateReason: "", labels: [{name: $l}], parent: $p}' > "$T/issues/$n"
@@ -114,6 +115,13 @@ check "once a part is filed only retry or cancel apply" 'grep -q "half split" <<
 echo "# the user takes it back"
 only; take 1; plan GH-1 a b c >/dev/null; touch "$T/cancel"; out=$(split GH-1)
 check "a cancel while it is filed stops it and names what is there" '[ "$(cat $T/last)" = 21 ] && [ "$(stage GH-1)" = cancelled ] && grep -q "already filed.*GH-21" <<<"$out" && [ -z "$(next)" ]'
+only; take 1; plan GH-1 a b c >/dev/null; echo 1 > "$T/left"; split GH-1 >/dev/null
+check "so does one after it stopped half way" 'grep -q "already filed.*GH-21" <<<"$(f cancel GH-1)" && grep -q "already filed.*GH-21" <<<"$(f status)"'
+only; take 1; plan GH-1 a b c >/dev/null; echo 1 > "$T/left"; touch "$T/cancel-failing"
+check "and one that lands while GitHub fails" 'grep -q "already filed.*GH-21" <<<"$(split GH-1)" && [ "$(stage GH-1)" = cancelled ]'
+only; take 1; plan GH-1 a b >/dev/null; mkdir "$H/lock"; echo "$owner" > "$H/lock/pid"; split GH-1 > "$T/out" & while [ "$(cat "$H"/scope/GH-1.*.parts/filed 2>/dev/null | wc -l)" -lt 2 ]; do sleep 0.02; done; sleep 0.5
+before=$(stage GH-1); echo cancelled > "$H/stage/GH-1"; rm -rf "${H:?}/lock"; wait $!
+check "and one just before the parts are queued" '[ "$before" = preflight ] && [ "$(stage GH-1)" = cancelled ] && grep -q "already filed.*GH-22" "$T/out" && ! grep -q "^GH-2" "$H/queue"'
 only; take 1; plan GH-1 a b c d e f g h >/dev/null; split GH-1 > "$T/out" & while ! grep -q "^GH-21	" "$H/queue"; do sleep 0.02; done; f cancel GH-1 >/dev/null; wait $!
 check "so does one while its parts are queued" '[ "$(cut -f1 "$H/queue" | grep "^GH-2" | while read -r k; do stage "$k"; done | sort -u)" = cancelled ]'
 check "and status says what is filed" 'grep -q "GH-1  factory: .*already filed" <<<"$(f status)"'
@@ -123,6 +131,8 @@ only; take 1; plan GH-1 a b >/dev/null; split GH-1 >/dev/null; f cancel GH-1 >/d
 check "a part cancelled by name stays cancelled, even after the ticket was" 'grep -q "GH-22 stays cancelled" <<<"$(split GH-1)" && [ "$(stage GH-21)" = queued ]'
 only; take 1; plan GH-1 a b >/dev/null; split GH-1 >/dev/null; next >/dev/null; f cancel GH-1 >/dev/null; f cancel GH-21 >/dev/null; f retry GH-1 >/dev/null; next >/dev/null
 check "a part the user cancelled is named when the ticket is split again" 'grep -q "GH-21 stays cancelled" <<<"$(split GH-1)" && grep -q "GH-21 stays cancelled" <<<"$(f status)"'
+only; take 1; plan GH-1 a b >/dev/null; split GH-1 >/dev/null; f cancel GH-21 >/dev/null; jq '.ended -= 100000' "$H/runs/GH-21.json" > "$T/new"; mv "$T/new" "$H/runs/GH-21.json"; f status >/dev/null; f cancel GH-1 >/dev/null; f retry GH-1 >/dev/null; next >/dev/null
+check "also once it left the queue, with the command that works then" '! grep -q "^GH-21" "$H/queue" && grep -q "GH-21 stays cancelled.*: /sdlc GH-21 runs it" <<<"$(split GH-1)"'
 only; mkdir -p "$T/two"; printf 'GH-21\t%s\tb1\n' "$T/two" > "$H/queue"; echo cancelled > "$H/stage/GH-21"; take 1; plan GH-1 a b >/dev/null
 check "but not another repo's ticket of the same number" '! grep -q "stays cancelled" <<<"$(split GH-1)"'
 only; take 1; plan GH-1 a b >/dev/null; split GH-1 >/dev/null
