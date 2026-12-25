@@ -162,6 +162,10 @@ check "another full test run on this machine is waited for, not a failure" 'grep
 touch "$T/free"; wait
 check "failing checks send it back" 'grep -q "^checks: .*test" <<<"$(land gate 1)"'
 app rm -q broken; app commit -qm unbreak; app push -q origin main
+pr 40; start 40 >/dev/null; reviewed 40; found </dev/null | round 40 >/dev/null; land sync 40 >/dev/null; git -C "$(wt 40)" push -q origin HEAD:b40
+git -C "$(wt 40)" update-ref refs/sdlc-deps/b40 "$(git -C "$(wt 40)" rev-parse origin/main)"; git -C "$(wt 40)" checkout -q --detach origin/main
+check "a sorting of failed tests that died on the base has to be cleaned up first" 'grep -q "^sync: the dependencies" <<<"$(land gate 40)" && [ "$(git -C "$(wt 40)" symbolic-ref --short HEAD)" = b40 ]'
+check "which sync does" 'land sync 40 >/dev/null && ! git -C "$(wt 40)" rev-parse -q --verify refs/sdlc-deps/b40 >/dev/null && grep -q "^ready " <<<"$(land gate 40)"'
 pr 6; start 6 >/dev/null; reviewed 6; found </dev/null | round 6 >/dev/null
 echo theirs > "$T/app/f6"; app add -A; app commit -qm clash; app push -q origin main
 check "a conflict names the files and stays open to be resolved" 'grep -q "^conflict: f6" <<<"$(land sync 6)" && grep -q "^conflict: f6" <<<"$(land sync 6)" && [ "$(start 6 | jq -r .next)" = conflict ]'

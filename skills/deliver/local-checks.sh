@@ -14,9 +14,14 @@ store="${SDLC_KIT_HOME:-$HOME/.claude/sdlc-kit}/checks"
 usage() { echo "usage: local-checks.sh run <dir> <base> | status <sha> <base sha>" >&2; exit 2; }
 
 run() {
-  local dir=$1 base=$2 head included record commands name command code results='[]' stray
-  dir=$(git -C "$dir" rev-parse --show-toplevel) || exit 2
+  local dir
+  dir=$(git -C "$1" rev-parse --show-toplevel) || exit 2
   take_full_run "$dir" || exit 75
+  (exec 9>&-; check_commit "$dir" "$2")
+}
+
+check_commit() {
+  local dir=$1 base=$2 head included record commands name command code results='[]' stray
   stray=$(uncommitted "$dir")
   [ -z "$stray" ] || { printf 'uncommitted files in %s:\n%s\n' "$dir" "$stray" >&2; exit 2; }
   head=$(git -C "$dir" rev-parse HEAD)
@@ -29,7 +34,7 @@ run() {
     command=$(jq -r --arg n "$name" '.[$n].cmd // empty' <<<"$commands")
     [ -n "$command" ] || { echo "$name: no command"; continue; }
     printf '== %s: %s\n' "$name" "$command" >> "$record.log"
-    (cd "$dir" && bash -c "$command") >> "$record.log" 2>&1 </dev/null 9>&-
+    (cd "$dir" && bash -c "$command") >> "$record.log" 2>&1 </dev/null
     code=$?
     echo "$name: $([ $code = 0 ] && echo pass || echo "FAIL ($code)") · $command"
     results=$(jq -c --arg n "$name" --arg c "$command" --argjson e $code '. + [{name: $n, command: $c, exit: $e}]' <<<"$results")

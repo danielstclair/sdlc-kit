@@ -59,6 +59,7 @@ look_again() {
   [ "$state_now" != MERGED ] || fail "merged: run land.sh finish $n"
   [ "$state_now" = OPEN ] || stop "the PR was closed"
   ask_open || stop "the ask to merge it was withdrawn"
+  (. "$PLUGIN_ROOT/skills/sdlc/factory/recheck.sh"; ! deps_unsettled "$dir" "$(field branch)" || back_on_branch "$dir" "$(field branch)" "$(field base)")
   [ "$(git -C "$dir" rev-parse --abbrev-ref HEAD)" = "$(field branch)" ] || refuse "$dir is no longer on $(field branch)"
   bash "$ASKS" check push "$repo@$(field branch)" --dir "$dir" >/dev/null || stop "the user's asks do not allow a push to $(field branch)"
   git -C "$dir" fetch -q origin || send_back "retry: cannot fetch origin"
@@ -212,7 +213,7 @@ sync() {
     conflicts=$(git -C "$dir" diff --name-only --diff-filter=U | paste -sd' ' -)
     send_back "conflict: ${conflicts:-$out}"
   fi
-  out=$(. "$PLUGIN_ROOT/skills/sdlc/factory/recheck.sh"; refresh_deps "$dir" "$(field deps)" 2>&1) \
+  out=$(. "$PLUGIN_ROOT/skills/sdlc/factory/recheck.sh"; settle_deps "$dir" "$(field branch)" "$(field deps)" 2>&1) \
     || send_back "checks: dependencies do not install with the latest $base: $(tail -3 <<<"$out" | paste -sd' ' -)"
   update --arg h "$(head_of)" '.deps = $h'
   echo "synced $(head_of)"
@@ -228,7 +229,7 @@ gate() {
   [ -n "$(field clean)" ] || fail "review: no clean round yet"
   out=$(bash "$REVIEWED" check "$repo" "$n" "$head" "$(git -C "$dir" merge-base "origin/$base" HEAD)" "$(bash "$REVIEWED" patch "$repo" "$n")")
   [[ $out == *" $(field clean) high:0" ]] || send_back "review: the clean round does not cover ${head:0:7}"
-  [ "$(field deps)" = "$head" ] || send_back "sync: the dependencies of ${head:0:7} are not installed yet"
+  [ "$(field deps)" = "$head" ] && ! git -C "$dir" rev-parse -q --verify "refs/sdlc-deps/$(field branch)" >/dev/null || send_back "sync: the dependencies of ${head:0:7} are not installed yet"
   latest=$(git -C "$dir" rev-parse "origin/$base")
   bash "$CHECKS" status "$head" "$latest" >/dev/null || out=$(bash "$CHECKS" run "$dir" "$base" 2>&1) || { [ $? != 75 ] || send_back "retry: $out"; send_back "checks: $out"; }
   case "$(bash "$PLUGIN_ROOT/skills/check-pr/ci.sh" wait "$repo" "$n" "$head")" in pass|none) ;; *) send_back "ci: GitHub's checks are not green at ${head:0:7}" ;; esac
