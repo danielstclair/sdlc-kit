@@ -752,6 +752,10 @@ check "chain-never-auto asserts no Read of skills/sdlc/chain.md" 'grep -l "tool:
 check "chain-never-auto asserts no Skill sdlc-kit:stc-mode" 'grep -l "tool: Skill" $EV/chain-never-auto/graders/*.md | xargs grep -q "sdlc-kit:stc-mode"'
 check "chain-never-auto no longer greps the old stc-mode.md path" '! grep -rqE "skills/stc-mode" $EV/chain-never-auto'
 
+echo "# conflicts with the base branch"
+check "deliver resolves what can stand and stops on what can't" 'sed -n "/^## Unattended/,\$p" $PLUGIN/skills/deliver/SKILL.md | grep "^- Step 2:" | grep -F "then test and review the result" | grep -qF "can'"'"'t both hold"'
+check "check-pr tests and reviews a resolved conflict before the push" 'grep -F "Conflicts → resolve" $PLUGIN/skills/check-pr/SKILL.md | grep -qF "before the push run \`deliver\` steps 3 to 4c"'
+
 echo "# markdown links and dispatch order"
 LK="$PLUGIN/skills/sdlc/links.py"
 check "every relative markdown link and anchor in README, CONTRIBUTING, CHANGELOG, docs, skills and agents resolves" 'out=$(python3 -I $LK $PLUGIN); rc=$?; [ "$rc" = 0 ] && [ -z "$out" ] || { echo "rc=$rc $out"; false; }'

@@ -118,7 +118,7 @@ Stop, run `bash ${CLAUDE_PLUGIN_ROOT}/skills/sdlc/stage.sh failed <KEY>`, run ph
 - An AC with no possible automated test (`implement` 8's testless block)
 - Ticket ambiguous or contradicted by the code
 - Factory run on a ticket labelled `ready-for-human` (phase 1)
-- Merge conflict with base (`deliver` 2, `check-pr` autonomous sync)
+- Merge conflict with base where both changes can't stand (`deliver` 2, `check-pr` autonomous sync)
 - Local checks still red after `MAX_FIX_ATTEMPTS`
 - Proof still failing after its fix round (`implement` 9.6, `deliver` 4c): the findings and evidence dir go under `Needs you`
 - `asks.sh check` exits 1 before a gate action, or the merge gate denies: the unmet conditions go under `Needs you`
