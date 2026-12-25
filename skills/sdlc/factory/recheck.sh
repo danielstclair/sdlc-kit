@@ -128,9 +128,12 @@ recheck() {
     0) echo "$key rechecked: merge can go on"; return ;;
     3) return 1 ;;
   esac
-  can_recheck "$key" || return 1
-  merge_run "$key" '.stage = "needs-you" | .blockers = [{blocker: $b, fix: "/sdlc tell \($key) \"<your answer>\""}]' --arg b "$out" --arg key "$key"
-  echo needs-you > "$H/stage/$key"
-  settle_run "$key"
+  ! can_recheck "$key" || stop_at "$key" "$out"
   return 1
+}
+
+stop_at() {
+  merge_run "$1" '.stage = "needs-you" | .blockers = [{blocker: $b, fix: "/sdlc tell \($key) \"<your answer>\""}]' --arg b "$2" --arg key "$1"
+  echo needs-you > "$H/stage/$1"
+  settle_run "$1"
 }
