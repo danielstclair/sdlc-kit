@@ -112,15 +112,16 @@ FACTORY_HOME="${SDLC_FACTORY_HOME:-$HOME/.claude/sdlc-factory}"
 SWITCH_FILES='(mode|automerge|decide|triage|watch)'
 
 switches_factory_on() {
-  local u=$'\x1f' ref='$SDLC_FACTORY_HOME' words place file lead
-  grep -qE '(factory/run\.sh|\$\{?RUN\}?)["'\'']? +(on|automerge +on|triage +on|decide +on)([[:space:]]|$)' <<<"$1" && return
-  words=$(LC_ALL=C awk -f "$HOLD_DIR/command-words.awk" <<<"$1" 2>/dev/null) || return 1
+  local u=$'\x1f' ref='$SDLC_FACTORY_HOME' words='' place file lead var
+  words=$(LC_ALL=C awk -f "$HOLD_DIR/command-words.awk" <<<"$1" 2>/dev/null)
+  matches "${GIT}commit$U|${GH}pr$U" "$words" || ! grep -qE '(factory/run\.sh|\$\{?RUN\}?)["'\'']? +(on|automerge +on|triage +on|decide +on)([[:space:]]|$)' <<<"$1" || return 0
+  [ -n "$words" ] || return 1
   words=${words//"$FACTORY_HOME"/$ref}
   matches "$u([^$u]*run\.sh|\\\$[^$u]*)$u(automerge|triage|decide)${u}on$u|$u([^$u]*factory/run\.sh|\\\$\{?RUN\}?)${u}on$u" "$words" && return
-  [[ ${cwd%/} == */factory ]] || matches "$u(cd|pushd)$u([^$u]*/)?factory/?$u" "$words" && matches "$u(\./)?run\.sh${u}on$u" "$words" && return
-  place="([^$u]*/)?sdlc-factory\}?|\\\$\{?SDLC_FACTORY_HOME\}?"
+  [[ ${cwd%/} == */sdlc/factory ]] || matches "$u(cd|pushd)$u([^$u]*/)?sdlc/factory/?$u" "$words" && matches "$u(\./)?run\.sh${u}on$u" "$words" && return
+  place="([^$u]*/)?\.claude/sdlc-factory\}?|\\\$\{?SDLC_FACTORY_HOME\}?"
   file="($place)/"
-  ! matches 'sdlc-factory|SDLC_FACTORY_HOME' "$words" || file="$file|\\\$[^$u/]*/"
+  for var in $(LC_ALL=C grep -oE "${u}[A-Za-z_][A-Za-z0-9_]*=($place)/?$u" <<<"$words" | sed -E "s/^$u([A-Za-z0-9_]+)=.*/\1/"); do file="$file|\\\$\{?$var\}?/"; done
   if [ "${cwd%/}" = "$FACTORY_HOME" ] || matches "$u(cd|pushd)$u($place)/?$u" "$words"; then file="$file|(\./)?"; fi
   file="($file)$SWITCH_FILES"
   lead="^$u((if|then|do|else|while|!|\{|time|sudo|command|env|[A-Za-z_]+=[^$u]*)$u)*([^$u]*/)?"
