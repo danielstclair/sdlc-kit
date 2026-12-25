@@ -35,6 +35,8 @@ case "$*" in
   "api graphql"*enqueuePullRequest*) echo x >> "$T/enqueued"; echo 1 ;;
   "api graphql"*) ;;
   "api repos/org/app/commits/main"*) remote main ;;
+  "api repos/org/app/compare/"*diff) git --git-dir "$T/remotes/org/app.git" diff "${2##*/}" ;;
+  "api repos/org/app/compare/"*length*) range=${2##*/}; echo "$(git --git-dir "$T/remotes/org/app.git" merge-base "${range%...*}" "${range#*...}") true" ;;
   "api repos/org/app/compare/"*) range=${2##*/}; git --git-dir "$T/remotes/org/app.git" merge-base "${range%...*}" "${range#*...}" ;;
   "api repos/org/app/pulls/"*) jq -n --arg n "${2##*/}" --arg h "$(remote "LOCAL-${2##*/}")" '{number: ($n | tonumber), html_url: "https://github.com/org/app/pull/\($n)", head: {sha: $h}, base: {ref: "main"}}' | jq -r "$filter" ;;
   "api repos/org/app --jq .default_branch"*) echo main ;;
@@ -76,9 +78,10 @@ asks except-factory "$A" --evidence "factory runs only, once local checks and re
 
 echo "# checks, then a review of the factory's own"
 ready 1; review 1; edit_run 1 '.ended = now + 60'
-check "the local checks come first" 'grep -q "^recheck LOCAL-1 .*not run on" <<<"$(f merge)"'
+out=$(f merge)
+check "the local checks come first" 'grep -q "^recheck LOCAL-1 .*not run on" <<<"$out"'
+check "a review the cook recorded before it ended does not count, so one runs beside them" 'grep -q "^review LOCAL-1 https://github.com/org/app/pull/1: .*same commit" <<<"$out"'
 f recheck LOCAL-1 >/dev/null
-check "a review the cook recorded before it ended does not count" 'grep -q "^review LOCAL-1 https://github.com/org/app/pull/1: .*before the run ended" <<<"$(f merge)" && ! merged 1'
 check "while that review runs it is not asked for again" 'grep -q "^waiting LOCAL-1 .*review" <<<"$(f merge)" && [ "$(jq .reviews $H/runs/LOCAL-1.json)" = 1 ]'
 ended_before_now 1; review 1 '[{"file":"a","line":1,"issue":"loses data"}]'
 check "high findings hold it" 'grep -q "^waiting LOCAL-1 .*high:1" <<<"$(f merge)" && ! merged 1'
@@ -119,6 +122,26 @@ check "once it is in, the base comes in and the PR merges" 'grep -q "^recheck LO
 touch "$T/no-diff"; ready 7; f recheck LOCAL-7 >/dev/null; ended_before_now 7; review 7
 check "a PR too large for GitHub to show its diff merges on a review of that commit" 'grep -q "^merged LOCAL-7 " <<<"$(f merge)"'
 rm "$T/no-diff"
+
+echo "# checks and review side by side"
+printf '#!/bin/sh\necho "$*" >> "%s/deps"\n' "$T" > "$T/bin/go"; chmod +x "$T/bin/go"
+ready 8; echo 'module app' > "$T/app/go.mod"; main_moves
+out=$(f merge); shared=$(head_of 8)
+check "the base comes in first, then both are asked for" 'grep -q "^recheck LOCAL-8 " <<<"$out" && grep -q "^review LOCAL-8 .*same commit" <<<"$out" && git --git-dir "$T/remotes/org/app.git" merge-base --is-ancestor main "$shared"'
+f recheck LOCAL-8 > "$T/out"
+check "the checks run on that commit, with the dependencies the base brought" 'grep -q "LOCAL-8 rechecked" $T/out && [ "$(head_of 8)" = "$shared" ] && [ -f "$SDLC_KIT_HOME/checks/$shared.json" ] && grep -q "mod download" $T/deps'
+check "passing checks still wait for the review" 'grep -q "^waiting LOCAL-8 .*review was asked for" <<<"$(f merge)" && ! merged 8'
+sleep 1; ended_before_now 8; review 8
+check "and then nothing has to run again" 'grep -q "^merged LOCAL-8 " <<<"$(f merge)"'
+
+ready 9; f merge >/dev/null; shared=$(head_of 9); from=$(base_of 9)
+echo top > "$T/moved"; cat "$T/app/shared" >> "$T/moved"; cp "$T/moved" "$T/app/shared"; main_moves
+f recheck LOCAL-9 >/dev/null; sleep 1; ended_before_now 9
+echo '[]' | reviewed mark org/app 9 standard "$shared" "$from" - >/dev/null
+check "a review that ends after the base came in once more still counts" '[ "$(head_of 9)" != "$shared" ] && grep -q "^merged LOCAL-9 " <<<"$(f merge)"'
+ready 10 shared; main_moves shared; before=$(head_of 10)
+check "a conflict asks for no review" 'out=$(f merge); grep -q "^recheck LOCAL-10 " <<<"$out" && ! grep -q "^review LOCAL-10" <<<"$out" && [ "$(head_of 10)" = "$before" ]'
+f cancel LOCAL-10 >/dev/null
 
 echo "# it ends"
 ready 3; f recheck LOCAL-3 >/dev/null

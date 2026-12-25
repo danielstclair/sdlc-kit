@@ -91,7 +91,7 @@ Match existing code conventions in the repo (naming, structure, idioms of the su
 
 ### 9. Regression
 
-Run the **full** test suite. Fix any regressions until green. Do not proceed to commit with a red suite. Record the commit/tree it ran green on; `deliver` step 3 reuses that result.
+Run the **full** test suite. Start it with `bash ${CLAUDE_PLUGIN_ROOT}/skills/deliver/full-run.sh run <DIR> "<test>"`, as in [`deliver`](../deliver/SKILL.md#3-local-checks) step 3. Fix any regressions until green. Do not proceed to commit with a red suite. Record the commit/tree it ran green on; `deliver` step 3 reuses that result.
 
 ### 9.5. Self-review
 

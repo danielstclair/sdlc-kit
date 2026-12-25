@@ -226,7 +226,7 @@ claim() {
     elif unclear "$key"; then next=$(deep_notes "$key"); merge_run "$key" '.continue = null'
     elif [ "$(run_field "$key" continue)" = true ]; then next=$(go_on "$key")
     elif needs_scoping "$key"; then next=$(scoped "$key"); fi
-    merge_run "$key" '(if .continue then {continue, cooked, pass, reviews} else {} end) + {rounds} + (if $pr == "" then {} else {handoff: {pr: $pr}} end)
+    merge_run "$key" '(if .continue then {continue, cooked, pass, reviews, sent_back} else {} end) + {rounds} + (if $pr == "" then {} else {handoff: {pr: $pr}} end)
       + {started: now, owner: (if $o == "" then null else ($o | tonumber) end), session: (if $s == "" then null else $s end)}' \
       --arg o "$owner" --arg s "${CLAUDE_CODE_SESSION_ID:-}" --arg pr "$(pr_of "$key")"
     case "$next" in cook*|resume*|continue*) merge_run "$key" '.cooked = true | .rounds = (.rounds // 0) + 1' ;; esac
@@ -1023,7 +1023,7 @@ mergeable_head() {
     *) echo "checks: $blocked"; return 1 ;;
   esac
   if ! blocked=$(bash "$PLUGIN_ROOT/skills/sdlc/asks.sh" check merge "$repo#$n" --sha "$head" --factory "$key"); then
-    if grep -qE "^  prohibited, also for factory run $key: " <<<"$blocked" && ! grep -qE '^  (prohibited$|unmet)' <<<"$blocked"; then
+    if only_the_exception "$key" "$blocked"; then
       blocked=$(covers "$key" merge "$repo#$n" "$head"); code=$?
       [ $code = 0 ] || { echo "$blocked"; return $code; }
       blocked="the factory's own checks changed meanwhile"

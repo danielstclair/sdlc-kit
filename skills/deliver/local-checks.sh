@@ -2,18 +2,21 @@
 # A repo's own checks, run on this machine and recorded for the exact commit they ran on.
 #   local-checks.sh run <dir> <base>                     → runs test, lint and typecheck (implement/detect-commands.sh) on
 #       <dir>'s HEAD, prints a line for each, and records the result; exit 1 when one fails or there is no test command,
-#       exit 2 when <dir> has uncommitted files, since the result would not be the commit's
+#       exit 2 when <dir> has uncommitted files, since the result would not be the commit's; exit 75 when another full test
+#       run kept the machine busy (full-run.sh), with nothing run
 #   local-checks.sh status <sha> <base sha> → "pass", or why not (exit 1): never run, failed, or run
 #       without the base branch's latest commit
 set -uo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 . "$here/../sdlc/lib.sh"
+. "$here/full-run.sh"
 store="${SDLC_KIT_HOME:-$HOME/.claude/sdlc-kit}/checks"
 usage() { echo "usage: local-checks.sh run <dir> <base> | status <sha> <base sha>" >&2; exit 2; }
 
 run() {
   local dir=$1 base=$2 head included record commands name command code results='[]' stray
   dir=$(git -C "$dir" rev-parse --show-toplevel) || exit 2
+  take_full_run "$dir" || exit 75
   stray=$(uncommitted "$dir")
   [ -z "$stray" ] || { printf 'uncommitted files in %s:\n%s\n' "$dir" "$stray" >&2; exit 2; }
   head=$(git -C "$dir" rev-parse HEAD)
@@ -26,7 +29,7 @@ run() {
     command=$(jq -r --arg n "$name" '.[$n].cmd // empty' <<<"$commands")
     [ -n "$command" ] || { echo "$name: no command"; continue; }
     printf '== %s: %s\n' "$name" "$command" >> "$record.log"
-    (cd "$dir" && bash -c "$command") >> "$record.log" 2>&1 </dev/null
+    (cd "$dir" && bash -c "$command") >> "$record.log" 2>&1 </dev/null 9>&-
     code=$?
     echo "$name: $([ $code = 0 ] && echo pass || echo "FAIL ($code)") · $command"
     results=$(jq -c --arg n "$name" --arg c "$command" --argjson e $code '. + [{name: $n, command: $c, exit: $e}]' <<<"$results")
