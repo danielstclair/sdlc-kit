@@ -209,7 +209,7 @@ A worktree without one of the repo files reads the main checkout's.
 
 `github.project` (`owner/number`, from the board's URL) connects a GitHub Projects board; without it, GitHub tickets work from issues alone.
 
-- **Factory pickup:** only `factory-ready`-labelled issues in the ready column (`github.ready`, else `Todo`, `To Do` or `Ready`), by the board's `Priority` field, then oldest. Set the same project in each repo it covers; an issue runs in its own repo. Draft cards can't carry labels, so the factory names them and moves on.
+- **Factory pickup:** only `factory-ready`-labelled issues in the ready column (`github.ready`, a name or a list like `["Backlog", "To Do"]`, else `Todo`, `To Do` or `Ready`), by the board's `Priority` field, then oldest. Set the same project in each repo it covers; an issue runs in its own repo. Draft cards can't carry labels, so the factory names them and moves on.
 - **Card moves:** to In Progress when work starts, to the first column with "Review" in its name when the PR is ready, to Done when it is released or the factory merges it. Cards only move forward, and one with no matching column stays where it is.
 - Needs the `project` scope: `gh auth refresh -s project`.
 
