@@ -103,7 +103,8 @@ check "is told once, with the line to type" 'grep -q "^notify the user now.*clau
 check "and heads the status and the dashboard" 'grep -q "^MERGE BLOCKED since 20.*claude attach" <<<"$(f status | sed -n 1p)" && jq -r .notice $H/state.json | grep -q "MERGE BLOCKED"'
 check "another session's merge does not clear it" 'CLAUDE_CODE_SESSION_ID=other f merge >/dev/null; [ -f $H/merge-blocked ]'
 check "its own does, and a new block is told again" 'f merge >/dev/null; ! grep -q BLOCKED <<<"$(f status)" && f merge-blocked release x | grep -q notify'
-check "a merge that works does not clear a refused release or intent" 'f merge >/dev/null; [ -f $H/merge-blocked ] && ! f merge-blocked intent y | grep -q notify && f release GH-1 >/dev/null; [ -f $H/merge-blocked ] && f intent GH-1 answer x 2>/dev/null; [ ! -f $H/merge-blocked ]'
+check "a merge that works does not clear a refused release" 'f merge >/dev/null; [ -f $H/merge-blocked ]'
+check "nor does the release clear a refused intent, only that does" '! f merge-blocked intent y | grep -q notify && ! f release GH-1 >/dev/null && [ -f $H/merge-blocked ] && ! f intent GH-1 answer x 2>/dev/null && [ ! -f $H/merge-blocked ]'
 check "and it says which step it was" '! f merge-blocked "why" 2>/dev/null && [ ! -f $H/merge-blocked ]'
 unset CLAUDE_CODE_SESSION_ID
 
