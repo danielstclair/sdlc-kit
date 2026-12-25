@@ -133,7 +133,7 @@ needs_the_users_word() {
 }
 
 stopped_for_the_user() {
-  is_auto "$1" && jq -e 'any(.blockers[]?; .blocker | test("^sensitive:"; "i"))' "$H/runs/$1.json" >/dev/null || return 1
+  only_answers_missing "$1" || { is_auto "$1" && jq -e 'any(.blockers[]?; .blocker | test("^sensitive:"; "i"))' "$H/runs/$1.json" >/dev/null; } || return 1
   ! jq -e -s --arg k "$1" --arg d "$(dir_of "$1")" --argjson since "$(jq '.ended // 0' "$H/runs/$1.json")" \
     'any(.[]; .key == $k and .dir == $d and .from == "user" and .at > $since)' "$H/messages.jsonl" >/dev/null
 }

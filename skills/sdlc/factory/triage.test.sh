@@ -91,6 +91,7 @@ check "a labelled one has no such line" '! grep -q "^Nobody read" "$(scoped GH-1
 for case in '{"verdict":"detail","why":"unclear"}' '{"verdict":"stale","why":"done"}' "${GOOD/\"S\"/\"L\"}" "${GOOD/\[\]/[\"auth\"]}" '{"verdict":"good","why":"w","size":"S"}'; do
   only; issue 1; taken >/dev/null
   out=$(scoped GH-1 "$case")
+  ! grep -q "^GH-1 deep" <<<"$out" || out=$(scoped GH-1 "$case")
   check "asks, without a strike: $case" 'grep -q "^GH-1 not taken, asked you: " <<<"$out" && ! queued GH-1 && [ ! -e $H/strikes ] && [ ! -e $T/guard/GH-1.unattended ] && [ ! -s $H/history.jsonl ] && asked GH-1'
 done
 only; issue 1; printf '# Brief: x\nSCOPE: %s\n' "$GOOD" | f scope "GH-1@$T/hub" >/dev/null
@@ -101,11 +102,11 @@ only; issue 1; taken >/dev/null; scoped GH-1 "${GOOD/\[\]/[\"auth\"]}" >/dev/nul
 check "one that was asked is not taken again" '[ -z "$(taken)" ] && asked GH-1 "touches auth"'
 issue 1 '{"labels":["factory-ready"]}'; f intake >/dev/null
 check "labelling it is the approval, with the brief it has" 'grep -q "^GH-1:cook" <<<"$(taken)" && ! asked GH-1'
-only; issue 1; taken >/dev/null; scoped GH-1 '{"verdict":"detail","why":"unclear"}' >/dev/null
+only; issue 1; taken >/dev/null; for _ in 1 2; do scoped GH-1 '{"verdict":"detail","why":"unclear"}' >/dev/null; done
 issue 1 '{"updatedAt":"2099-01-01T00:00:00Z"}'
 check "an answer in the issue has it scoped again" '[ "$(taken)" = GH-1:scope ]'
 MAX=3 only; for n in 1 2 3 4 5 6 7; do issue $n; done
-for _ in 1 2 3; do for key in $(taken | tr ' ' '\n' | cut -d: -f1); do scoped "$key" '{"verdict":"detail","why":"unclear"}' >/dev/null; done; done
+for _ in 1 2 3; do for key in $(taken | tr ' ' '\n' | cut -d: -f1); do scoped "$key" '{"verdict":"stale","why":"unclear"}' >/dev/null; done; done
 check "five open questions are enough" '[ -z "$(taken)" ] && [ "$(f status | grep -c "unclear")" -le 7 ] && [ "$(f status | grep -c "unclear")" -ge 5 ]'
 issue 1 '{"state":"CLOSED"}'; issue 2 '{"state":"CLOSED"}'; issue 3 '{"state":"CLOSED"}'
 taken >/dev/null

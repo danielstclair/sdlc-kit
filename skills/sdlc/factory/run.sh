@@ -219,7 +219,8 @@ claim() {
     [ "$(stage_of "$key")" = queued ] || continue
     if [ "$(batch_of "$key")" = "$FACTORY" ]; then [ -n "$chef" ] && ! waits "$key" || continue; else [ -z "$chef" ] || continue; fi
     next=
-    if [ "$(run_field "$key" continue)" = true ]; then next=$(go_on "$key")
+    if unclear "$key"; then next=$(deep_notes "$key"); merge_run "$key" '.continue = null'
+    elif [ "$(run_field "$key" continue)" = true ]; then next=$(go_on "$key")
     elif needs_scoping "$key"; then next=$(scoped "$key"); fi
     merge_run "$key" '(if .continue then {continue, pass, reviews, handoff: {pr: $pr}} else {} end)
       + {started: now, owner: (if $o == "" then null else ($o | tonumber) end), session: (if $s == "" then null else $s end)}' \
@@ -431,6 +432,7 @@ go_on() {
 strike() {
   [ "$(mode)" = on ] && [ "$(batch_of "$1")" = "$FACTORY" ] || return 0
   case "$(stage_of "$1")" in ready|"done") rm -f "${H:?}/strikes"; return ;; cancelled) return ;; esac
+  ! only_answers_missing "$1" || return 0
   grep -qx "$1" "$H/strikes" 2>/dev/null || echo "$1" >> "$H/strikes"
   [ "$(wc -l < "$H/strikes")" -ge "$STRIKES" ] || return 0
   echo draining > "$H/mode"
@@ -578,7 +580,7 @@ cancel() {
   forget_messages "$key"
   forget_release "$key"
   write_state
-  echo "cancelled $key (stop its scope-$key, cook-$key and expo-$key workers)"
+  echo "cancelled $key (stop its scope-$key, scope-$key-deep, cook-$key and expo-$key workers)"
 }
 
 away_rules() {
@@ -762,20 +764,28 @@ needs_scoping() { case "$(batch_of "$1")" in "$FACTORY"|"$RETRIED") return 0 ;; 
 claimed_from() { in_queue "$1" && needs_scoping "$1" && [ "$(stage_of "$1")" = preflight ] && [ "$(dir_of "$1")" = "$2" ]; }
 
 scope() {
-  local key=${1%%@*} dir=${1#*@} path report verdict why
+  local key=${1%%@*} dir=${1#*@} path report verdict why ticket='' deep=false
   path=$(scope_path "$key" "$dir")
   report=$(cat)
   verdict=$(read_verdict <<<"$report")
+  ! claimed_from "$key" "$dir" || ! unclear "$key" || deep=true
   sed -n '/^# Brief/,/^SCOPE:/p' <<<"$report" | sed '/^SCOPE:/d' > "$path.md"
   if [ ! -s "$path.md" ]; then
     rm "$path.md"
     verdict=$(jq -c 'if .verdict == "good" then .verdict = "detail" | .why = "the scoper wrote no brief" else . end' <<<"$verdict")
+  fi
+  if [ $deep = true ] && [[ $key == GH-* ]] && [ "$(jq -r .verdict <<<"$verdict")" = good ]; then
+    ticket=$(sed -n '/^# Ticket/,/^# Brief/p' <<<"$report" | sed '1d;$d')
+    [ -n "$ticket" ] || verdict=$(jq -c '.verdict = "detail" | .why = "the scoper wrote no ticket" | .questions = []' <<<"$verdict")
   fi
   jq --arg k "$key" --arg d "$dir" --arg brief "$path.md" '. + {key: $k, dir: $d, at: now,
       model: (if .model == "sonnet" and .size == "S" then "sonnet" else "opus" end),
       brief: (if .verdict == "good" then $brief else null end)}' <<<"$verdict" > "$path.json.tmp" && mv "$path.json.tmp" "$path.json"
   if is_auto "$key" && claimed_from "$key" "$dir"; then
     if ! triages "$dir"; then drop_auto "$key"; write_state; echo "$key not taken: auto-triage is off"; return; fi
+  fi
+  if [ $deep = false ] && claimed_from "$key" "$dir" && unclear "$key"; then echo "$key $(deep_notes "$key")"; return; fi
+  if is_auto "$key" && claimed_from "$key" "$dir"; then
     why=$(only_the_user "$path.json")
     [ -z "$why" ] || { ask_user "$key" "$dir" "$why"; return; }
     printf '\n## Not approved by hand\nNobody read this ticket before you. If the work turns out to touch auth, payments, data migrations, deleting data or CI workflows, that is a hard stop: its blocker starts with `sensitive:`.\n' >> "$path.md"
@@ -785,6 +795,7 @@ scope() {
     ! claimed_from "$key" "$dir" || end_uncooked "$key" "$path.json"
   elif claimed_from "$key" "$dir"; then
     rm -f "$G/$key.denied"
+    [ -z "$ticket" ] || ! write_ticket "$key" "$dir" "$ticket" || ! wait_for_blocker "$key" || { echo "$key good, but it waits for $(jq -r '.waits_error // (.waits_for | join(", "))' "$H/runs/$key.json")"; return; }
     echo "$key good: $(cook_line < "$path.json")"
   else
     jq -r '"\(.key) good, not claimed: \(.model)\t\(.brief)"' "$path.json"
@@ -794,7 +805,7 @@ scope() {
 end_uncooked() {
   finish "$1" <<<"SDLC-HANDOFF: $(jq -c '{key, pr: "", ci: "none", ticket: {moved: true, status: "not started"}, blockers: [{blocker: "\(.verdict): \(.why)",
     fix: (if .verdict == "stale" then "close the ticket, or /sdlc retry \(.key) to run it anyway"
-      else "\(.questions | join(" ") | if . == "" then "add the missing detail" else . end) Put the answers in the ticket, then /sdlc retry \(.key) scopes it again; /sdlc \(.key) runs it yourself without scoping" end)}]}' "$2")"
+      else "\(.questions | join(" ") | if . == "" then "add the missing detail" else . end) Answer with /sdlc tell \(.key) \"<your answer>\", or in the ticket and then /sdlc retry \(.key); /sdlc \(.key) runs it yourself without scoping" end)}]}' "$2")"
 }
 
 backlog() {
@@ -995,6 +1006,7 @@ clear_done() {
 . "$PLUGIN_ROOT/skills/sdlc/factory/exception.sh"
 . "$PLUGIN_ROOT/skills/sdlc/factory/order.sh"
 . "$PLUGIN_ROOT/skills/sdlc/factory/triage.sh"
+. "$PLUGIN_ROOT/skills/sdlc/factory/scoping.sh"
 
 cmd=${1:-status}
 shift || true
