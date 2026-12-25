@@ -1,6 +1,7 @@
 # Report (phase 5)
 
 1. Factory run: Read `/tmp/sdlc-guard/<KEY>.denied` (missing file = no denials); each line goes under `Needs you`. Leave the markers: `run.sh finish` reads and removes them.
+   Any run whose latest proof is partial (`unproven` in the `PROVE-IT:` line, or `Proof: … partial` in the branch's commits with no fuller proof since): each unproven AC goes under `Needs you` and in the handoff's `blockers` (`AC<n> not proven: <why>`, fix `prove it by hand, or say to go on without it`), unless the user said to go on without it.
 2. `bash ${CLAUDE_PLUGIN_ROOT}/skills/sdlc/stage.sh done <KEY>`.
 3. Plain `/sdlc` with CI `pass` and nothing under `Needs you` (the factory's `finish` does this for its runs): forget the run's state, `bash ${CLAUDE_PLUGIN_ROOT}/skills/sdlc/patch-id.sh clear <KEY>` and `bash ${CLAUDE_PLUGIN_ROOT}/skills/check-pr/ci.sh sig-clear <repo> <pr>`. Otherwise keep it for a resumed run.
 

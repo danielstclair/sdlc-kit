@@ -98,7 +98,7 @@ Run the **full** test suite. Fix any regressions until green. Do not proceed to 
 Ticket mode only (fix and review modes skip it). Catches what PR bots would flag, before the PR exists. Two axes, kept apart so one cannot mask the other (a spec and standards split; a configured `skills.review` skill replaces this step's reviewers, per [`builtin.md`](builtin.md), and absent means the two reviewers below).
 
 1. **Reviewers.** Spawn two fresh subagents in parallel, in one message (`subagent_type: "general-purpose"`, descriptions `"Spec review <KEY>"` and `"Standards review <KEY>"`). Give each only `DIR`, the base branch and its axis brief below — not your plan or reasoning, so its read isn't anchored on yours. Each reviews `git -C <DIR> diff origin/<base>` plus untracked files, reading surrounding code as needed.
-   - **Spec** (also given the ACs and `T#`s verbatim): an AC missing or only partly met; behavior nobody asked for; implemented but wrong — wrong logic, unhandled edge cases (null/empty/async/error paths), broken callers of changed functions, tests that pass without exercising the behavior.
+   - **Spec** (also given the ACs and `T#`s verbatim, and `${CLAUDE_PLUGIN_ROOT}/skills/review/cases.md` to Read and try on the change): an AC missing or only partly met; behavior nobody asked for; implemented but wrong — wrong logic, unhandled edge cases (null/empty/async/error paths), broken callers of changed functions, tests that pass without exercising the behavior.
    - **Standards** (also given the paths of the repo's standards docs: `CLAUDE.md`, `AGENTS.md`, `CONTRIBUTING*`, `CODING_STANDARDS*`, and any `docs/` file on how code is written): breaches of a documented rule; code that shouldn't exist — re-implements a helper/util/type already in the repo (name it, with path), stdlib or an installed dependency already covers it, dead code, scaffolding nothing uses; and the Fowler smell baseline (_Refactoring_ ch.3) as judgement calls: Mysterious Name, Duplicated Code, Feature Envy, Data Clumps, Primitive Obsession, Repeated Switches, Shotgun Surgery, Divergent Change, Speculative Generality, Message Chains, Middle Man, Refused Bequest. A documented repo rule overrides a smell.
 
    Both skip anything lint or the type checker enforces. Every finding carries **evidence**: a failing test (path + command), a repro command, or a cited `standard-file:rule`. No evidence, no finding. Each returns its axis heading (`## Spec` / `## Standards`) and one line per finding, `file:line — problem — fix — evidence`, or `none`.
@@ -110,10 +110,10 @@ Ticket mode only (fix and review modes skip it). Catches what PR bots would flag
 ### 9.6. Prove
 
 Ticket mode only; `--no-prove` skips it (say so in the step 10 report). Load `sdlc-kit:prove-it` (Skill tool) with `<KEY> --base <base>` against `DIR`. It spawns a fresh black-box prover and ends with a `PROVE-IT:` line.
-1. `pass: true` → go on. `pass: null` → go on; carry the reason into the step 10 report.
+1. `pass: true` → go on. `pass: null` → go on; carry the reason into the step 10 report. `unproven` not empty → a partial proof, which is no pass: go on, and name each unproven AC in the step 10 report as still to be proven.
 2. `pass: false` → one fix round: each finding gets a failing test first (step 8 rules; the finding's repro is the spec), then the fix, then rerun step 9 and this step once. Still `false` → stop and report the findings and evidence dir; nothing is committed.
 3. Right after step 10 commits, pin the proof to its diff: `bash ${CLAUDE_PLUGIN_ROOT}/skills/sdlc/patch-id.sh <DIR> <base> record <KEY> proof` (`pass: null` included, so `deliver` knows it ran).
-4. In the step 10 commit body, add `Proof: <strategy> — <pass|null: reason>`.
+4. In the step 10 commit body, add `Proof: <strategy> — <pass|null: reason|partial: AC<n>, … unproven>`.
 
 ### 10. Commit
 

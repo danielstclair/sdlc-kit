@@ -67,6 +67,15 @@ done
 pr 3; rule=$(jq -cn '{words: "never push b3", kind: "prohibition", actions: ["push"], targets: ["org/app@b3"]}' | asks add --dir "$T/app")
 check "it refuses a branch the asks forbid pushing" 'grep -q "do not allow a push" <<<"$(start 3)"'
 
+pr 30; app branch -q b30 origin/b30; app checkout -q b30
+mkdir -p "$T/app/a dir"; touch "$T/app/.DS_Store" "$T/app/a dir/.DS_Store" "$T/app/Thumbs.db"
+check "untracked system files do not hold it up, nor make it dirty" '[ "$(start 30 | jq -c "[.dirty, .next]")" = "[false,\"review\"]" ]'
+echo x > "$T/app/a dir/notes.txt"; echo y >> "$T/app/shared"; rm "$SDLC_KIT_HOME/land/org_app_30.json"
+check "any other file does, by name, and only that" 'grep -qx "stop: uncommitted files in $T/app: shared, \"a dir/notes.txt\"" <<<"$(start 30)"'
+rm -r "$T/app/a dir"; app checkout -q shared; git -C "$T/app" add -f .DS_Store
+check "a system file that git tracks still counts" 'grep -q "^stop: uncommitted files in .*: .DS_Store$" <<<"$(start 30)"'
+app rm -q --cached .DS_Store; rm "$T/app/.DS_Store" "$T/app/Thumbs.db"; app checkout -q main
+
 echo "# rounds"
 round() { land round "$1"; }
 check "a round without a recorded review is refused" 'found </dev/null | round 1; [ $? = 2 ]'
@@ -115,6 +124,9 @@ pr 10; start 10 >/dev/null; asks withdraw "$(jq -r .ask $SDLC_KIT_HOME/land/org_
 check "an ask the user took back stops it" 'grep -q "^stop: the ask to merge it was withdrawn" <<<"$(land gate 10)"'
 rm -rf "$(wt 10)"
 check "a checkout deleted by hand is made again" '[ "$(start 10 | jq .new)" = true ]'
+pr 31; start 31 >/dev/null; asked=$(jq -r .ask "$SDLC_KIT_HOME/land/org_app_31.json"); ledger="$SDLC_KIT_HOME/asks/default.json"
+jq --arg id "$asked" '.asks |= map(if .id == $id then .status = "settled" else . end)' "$ledger" > "$T/settled" && cp "$T/settled" "$ledger"
+check "an ask settled while the PR was closed is taken up again, not doubled" 'start 31 >/dev/null; start 31 >/dev/null; [ "$(jq -r .ask $SDLC_KIT_HOME/land/org_app_31.json)" = "$asked" ] && [ "$(jq -r --arg id "$asked" ".asks[] | select(.id == \$id).status" $ledger)" = open ]'
 pr 11; app branch -q b11 origin/b11; app checkout -q b11; app commit -q --allow-empty -m ahead; app checkout -q main
 check "a refused start leaves no checkout behind" 'grep -q "^stop: .*not on the PR" <<<"$(start 11)" && [ ! -d "$(wt 11)" ]'
 

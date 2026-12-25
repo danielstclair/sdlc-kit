@@ -36,7 +36,7 @@ A thin launcher. The procedure lives in the `prover` agent; this skill gathers i
 3. **Model.** `sonnet`; `opus` when the change touches auth, payments, data migrations or deletes data.
 4. **Spawn.** `Agent(name: "prover-<KEY or slug>", subagent_type: "sdlc-kit:prover", description: "prover <KEY or slug>", model: <model>, prompt: …)` with ACs inline, changed files, base, `DIR`, evidence dir, `Deploy` (`none` or `qa authorized: <the prompter's words>`) and `Mode` (`attended`, or `unattended` per **Unattended**). Never the plan, the brief, or your reasoning.
 5. **Deploy approval.** The prover ends with `NEEDS-APPROVAL: <command and target>` → ask (AskUserQuestion: "Prover wants to run `<command>` against `<target>`. Allow?" allow / local only / stop). It ends with `NEEDS-PUSH: <branch>` → ask (AskUserQuestion: "The QA deploy needs `<branch>` pushed. Push it?" push / no). Ask only when `git -C <DIR> status --porcelain -- ':(top,exclude).sdlc'` is empty: the push must carry the change, and a caller such as `implement` (step 9.6) commits after the proof. Dirty → answer "refused" without asking and say the QA proof waits for the commit. On push, you run `git -C <DIR> push -u origin <branch>`; the prover never pushes. Resume it with `SendMessage(to: "prover-<…>")` and the answer.
-6. **Verdict.** Parse the `PROVE-IT:` line. Show: strategy and its source, per-AC result, findings with repro, evidence dir. `pass: null` → state the reason; it is not a failure.
+6. **Verdict.** Parse the `PROVE-IT:` line. Show: strategy and its source, per-AC result, findings with repro, evidence dir. `pass: null` → state the reason; it is not a failure. `unproven` not empty → a **partial proof**, never a pass: name each unproven AC first, and turn a `pass: true` beside it into `null`.
 7. **Keep the spec.** Only when `e2e_suite` is set and `pass` is true. No question: decide whether the spec is essential, a test worth running on every change. Essential = all of:
    - **Deterministic and self-contained:** runs on the suite's own harness, with no QA or deployed target, real third-party service, or fixed sleep.
    - **Not already covered:** no test in the branch diff or in `<e2e_suite>` checks the same AC behavior at the same seam (grep the suite for the route, component or flow).
@@ -52,7 +52,7 @@ A thin launcher. The procedure lives in the `prover` agent; this skill gathers i
 
 Report only. prove-it never fixes the change; the caller decides (`implement` gets one fix round).
 
-Last line, for callers: the prover's `PROVE-IT:` JSON line, unchanged, with `"evidence_dir":"<path>"` added.
+Last line, for callers: the prover's `PROVE-IT:` JSON line, with `"evidence_dir":"<path>"` added and otherwise unchanged, but for step 6's `null`.
 
 ## Unattended
 

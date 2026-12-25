@@ -1,6 +1,6 @@
 # shellcheck shell=bash
 # Shared by guard.sh, on-pr-create.sh, preflight.sh, agent-team/away.sh, sdlc/chain/run.sh,
-# merge-gate.sh, guards/guards.sh, factory/run.sh and daily-triage/gather.sh. Source it; it defines functions only.
+# merge-gate.sh, guards/guards.sh, factory/run.sh, land/land.sh, deliver/local-checks.sh and daily-triage/gather.sh. Source it; it defines functions only.
 
 guard_switches() { echo "${SDLC_KIT_HOME:-$HOME/.claude/sdlc-kit}/guards"; }
 
@@ -46,6 +46,12 @@ main_checkout() {
 }
 
 origin_repo() { git -C "$1" remote get-url origin 2>/dev/null | sed -E 's#^.*[:/]([^/]+/[^/]+)$#\1#; s#\.git$##'; }
+
+# The checkout's uncommitted files as git status lines, without the kit's own leftovers and untracked files the system drops anywhere.
+uncommitted() {
+  git -C "$1" status --porcelain --untracked-files=all -- ':(top,exclude).sdlc' ':(top,exclude).prove-it' ':(top,exclude)node_modules.relink' \
+    | LC_ALL=C grep -vE '^\?\? "?(.*/)?(\.DS_Store|Thumbs\.db|desktop\.ini)"?$'
+}
 
 sous_project() {
   local project

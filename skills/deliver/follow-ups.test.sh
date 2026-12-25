@@ -61,6 +61,23 @@ check "and the PR names it" 'grep -rqs -- "- Keep the draft" $S'
 say "$(ticket Minor)" "$(ticket Loss true)" | fu file o/r 5 --print --follow-up > "$S/out"
 check "and only a serious one when its own ticket was a follow-up" '! grep -q "^# Minor" $S/out && grep -q "^# Loss" $S/out && grep -q "^Labels: .*follow-up-of-follow-up" $S/out'
 
+echo "# the project board"
+mkdir -p "$T/kit/deliver" "$T/kit/sdlc" "$T/app"; cp "$FU" "$T/kit/deliver/"
+printf '#!/usr/bin/env bash\necho "$*" >> "$S/board"\n[ ! -f "$S/board-says" ] || { cat "$S/board-says"; exit 0; }\necho "cannot read project" >&2; exit 1\n' > "$T/kit/sdlc/board.sh"
+with_board() { bash "$T/kit/deliver/follow-ups.sh" "$@" --board "$T/app" 2>"$S/err"; }
+plain; echo "GH-101 is in Todo" > "$S/board-says"
+say "$(ticket One)" "$(other note "b.ts:1 · name")" | with_board file o/r 5 > "$S/out"; code=$?
+check "a filed ticket goes on it" '[ $code = 0 ] && [ "$(cat $S/board)" = "$T/app add https://github.com/o/r/issues/101" ] && grep -qx "GH-101 is in Todo" $S/out'
+plain; echo "no board" > "$S/board-says"
+say "$(ticket One)" | with_board file o/r 5 > "$S/out"; code=$?
+check "a repo without one is no news" '[ $code = 0 ] && ! grep -q board $S/out && [ ! -s $S/err ]'
+plain; say "$(ticket One)" "$(ticket Two)" | with_board file o/r 5 > "$S/out"; code=$?
+check "a board that fails is a note, and the tickets stand" '[ $code = 0 ] && lines created 2 && lines comments 1 && grep -q "issues/101 is filed but not on the board: cannot read project" $S/err'
+fresh; issue 30 bug '- one'; echo ok > "$S/board-says"; say "$(ticket One)" | with_board split o/r 30 >/dev/null
+check "so do those from an old bundle" 'lines board 1 && lines closed 1'
+plain; git init -q "$T/app"; say "$(ticket One)" | SDLC_CONFIG_HOME="$T/none" fu file o/r 5 --board "$T/app" > "$S/out"; code=$?
+check "the kit's own board.sh has nothing to do without a board" '[ $code = 0 ] && grep -q "^filed" $S/out && [ ! -s $S/err ]'
+
 echo "# a rerun after a failure"
 plain; echo Second > "$S/refuse"
 say "$(ticket First)" "$(ticket Second)" | fu file o/r 5 >/dev/null; code=$?

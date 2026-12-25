@@ -70,7 +70,7 @@ The user's asks are state, not conversation: a long run or a compaction must not
 - **Except the factory** when the user lets factory runs do what a prohibition forbids: `asks.sh except-factory <id> --evidence "<their words>"`. It covers runs of the switched-on factory only, through `asks.sh check … --factory <KEY>`: pushing the run's own branch, and merging its own PR into the default branch by `run.sh merge`, once the local checks and a review by the factory passed at that commit. Everywhere else the prohibition stands.
 - **Before a gate action** (merge, release, publish, delete, or a push to a shared or base branch the user did not ask for in this turn): `asks.sh check <action> <target> --sha <head>`. Exit 1 → stop and name each unmet condition. A push the user asks for while attended is approved by that ask: record it and push. `agent-team --away` pushes are blocked by its guard (`agent-team/away.sh`); other unattended runs run the check before any push to a shared or base branch. Never decide a condition no longer matters, and never offer to skip a required review. When the user has switched them on ([`guards`](../guards/SKILL.md), off by default), the `asks` and `review` guards make the `merge-gate.sh` hook deny merges with unmet conditions, or into the default or a protected branch without a review of the current head, in every session. This check is yours to run either way.
 - **Resume, compaction, pause:** run `asks.sh open` and print it before going on. A decision the user declined to make stays open: ask again, never fill it in yourself.
-- **Close** with `asks.sh satisfy <id> --evidence …`, or `withdraw` when the user takes it back (their words as evidence).
+- **Close** with `asks.sh satisfy <id> --evidence …`, or `withdraw` when the user takes it back (their words as evidence). Approvals whose targets are all merged or closed PRs close by themselves: `asks.sh settle` runs in the background at a resume or compaction, and in `release`. Never settle anything else by judgment.
 
 ## Tracker
 
@@ -118,7 +118,7 @@ Stop, run `bash ${CLAUDE_PLUGIN_ROOT}/skills/sdlc/stage.sh failed <KEY>`, run ph
 - An AC with no possible automated test (`implement` 8's testless block)
 - Ticket ambiguous or contradicted by the code
 - Factory run on a ticket labelled `ready-for-human` (phase 1)
-- Merge conflict with base (`deliver` 2, `check-pr` autonomous sync)
+- Merge conflict with base where both changes can't stand (`deliver` 2, `check-pr` autonomous sync)
 - Local checks still red after `MAX_FIX_ATTEMPTS`
 - Proof still failing after its fix round (`implement` 9.6, `deliver` 4c): the findings and evidence dir go under `Needs you`
 - `asks.sh check` exits 1 before a gate action, or the merge gate denies: the unmet conditions go under `Needs you`

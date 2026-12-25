@@ -22,6 +22,36 @@ check "exclude line written once" '[ "$(grep -cxF .prove-it/ "$(git -C $T rev-pa
 check "bad args exit 2" 'bash $ENV nope 2>/dev/null; [ $? = 2 ]'
 
 echo
+echo "# a proof stays away from the user's own data"
+export ENV T
+export H; H=$(bash "$ENV" home)
+trap 'rm -rf "$T" "$H"' EXIT
+mkdir -p "$T/me" "$T/tools"
+printf '#!/bin/sh\ntouch "$T/joined"\n' > "$T/tools/tailscale"; cp "$T/tools/tailscale" "$T/tools/open"; chmod +x "$T/tools/"*
+printf '#!/bin/sh\ntailscale up\nopen -a App\necho "$HOME ${XDG_CONFIG_HOME:-unset}" > "$HOME/where"\nexit 7\n' > "$T/app"; chmod +x "$T/app"
+HOME="$T/me" XDG_CONFIG_HOME="$T/me/.config" PATH="$T/tools:$PATH" bash "$ENV" run "$H" "$T/app" 2>"$T/err"; code=$?
+check "home makes an empty folder" '[ -n "$H" ] && [ -d "$H" ]'
+check "the app writes to it, not to the user's home" '[ -z "$(ls -A $T/me)" ] && [ "$(cat $H/where)" = "$(cd $H && pwd -P) unset" ]'
+check "its exit code comes through" '[ $code = 7 ]'
+check "network tools and app openers do not run, even from inside the app" '[ ! -e $T/joined ] && grep -q "tailscale is blocked" $T/err && grep -q "open is blocked" $T/err'
+check "the user's own home is refused" 'HOME=$T/me bash $ENV run $T/me true 2>/dev/null; [ $? = 2 ]'
+check "run without a command is refused" 'bash $ENV run $H 2>/dev/null; [ $? = 2 ]'
+port=$(bash "$ENV" port)
+python3 -m http.server --bind 127.0.0.1 --directory "$H" "$port" >"$T/serve" 2>&1 & server=$!
+disown "$server"
+for _ in $(seq 50); do curl -s "http://127.0.0.1:$port/where" >/dev/null && break; sleep 0.1; done
+check "a local server is still reachable" 'bash $ENV run $H curl -sf http://127.0.0.1:$port/where | grep -q unset'
+kill "$server"
+
+echo
+echo "# a partial proof is not a pass"
+KIT="$(cd "$(dirname "$0")/../.." && pwd)"
+export KIT
+check "the prover stops after 60 minutes and lists what is unproven" 'grep -qF "At 60 minutes start nothing new" $KIT/agents/prover.md && grep -qF "\"unproven\":[" $KIT/agents/prover.md && grep -qF "partial: <why>" $KIT/agents/prover.md'
+check "every reader of the verdict handles it" '[ -z "$(cd $KIT/skills && grep -Li "partial.*unproven\|unproven.*partial" prove-it/SKILL.md implement/SKILL.md implement/modes/unattended.md deliver/SKILL.md sdlc/report.md agent-team/SKILL.md)" ]'
+check "an unattended run with one needs the user" 'grep -F "unproven" $KIT/skills/sdlc/report.md | grep -qF "blockers"'
+
+echo
 echo "# pr-evidence.sh"
 EV="$(cd "$(dirname "$0")" && pwd)/pr-evidence.sh"
 git init -q --bare "$T/remote.git"

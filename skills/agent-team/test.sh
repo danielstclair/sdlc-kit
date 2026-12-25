@@ -73,6 +73,11 @@ check "bare push denied" 'g "git push" | grep -q "\"deny\""'
 check "force push of the team branch denied" 'g "git push -f origin team/fix-login" | grep -q "\"deny\""'
 check "refspec to main denied" 'g "git push origin team/fix-login:main" | grep -q "\"deny\""'
 check "chained push denied" 'g "git push origin team/fix-login && git push origin main" | grep -q "\"deny\""'
+offered() { grep -oE '`git -C [^`]+`' | tr -d '`'; }
+out=$(g "git status && git push -u origin team/fix-login https://user:s3cret@github.com/org/a.git; echo done")
+check "a chained push of the team branch is told the one command to run" '[ "$(offered <<<"$out")" = "git -C $(git -C $A rev-parse --show-toplevel) push -u origin team/fix-login" ] && [ -z "$(g "$(offered <<<"$out")")" ]'
+check "without repeating what was typed" '! grep -q s3cret <<<"$out"'
+check "no other push is offered one" '[ -z "$(g "git push origin team/fix-login-2 && ls" | offered)$(g "git push origin main; ls" | offered)$(g "git push origin team/fix-login:main" | offered)" ]'
 check "gh pr create still denied" 'g "gh pr create --title t" | grep -q "\"deny\""'
 bash "$AWAY" off fix-login >/dev/null
 check "off removes the allow-push file" '[ ! -f $G/team-fix-login.allow-push ]'

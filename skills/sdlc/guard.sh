@@ -122,7 +122,7 @@ if [ ! -f "$mark.unattended" ]; then
       mark="${away%.away}"
       slug="${mark##*/team-}"
       away_sh="$(cd "$(dirname "$0")/../agent-team" && pwd)/away.sh"
-      away_deny() { guard_on "$1" || return 0; [ -z "$stc_run" ] || echo "guard: $2" >> "${stc_run%.run}.denied"; decide deny "$2" "Away mode never does this while the '$1' guard is on: stop, list it under 'Parked for you', and disarm with: bash $away_sh off $slug"; }
+      away_deny() { guard_on "$1" || return 0; [ -z "$stc_run" ] || echo "guard: $2" >> "${stc_run%.run}.denied"; decide deny "$2" "${3:-}Away mode never does this while the '$1' guard is on: stop, list it under 'Parked for you', and disarm with: bash $away_sh off $slug"; }
       grep -qE 'gh +pr +merge' <<<"$cmd" && away_deny merge "merging a PR"
       grep -qE 'gh +api\b.*pulls/[0-9]+/merge' <<<"$cmd" && away_deny merge "merging a PR via the API"
       grep -qE 'gh +pr +create' <<<"$cmd" && away_deny pr "opening a PR"
@@ -132,7 +132,13 @@ if [ ! -f "$mark.unattended" ]; then
         [ -n "$allowed" ] && [ "$(wc -l <<<"$cmd")" -eq 1 ] &&
           grep -qxE "git( +-C +[^ ;&|]+)? +push( +(-u|--set-upstream))? +origin +$allowed *" <<<"$cmd"
       }
-      grep -qE "$GIT_OPTS +push([[:space:]]|\$)" <<<"$cmd" && ! branch_push_ok && away_deny push "pushing"
+      lone_push() {
+        local allowed top
+        allowed="$(cat "$mark.allow-push" 2>/dev/null)" top="$(git -C "$dir" rev-parse --show-toplevel 2>/dev/null)"
+        [ -n "$allowed" ] && [[ $top != *[[:space:]]* ]] && grep -qE "push( +(-u|--set-upstream))? +origin +$allowed([[:space:];&|)]|\$)" <<<"$cmd" || return 0
+        echo "One push is allowed, with only this in a Bash call of its own: \`git -C $top push -u origin $allowed\`. Anything else: "
+      }
+      grep -qE "$GIT_OPTS +push([[:space:]]|\$)" <<<"$cmd" && ! branch_push_ok && away_deny push "pushing" "$(lone_push)"
     fi
     if [ -n "$stc_run" ]; then mark="${stc_run%.run}"; else mark="${away%.away}"; fi
   fi

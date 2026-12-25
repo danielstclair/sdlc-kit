@@ -1,16 +1,17 @@
 #!/usr/bin/env bash
 # What a review left over: a small GitHub issue for each finding worth doing, one comment for the rest.
 # stdin is the verifier's message (agents/verifier.md, mode: follow-ups), ending in its FOLLOW-UPS: line.
-#   follow-ups.sh file <owner/repo> <pr> [--print [--follow-up]]  → issues labelled review-follow-up, the rest a comment on the PR;
+#   follow-ups.sh file <owner/repo> <pr> [--print [--follow-up] | --board <repo dir>]  → issues labelled review-follow-up, the rest a comment on the PR;
 #       --print writes the tickets to stdout for another tracker instead of opening issues, and there
 #       --follow-up says that the PR's own ticket carries the label, which only GitHub tickets show by themselves
-#   follow-ups.sh split <owner/repo> <issue>        → the same for an old issue that bundles many, then closes it
+#       --board <repo dir> also puts each issue on that repo's project board (sdlc/board.sh), when it has one
+#   follow-ups.sh split <owner/repo> <issue> [--board <repo dir>] → the same for an old issue that bundles many, then closes it
 #   follow-ups.sh list <owner/repo>                 → the open issues that still bundle many: number, title
 # A PR that itself came from a follow-up opens an issue only for a serious finding, labelled follow-up-of-follow-up too.
 # A rerun opens nothing twice. Exit 1: stdin could not be read, or not everything was written; nothing is closed then.
 set -uo pipefail
 LABEL=review-follow-up AGAIN=follow-up-of-follow-up ITEM='^[[:space:]]*([-*]|[0-9]+[.)]) +'
-usage() { sed -n '2,10p' "$0" | cut -c3- >&2; exit 2; }
+usage() { sed -n '2,11p' "$0" | cut -c3- >&2; exit 2; }
 say() { jq -r "$@" <<<"$calls"; }
 
 read_calls() {
@@ -40,6 +41,13 @@ ticket_body() {
   jq -r --arg repo "$1" --arg from "$2" '"## Context\n\(.item)\n\n\(.why)\n\nRaised in #\($from).\n\n## Goal\n\(.fix)\n\n## Acceptance criteria\nAC1 — \(.check)\n- Verified by: unit\n\n## Testing\nT1 [AC1 · unit] \(.check)\n\n## Pointers\n- Repo: \($repo)\n- Files: \(.item | split(" · ")[0])"'
 }
 
+put_on_board() {
+  local out
+  [ -n "$board" ] || return 0
+  out=$(bash "$(dirname "$0")/../sdlc/board.sh" "$board" add "$1" 2>&1) || { echo "follow-ups: $1 is filed but not on the board: $(tail -1 <<<"$out")" >&2; return 0; }
+  [ "$out" = "no board" ] || echo "$out"
+}
+
 file_tickets() {
   local repo=$1 from=$2 known title ticket url labels=(--label "$LABEL")
   [ "$(say 'map(select(.call == "ticket")) | length')" != 0 ] || return 0
@@ -58,6 +66,7 @@ file_tickets() {
         || { echo "follow-ups: not filed: $title" >&2; return 1; }
     fi
     echo "filed $url"
+    put_on_board "$url"
     filed+="- $url $title"$'\n'
   done < <(say -c '.[] | select(.call == "ticket")')
 }
@@ -128,11 +137,13 @@ list() {
     --jq ".[] | select((.title | startswith(\"Follow-ups from \")) and all(.labels[]; .name != \"$LABEL\")) | \"\(.number)\t\(.title)\""
 }
 
-calls='' again='' filed=''
+calls='' again='' filed='' board=''
 case "${1:-} $# ${4:-}${5:+ $5}" in
   "file 3 "|"file 4 --print") file "$2" "$3" "${4:-}" ;;
   "file 5 --print --follow-up") again=1; file "$2" "$3" "${4:-}" ;;
+  "file 5 --board "*) board=$5; file "$2" "$3" ;;
   "split 3 ") split "$2" "$3" ;;
+  "split 5 --board "*) board=$5; split "$2" "$3" ;;
   "list 2 ") list "$2" ;;
   *) usage ;;
 esac

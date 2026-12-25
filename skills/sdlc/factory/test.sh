@@ -375,6 +375,9 @@ rm -r "$A/.sdlc"
 out=$(printf 'Two issues.\nEXPO: {"findings":[{"item":"plate.txt:1 — cold","kind":"defect","why":"w","fix":"f"},{"item":"AC2 untested","kind":"order","why":"w","fix":"f"}]}\n' | bash "$RUN" expo A-2)
 check "expo stores findings and moves to fixing-review" '[ "$out" = "A-2 expo: 2 findings" ] && [ "$(stage A-2)" = fixing-review ] && [ "$(run A-2 expo.findings)" = 2 ]'
 check "expo-take hands findings over once" '[ "$(bash $RUN expo-take A-2 | jq length)" = 2 ] && [ "$(bash $RUN expo-take A-2)" = "[]" ]'
+out=$(echo 'EXPO: {"findings":[],"sensitive":[],"error":"grep for the callers of plate() failed twice: AC2 unchecked"}' | bash "$RUN" expo A-2)
+check "a search the expediter could not run is not a clean result" 'grep -q "0 findings (grep for the callers of plate() failed twice: AC2 unchecked)" <<<"$out" && run A-2 expo.error | grep -q "AC2 unchecked"'
+check "and expo.md tells it to say so" 'grep -qF "is not \"no match\"" $PLUGIN/agents/expo.md'
 out=$(echo "lost my place" | bash "$RUN" expo A-2)
 check "expo without an EXPO line → 0 findings, error noted" 'grep -q "A-2 expo: 0 findings (expediter ended" <<<"$out"'
 check "pass stores the diff's patch-id" '[ "$(cat $SDLC_FACTORY_HOME/expo/A-2.patch)" = "$(bash $PLUGIN/skills/sdlc/patch-id.sh $WT main)" ]'
