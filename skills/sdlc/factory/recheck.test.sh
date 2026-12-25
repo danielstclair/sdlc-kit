@@ -94,6 +94,10 @@ fresh; ready 10
 sleep 60 & echo $! > "$H/recheck.pid"
 check "a second recheck is refused, and merge offers none" 'grep -q "another recheck" <<<"$(f recheck LOCAL-10)" && grep -q "^waiting LOCAL-10" <<<"$(f merge)"'
 kill %1; wait 2>/dev/null
+busy() { rm -f "$T/held" "$T/free"; bash "$PLUGIN/skills/deliver/full-run.sh" run "$T/app" 'touch "$T/held"; while [ ! -e "$T/free" ]; do sleep 0.1; done' & for _ in $(seq 100); do [ ! -e "$T/held" ] || break; sleep 0.1; done; }
+busy
+check "a full test run elsewhere on the machine makes it wait, then try again later" 'out=$(SDLC_FULL_RUN_WAIT=0 f recheck LOCAL-10 2>/dev/null); [ $? = 1 ] && grep -q "another full test run" <<<"$out" && [ "$(stage LOCAL-10)" = ready ] && [ ! -e $H/recheck.pid ]'
+touch "$T/free"; wait
 app checkout -q main; app pull -q
 slow() { jq --arg c "$1" '.commands.test = $c' "$T/app/.claude/sdlc.json" > "$T/c" && cp "$T/c" "$T/app/.claude/sdlc.json"; app add -A; app commit -qm "$2"; app push -q origin main; }
 slow 'touch "$T/started"; while [ ! -e "$T/go" ]; do sleep 0.1; done' slow

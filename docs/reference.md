@@ -18,6 +18,8 @@ If you already have loose copies of any of these skills in `~/.claude/skills`, o
 
 sdlc-kit works with any stack. Test, lint, typecheck and build commands come from `commands` in the [sdlc config](#sdlc-config) when pinned, else `skills/implement/detect-commands.sh` discovers them from `AGENTS.md`/`CLAUDE.md`, CI workflows, then manifests (package.json + lockfile, Makefile, pyproject, Cargo, go.mod, Gradle/Maven, …).
 
+One full test run at a time per machine: the factory, `land`, `deliver` and `implement` start theirs through `skills/deliver/full-run.sh`, which waits up to an hour for its turn (`SDLC_FULL_RUN_WAIT`, in seconds), then says who has it and runs nothing. A run that dies gives its turn back at once. Run your own the same way: `bash <plugin root>/skills/deliver/full-run.sh run . "npm test"`. The command finds the first of 20 ports that belong to its checkout alone in `SDLC_TEST_PORT`; let your test servers listen there, and two checkouts never clash, even outside a full run (`full-run.sh port <dir>` prints it).
+
 ## Agents
 
 Agents (`agents/`, used by `sdlc` factory mode), a kitchen brigade:

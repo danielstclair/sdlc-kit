@@ -133,7 +133,7 @@ Cooks and expediters are background subagents of this session and share its perm
 | `intents.jsonl`, `release/<KEY>` | what each message meant for which run, with the words it rests on; the release announced for a run and when it is due |
 | `listen/<factory\|session>`, `resume/<KEY>.md` | the PID of a chef's `run.sh wait`; the notes a cook goes on from |
 | `mode`, `watch`, `chef`, `strikes`, `automerge` | the switch: `on` or `draining` (absent = off), watched repos, the factory session's id, tickets in a row that needed you, merge setting |
-| `recheck.pid` | the local checks running before a merge, one PR at a time; results are in `~/.claude/sdlc-kit/checks/<sha>.json`, with a `.log`; `<sha>.ci` means GitHub ran checks on that PR before, so a merge waits up to ten minutes for them to start again |
+| `recheck.pid` | the local checks running before a merge, one PR at a time, and only while no other session has the machine's full test run (`deliver/full-run.sh`); results are in `~/.claude/sdlc-kit/checks/<sha>.json`, with a `.log`; `<sha>.ci` means GitHub ran checks on that PR before, so a merge waits up to ten minutes for them to start again |
 | `triage`, `auto/<KEY>` | the repos with auto-triage on, and the queued tickets it took: no label approved those |
 | `scope/<KEY>.json`, `.md` | the scoper's last verdict and brief, good for 3 days (`GH-<n>` files also carry a checksum of the repo dir). `retry` keeps a good verdict, goes on with a planned split, runs a stale ticket anyway, and has any other scoped again. A split keeps its planned parts, and the numbers of those already filed, in `.parts/` next to it |
 

@@ -144,6 +144,10 @@ fix 1
 check "any other commit needs a new round" 'grep -q "^review: " <<<"$(land gate 1)" && ! asks check merge org/app#1 --sha "$(git -C $(wt 1) rev-parse HEAD)" --dir $T/app >/dev/null'
 reviewed 1; found </dev/null | round 1 >/dev/null
 main_moves broken; land sync 1 >/dev/null; git -C "$(wt 1)" push -q origin HEAD:b1
+bash "$PLUGIN/skills/deliver/full-run.sh" run "$T/app" 'touch "$T/held"; while [ ! -e "$T/free" ]; do sleep 0.1; done' &
+for _ in $(seq 100); do [ ! -e "$T/held" ] || break; sleep 0.1; done
+check "another full test run on this machine is waited for, not a failure" 'grep -q "^retry: .*another full test run" <<<"$(SDLC_FULL_RUN_WAIT=0 land gate 1)"'
+touch "$T/free"; wait
 check "failing checks send it back" 'grep -q "^checks: .*test" <<<"$(land gate 1)"'
 app rm -q broken; app commit -qm unbreak; app push -q origin main
 pr 6; start 6 >/dev/null; reviewed 6; found </dev/null | round 6 >/dev/null

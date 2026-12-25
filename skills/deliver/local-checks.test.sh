@@ -40,6 +40,10 @@ check "uncommitted files are refused by name" 'out=$(run 2>&1); [ $? = 2 ] && gr
 rm "$T/app/forgotten"; run >/dev/null
 g checkout -q main; g commit -q --allow-empty -m moved; g push -q origin main; g checkout -q work
 check "a newer base needs a new run" 'grep -q "before the latest commit on the base" <<<"$(status)"'
+bash "$(dirname "$LC")/full-run.sh" run "$T/app" 'touch "$T/held"; while [ ! -e "$T/go" ]; do sleep 0.1; done' &
+for _ in $(seq 100); do [ ! -e "$T/held" ] || break; sleep 0.1; done
+check "while another full run has the machine nothing runs or is recorded" 'out=$(SDLC_FULL_RUN_WAIT=0 run 2>/dev/null); [ $? = 75 ] && grep -q "another full test run" <<<"$out" && grep -q "before the latest commit" <<<"$(status)"'
+touch "$T/go"; wait
 check "one with the base merged in passes again" 'g merge -q --no-edit origin/main >/dev/null; run >/dev/null && [ "$(status)" = pass ]'
 
 echo

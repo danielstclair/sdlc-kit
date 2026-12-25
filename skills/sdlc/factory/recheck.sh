@@ -4,6 +4,7 @@
 # refs/sdlc-recheck/<branch> is the base merge a recheck made, so one that died before its push can go on from it.
 LOCKFILES='(^|/)(package-lock\.json|pnpm-lock\.yaml|yarn\.lock|bun\.lockb?|uv\.lock|poetry\.lock|Gemfile\.lock|go\.mod|Cargo\.lock)$'
 
+. "$PLUGIN_ROOT/skills/deliver/full-run.sh"
 CHECKS="${SDLC_KIT_HOME:-$HOME/.claude/sdlc-kit}/checks"
 
 local_checks() {
@@ -88,6 +89,7 @@ check_branch() {
   read -r branch base head < <(gh pr view "$pr" --json headRefName,baseRefName,headRefOid --jq '"\(.headRefName) \(.baseRefName) \(.headRefOid)"')
   [ -n "$head" ] || { echo "the PR could not be read"; return 3; }
   wt=$(worktree_of "$key") || { echo "its worktree is gone, so its checks cannot run"; return 1; }
+  take_full_run "$wt" || return 3
   fetch_origin "$wt" || { echo "git cannot fetch origin in $wt"; return 1; }
   at_pr_head "$wt" "$branch" "$head" || { echo "$wt is not at the PR's latest commit on $branch"; return 1; }
   repo=$(sed -E 's#.*github\.com/([^/]+/[^/]+)/pull/.*#\1#' <<<"$pr")

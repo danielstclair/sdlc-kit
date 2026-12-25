@@ -35,7 +35,7 @@ Resolve three commands — **test**, **lint**, **typecheck**:
 1. Reuse the commands `implement` step 6 resolved in this session; otherwise resolve them the same way, per [`implement/test-command.md`](../implement/test-command.md) (one `detect-commands.sh` call).
 2. Lint or typecheck still `null` → skip that check and say so.
 
-Print the resolved commands (`<test> · <lint> · <typecheck>`) and run all three. Ask (AskUserQuestion: "Local checks?") only when no test command resolves. Exception: when `implement` step 9 ran the full test suite green in this session and no file changed since, reuse that result instead of rerunning **test**.
+Print the resolved commands (`<test> · <lint> · <typecheck>`) and run all three. Run **test** as `bash ${CLAUDE_PLUGIN_ROOT}/skills/deliver/full-run.sh run <DIR> "<test>"`, in the background when it may take over ten minutes: one full run at a time on this machine, so it may wait for its turn first. Exit 75 = the turn never came and nothing ran: not a red check, run it again. Ask (AskUserQuestion: "Local checks?") only when no test command resolves. Exception: when `implement` step 9 ran the full test suite green in this session and no file changed since, reuse that result instead of rerunning **test**.
 
 **AC trace** (only when there is a ticket key): get the ticket's `T#` lines (`fetch-ticket` step 1, or the ones already in this session). For each `T#` not tagged `manual`, look for its ID in an added line of any test file in the branch diff — a file whose path contains `test`, `spec` or `__tests__` (any case), so `__tests__/foo.ts`, `foo.spec.tsx`, `test_foo.py` and `FooTest.java` all count:
 

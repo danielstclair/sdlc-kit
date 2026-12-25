@@ -229,7 +229,7 @@ gate() {
   [[ $out == *" $(field clean) high:0" ]] || send_back "review: the clean round does not cover ${head:0:7}"
   [ "$(field deps)" = "$head" ] || send_back "sync: the dependencies of ${head:0:7} are not installed yet"
   latest=$(git -C "$dir" rev-parse "origin/$base")
-  bash "$CHECKS" status "$head" "$latest" >/dev/null || out=$(bash "$CHECKS" run "$dir" "$base" 2>&1) || send_back "checks: $out"
+  bash "$CHECKS" status "$head" "$latest" >/dev/null || out=$(bash "$CHECKS" run "$dir" "$base" 2>&1) || { [ $? != 75 ] || send_back "retry: $out"; send_back "checks: $out"; }
   case "$(bash "$PLUGIN_ROOT/skills/check-pr/ci.sh" wait "$repo" "$n" "$head")" in pass|none) ;; *) send_back "ci: GitHub's checks are not green at ${head:0:7}" ;; esac
   bash "$ASKS" meet "$(field ask)" "$CONDITION" "$repo#$n" --dir "$dir" --sha "$head" \
     --evidence "land: round $(field round) was clean and the repo's own checks pass at ${head:0:7}" >&2 || refuse "the ask cannot be met"
