@@ -53,7 +53,6 @@ worktree_of() {
 
 refuse_form() {
   local run=${1:-} tree=''
-  [ -n "$run" ] || [ "$(wc -l <<<"$bound")" -gt 1 ] || run=$bound
   [ -z "$run" ] || tree=$(worktree_of "$run")
   [ -z "$tree" ] || tree=$(printf %q "$tree")
   mark=''
@@ -124,16 +123,17 @@ pushed_from() {
 }
 
 judge_push() {
-  local from args repo run here=''
+  local from args repo run here='' checked_out=''
   from=$(pushed_from "$1") args=$(push_args "$1")
   [ -d "$from" ] && ! matches "$ELSEWHERE" "$words" || refuse_form
   repo=$(repo_of "$from")
   for run in $runs; do
     [ "$(repo_of "$(home_of "$run")")" = "$repo" ] || continue
     if pushes_to "$args" "$run" "$from"; then own_branch_allowed "$run" push; return; fi
-    ! grep -qx "$run" <<<"$bound" || here=$run
+    ! grep -qx "$run" <<<"$bound" || here=1
+    [ "$(branch_of "$from" HEAD)" != "$run" ] || checked_out=$run
   done
-  [ -z "$here" ] || refuse_form "$here"
+  [ -z "$here" ] || refuse_form "$checked_out"
 }
 
 hold_pr_create() {
