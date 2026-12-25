@@ -24,7 +24,7 @@ case "$*" in
   *blockedBy*) if [ -f "$T/state/$n.by" ]; then by=$(cat "$T/state/$n.by"); jq -n --argjson b "$by" '{data: {repository: {issue: {body: "", blockedBy: {nodes: [{number: $b, state: "OPEN", repository: {nameWithOwner: "org/hub"}}]}}}}}'; else echo '{"data":{"repository":{"issue":{"body":"","blockedBy":{"nodes":[]}}}}}'; fi ;;
   "issue view"*state*) [ ! -f "$T/state/$3.gone" ] || exit 1; cat "$T/state/$3" 2>/dev/null || echo open ;;
   "pr view"*isDraft*) echo OPEN ;;
-  "pr view"*) echo "$3" >> "$T/pr-reads"; [ ! -f "$T/state/pr-${3##*/}.gone" ] || exit 1; cat "$T/state/pr-${3##*/}" 2>/dev/null || echo OPEN ;;
+  "pr view"*) echo "$3" >> "$T/pr-reads"; [ ! -d "$SDLC_FACTORY_HOME/lock" ] || echo "$3" >> "$T/locked-reads"; [ ! -f "$T/state/pr-${3##*/}.gone" ] || exit 1; cat "$T/state/pr-${3##*/}" 2>/dev/null || echo OPEN ;;
   "pr checks"*) echo pass ;;
 esac
 STUB
@@ -37,7 +37,7 @@ f() { bash "$RUN" "$@"; }
 sleep 300 & owner=$!
 disown "$owner"
 export SDLC_FACTORY_OWNER=$owner
-fresh() { rm -rf "${H:?}"/{queue,runs,stage,scope,expo,inbox,messages.jsonl,intents.jsonl,strikes,limit,limit-tries,closed-prs,history.jsonl} "$T"/state/*; mkdir -p "$H"/{runs,stage,scope,expo}; echo on > "$H/mode"; echo 3 > "$H/max"; echo "$T/hub" > "$H/watch"; echo abc12345 > "$H/chef"; }
+fresh() { rm -rf "${H:?}"/{queue,runs,stage,scope,expo,inbox,messages.jsonl,intents.jsonl,strikes,limit,limit-tries,closed-prs,unread-prs,history.jsonl} "$T"/state/*; mkdir -p "$H"/{runs,stage,scope,expo}; echo on > "$H/mode"; echo 3 > "$H/max"; echo "$T/hub" > "$H/watch"; echo abc12345 > "$H/chef"; }
 queue() { local k; for k in "$@"; do f intake "$k@$T/hub" >/dev/null; done; }
 claim() { f claim --factory 2>/dev/null; }
 claimed() { claim | cut -f1 | paste -sd' ' -; }
@@ -141,7 +141,7 @@ queue GH-3; claim >/dev/null
 check "other files do not wait" 'brief GH-3 "[\"b.ts\"]" | grep -q "good: cook"'
 queue GH-4; echo "done" > "$H/stage/GH-3"; claim >/dev/null
 check "a brief with no list starts, and holds nobody" 'printf "# Brief: x\nSCOPE: {\"verdict\":\"good\",\"why\":\"w\"}\n" | f scope "GH-4@$T/hub" | grep -q "good: cook"'
-printf -- '--- a/old.ts\n+++ b/old.ts\n' > "$H/expo/GH-4.diff"; queue GH-5; claim >/dev/null
+jq '.files = ["old.ts"]' "$H/runs/GH-4.json" > "$T/r"; cp "$T/r" "$H/runs/GH-4.json"; queue GH-5; claim >/dev/null
 check "until its diff shows its files" 'brief GH-5 "[\"old.ts\"]" | grep -q "waits for GH-4"'
 fresh; cooking GH-1 '["a"]'; ready GH-1 5 >/dev/null; SDLC_FACTORY_CLEAR_AFTER=-1 f status >/dev/null
 queue GH-2; claim >/dev/null; brief GH-2 '["a"]' >/dev/null
@@ -156,6 +156,21 @@ queue GH-3; claim >/dev/null; : > "$T/pr-reads"; brief GH-3 '["a"]' >/dev/null; 
 check "and a closed PR is not asked about again" '[ "$(claimed)" = GH-3 ] && [ ! -s $T/pr-reads ]'
 fresh; cooking GH-1 '["a"]'; ready GH-1 5 >/dev/null; SDLC_FACTORY_CLEAR_AFTER=-1 f status >/dev/null; echo CLOSED > "$T/state/pr-5"; queue GH-2; claim >/dev/null
 check "or closed" 'brief GH-2 "[\"a\"]" | grep -q "good: cook"'
+archived() { fresh; cooking GH-1 '["a"]'; "$@" >/dev/null; f clear >/dev/null; queue GH-2; claim >/dev/null; brief GH-2 '["a"]' >/dev/null; }
+over_two() { printf 'SDLC-HANDOFF: {"pr":"https://github.com/org/hub/pull/5","ticket":{"moved":true},"blockers":[{"blocker":"%s","fix":"f"}]}\n' "$1" | f finish GH-1; }
+archived over_two "needs GH-2 merged first"
+check "a cleared run never holds the ticket its blocker names" '! cut -f1 $H/queue | grep -qx GH-1 && [ "$(stage GH-2)" = preflight ]'
+archived over_two "which colour?"
+check "but any other that shares its files" '[ "$(stage GH-2)" = queued ] && [ "$(claimed)" = "" ]'
+f enqueue "GH-1@$T/hub" >/dev/null
+check "also when its own ticket is queued again" 'cut -f1 $H/queue | grep -qx GH-1 && claim >/dev/null; [ "$(stage GH-2)" = queued ] && [ "$(waiting GH-2)" = "waits for GH-1, which changes a too" ]'
+echo '{"verdict":"good","why":"w","files":["b"]}' | jq -c --arg d "$T/hub" '. + {dir: $d, key: "GH-1", at: now, model: "opus"}' > "$(ls "$H"/scope/GH-1.*.json)"
+check "and scoped to other files" 'claim >/dev/null; [ "$(stage GH-2)" = queued ]'
+echo preflight > "$H/stage/GH-1"
+check "unless that one waits for the ticket it would hold" 'f park GH-1 --on GH-2 >/dev/null; [ "$(claimed)" = GH-2 ]'
+archived ready GH-1 5; f enqueue "GH-1@$T/hub" >/dev/null; f cancel GH-1 >/dev/null
+check "or was cancelled" '[ "$(claimed)" = GH-2 ]'
+check "GitHub is never asked while the factory is locked" '[ ! -s $T/locked-reads ]'
 fresh; cooking GH-1 '["a"]'; queue GH-2; claim >/dev/null; brief GH-2 '["a"]' >/dev/null
 f park GH-1 "which?" >/dev/null
 check "a run that stopped with nothing built holds nobody" '[ "$(claimed)" = GH-2 ]'
@@ -269,7 +284,17 @@ f enqueue "GH-1@$T/hub" >/dev/null; f claim >/dev/null; f finish GH-1 <<<"$CUT" 
 check "its listener wakes it when the limit is over" 'grep -q "GH-1 can go on: run inbox, then claim" <<<"$(listen)" && f claim | grep -q "^GH-1"'
 f park GH-1 --on GH-8 >/dev/null; (sleep 1; echo "done" > "$T/state/8") &
 check "and when the ticket a parked run waits for is closed" 'grep -q "GH-1 can go on" <<<"$(listen)" && f claim | grep -q "^GH-1"'
+batch_run() { fresh; rm "$H/mode"; f enqueue "GH-1@$T/hub" >/dev/null; f claim >/dev/null; found taken.json; }
+batch_noted() { grep -q "a.ts:3 crash" "$(f claim | grep ^GH-1 | cut -f4)"; }
+batch_run
+check "a run parked for a ticket keeps what the expediter found" 'f park GH-1 --on GH-8 >/dev/null; echo "done" > $T/state/8; batch_noted'
+batch_run
+check "so does one parked for an answer" 'f park GH-1 "which?" >/dev/null; f send GH-1 this >/dev/null; f resume GH-1 >/dev/null; batch_noted'
+batch_run
+check "and one the usage limit cut off, each time" 'f finish GH-1 <<<"$CUT" >/dev/null; rm $H/limit; batch_noted && f finish GH-1 <<<"$CUT" >/dev/null; rm $H/limit; batch_noted'
 unset CLAUDE_CODE_SESSION_ID
+fresh; cooking GH-1 '[]'; found taken.json
+check "in the factory too" 'f finish GH-1 <<<"$CUT" >/dev/null; rm $H/limit; noted'
 
 echo "# summary"
 fresh; rm -f "$H/since"

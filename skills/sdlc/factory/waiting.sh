@@ -6,11 +6,15 @@ LIMIT_ERROR='Agent terminated early due to an API error: '
 LIMIT_NOTICE="(you.{0,3}ve (hit|reached) your .{0,40}limit|\\[?usage limit (was |is )?reached)"
 CUT_OFFS=3
 
-files_of() {
-  local dir=$2 path
-  path="$(scope_path "$1" "$dir").json"
-  if jq -e --arg d "$dir" '.dir == $d and (.files // []) != []' "$path" >/dev/null 2>&1; then jq -r '.files[]' "$path"
-  elif [ -f "$H/expo/$1.diff" ]; then sed -nE 's#^(\+\+\+ b|--- a)/##p' "$H/expo/$1.diff" | sort -u; fi
+BLOCKED_BY='def blocked_by($k): any(.blockers[]?; "\(.blocker) \(.fix // "")" | test("(^|[^A-Za-z0-9-])(\($k)|\($k | sub("^GH-"; "#")))([^0-9]|$)"));'
+
+scoped_files() { jq -c --arg d "$(dir_of "$1")" 'if .dir == $d then .files // [] else [] end' "$(scope_path "$1" "$(dir_of "$1")").json" 2>/dev/null | grep . || echo '[]'; }
+
+add_files() { merge_run "$1" '.files = ((.files // []) + $new | unique)' --argjson new "$2"; }
+
+start_cook() {
+  merge_run "$1" '.cooked = true | .rounds = (.rounds // 0) + 1'
+  add_files "$1" "$(scoped_files "$1")"
 }
 
 cook_started() { [ "$(run_field "$1" cooked)" = true ] || [ -n "$(pr_of "$1")" ]; }
@@ -23,54 +27,69 @@ built_something() {
   [ -n "$(uncommitted "$wt")" ] || [ "$(git -C "$wt" rev-list --count HEAD --not --exclude="origin/$1" --remotes=origin 2>/dev/null)" != 0 ]
 }
 
-stopped_over() {
-  is_terminal "$(stage_of "$1")" && jq -e --arg k "$2" 'any(.blockers[]?; "\(.blocker) \(.fix // "")" | test("(^|[^A-Za-z0-9-])(\($k)|\($k | sub("^GH-"; "#")))([^0-9]|$)"))' "$H/runs/$1.json" >/dev/null
+stands_aside() {
+  local stage
+  stage=$(stage_of "$1")
+  case "$stage" in "done"|cancelled|split) return 0 ;; esac
+  waits "$1" || [ -n "$(parked_for "$1")" ] \
+    || { is_terminal "$stage" && jq -e --arg k "$2" "$BLOCKED_BY"'blocked_by($k)' "$H/runs/$1.json" >/dev/null; }
 }
 
 holds_files() {
   local stage
   stage=$(stage_of "$1")
-  case "$stage" in "done"|cancelled|split) return 1 ;; esac
-  cook_started "$1" && ! waits "$1" && [ -z "$(parked_for "$1")" ] || return 1
+  cook_started "$1" || return 1
   { [ "$stage" != queued ] && ! is_terminal "$stage"; } || [ -n "$(pr_of "$1")" ] || built_something "$1"
 }
 
-shares_files() {
-  local key=$1 dir other files shared found=null
-  [ "$(batch_of "$key")" = "$FACTORY" ] && [ "$(run_field "$key" continue)" != true ] && ! cook_started "$key" && [ "$(scoped "$key")" != scope ] || return 1
-  dir=$(dir_of "$key") files=$(files_of "$key" "$dir")
-  [ -n "$files" ] || return 1
+may_have_to_wait() {
+  [ "$(batch_of "$1")" = "$FACTORY" ] && [ "$(run_field "$1" continue)" != true ] && ! cook_started "$1" && [ "$(scoped "$1")" != scope ]
+}
+
+holder_in_queue() {
+  local key=$1 dir=$2 files=$3 other
   while read -r other; do
-    [ "$other" != "$key" ] && [ "$(dir_of "$other")" = "$dir" ] && holds_files "$other" && ! stopped_over "$other" "$key" || continue
-    shared=$(files_of "$other" "$dir" | grep -xF -- "$files") || continue
-    found=$(jq -nc --arg by "$other" --arg file "${shared%%$'\n'*}" '{by: $by, file: $file}')
-    break
+    [ "$other" != "$key" ] && [ "$(dir_of "$other")" = "$dir" ] && ! stands_aside "$other" "$key" && holds_files "$other" || continue
+    jq -ce --arg by "$other" --argjson files "$files" 'first(.files[]? | select(IN($files[]))) | {by: $by, file: .}' "$H/runs/$other.json" && return
   done < <(cut -f1 "$H/queue")
-  [ "$found" != null ] || found=$(archived_holder "$dir" "$files")
-  merge_run "$key" '.shares = $found' --argjson found "$found"
-  [ "$found" != null ]
+  return 1
 }
 
-archived_holder() {
-  local dir=$1 files=$2 other pr shared
-  while IFS=$'\t' read -r other pr; do
-    ! { in_queue "$other" && [ "$(dir_of "$other")" = "$dir" ]; } || continue
-    shared=$(files_of "$other" "$dir" | grep -xF -- "$files") && ! pr_is_closed "$pr" || continue
-    jq -nc --arg by "$other" --arg file "${shared%%$'\n'*}" --arg pr "$pr" --argjson unread "$PR_UNREAD" '{by: $by, file: $file} + (if $unread then {unread: $pr} else {} end)'
-    return
-  done < <(jq -rs --arg d "$dir" 'map(select(.dir == $d)) | group_by(.key)[] | last | select(.stage | IN("done", "cancelled", "split") | not)
-    | [.key, ([.handoff.pr, .pass.pr] | map(select(. != null and . != ""))[0])] | select(.[1]) | @tsv' "$H/history.jsonl")
-  echo null
+archived_holders() {
+  local key=$1 dir=$2 files=$3 found other
+  touch "$H/closed-prs" "$H/unread-prs"
+  jq -cs --arg k "$key" --arg d "$dir" --argjson files "$files" --rawfile closed "$H/closed-prs" --rawfile unread "$H/unread-prs" "$BLOCKED_BY"'
+    map(select(.dir == $d and .key != $k)) | group_by(.key)[]
+    | select(last | (.stage | IN("done", "cancelled", "split") | not) and (blocked_by($k) | not))
+    | map(select('"$PR_OF"' != null)) | last // empty
+    | '"$PR_OF"' as $pr | select($pr | IN($closed | split("\n")[]) | not)
+    | {by: .key, file: first(.files[]? | select(IN($files[]))), pr: $pr}
+    | if $pr | IN($unread | split("\n")[]) then .unread = $pr else . end' "$H/history.jsonl" | while read -r found; do
+    other=$(jq -r .by <<<"$found")
+    { in_queue "$other" && [ "$(dir_of "$other")" = "$dir" ] && stands_aside "$other" "$key"; } || echo "$found"
+  done
 }
 
-pr_is_closed() {
-  PR_UNREAD=false
-  ! grep -qxF -- "$1" "$H/closed-prs" 2>/dev/null || return 0
-  case "$(gh pr view "$1" --json state --jq .state 2>/dev/null)" in
-    MERGED|CLOSED) echo "$1" >> "$H/closed-prs" ;;
-    OPEN) return 1 ;;
-    *) PR_UNREAD=true; return 1 ;;
-  esac
+shares_files() {
+  local key=$1 dir files found
+  may_have_to_wait "$key" || return 1
+  dir=$(dir_of "$key") files=$(scoped_files "$key")
+  found=$(holder_in_queue "$key" "$dir" "$files") || found=$(sed -n 1p <<<"$(archived_holders "$key" "$dir" "$files")")
+  merge_run "$key" '.shares = $found' --argjson found "${found:-null}"
+  [ -n "$found" ]
+}
+
+read_archived_prs() {
+  local key pr state
+  for key in $(cat); do
+    ! may_have_to_wait "$key" || archived_holders "$key" "$(dir_of "$key")" "$(scoped_files "$key")" | jq -r .pr
+  done | sort -u | while read -r pr; do
+    state=$(gh pr view "$pr" --json state --jq .state 2>/dev/null </dev/null)
+    lock
+    { grep -vxF -- "$pr" "$H/unread-prs" || true; } > "$H/unread-prs.tmp" && mv "$H/unread-prs.tmp" "$H/unread-prs"
+    case "$state" in OPEN) ;; MERGED|CLOSED) echo "$pr" >> "$H/closed-prs" ;; *) echo "$pr" >> "$H/unread-prs" ;; esac
+    unlock
+  done
 }
 
 expediter_findings() {
@@ -80,6 +99,7 @@ expediter_findings() {
 
 start_or_hold() {
   local key=$1 dir=$2 path=$3
+  read_archived_prs <<<"$key"
   lock
   if ! claimed_from "$key" "$dir"; then unlock; echo "$key good, not claimed: it was cancelled meanwhile"
   elif shares_files "$key"; then
@@ -88,7 +108,8 @@ start_or_hold() {
     write_state
     echo "$key good, but it waits for $(jq -r '.shares | "\(.by): both change \(.file)\(if .unread then " (\(.unread) cannot be read)" else "" end)"' "$H/runs/$key.json")"
   else
-    merge_run "$key" '.cooked = true | .cutoffs = null | .rounds = (.rounds // 0) + 1'
+    merge_run "$key" '.cutoffs = null'
+    start_cook "$key"
     unlock
     echo "$key good: $(cook_line < "$path")"
   fi
@@ -153,7 +174,7 @@ is_closed() {
   run=$(last_run "$1" "$2")
   [ "$(jq -r .stage <<<"$run")" != "done" ] || return 0
   case "$(ticket_state "$1" "$2")" in "done"|cancelled) return 0 ;; esac
-  pr=$(jq -r '.handoff.pr // empty' <<<"$run")
+  pr=$(jq -r "$PR_OF // empty" <<<"$run")
   [ -n "$pr" ] && [ "$(gh pr view "$pr" --json state --jq .state 2>/dev/null)" = MERGED ]
 }
 

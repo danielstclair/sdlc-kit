@@ -355,6 +355,7 @@ echo dish > "$WT/plate.txt"
 git -C "$WT" add plate.txt && git -C "$WT" -c user.name=t -c user.email=t@t commit -q -m plate
 check "pass refuses a report without AT-THE-PASS" '! echo "done" | bash $RUN pass A-2 >/dev/null'
 out=$(printf 'AT-THE-PASS: {"key":"A-2","pr":"https://github.com/org/a/pull/8","wt":"%s","base":"main"}\n' "$WT" | bash "$RUN" pass A-2)
+check "pass records the files the PR changes" '[ "$(jq -c .files $SDLC_FACTORY_HOME/runs/A-2.json)" = "$(git -C "$WT" diff --name-only origin/main...HEAD | jq -Rnc "[inputs] | unique")" ] && jq -e ".files != []" $SDLC_FACTORY_HOME/runs/A-2.json >/dev/null'
 check "pass prints ticket, diff and wt for the expediter" 'grep -q "^diff: .*/expo/A-2.diff$" <<<"$out" && grep -q "^wt: $WT$" <<<"$out"'
 check "pass writes the PR diff" 'grep -q "+dish" $SDLC_FACTORY_HOME/expo/A-2.diff'
 check "pass falls back when the ticket is unavailable" 'grep -q "unavailable" $SDLC_FACTORY_HOME/expo/A-2.ticket.md'

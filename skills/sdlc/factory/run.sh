@@ -75,7 +75,8 @@ merge_run() {
   jq "$@" "$filter" "$f" > "$f.$$.tmp" && mv "$f.$$.tmp" "$f"
 }
 
-pr_of() { jq -r '[.handoff.pr, .pass.pr] | map(select(. != null and . != ""))[0] // empty' "$H/runs/$1.json" 2>/dev/null; }
+PR_OF='([.handoff.pr, .pass.pr] | map(select(. != null and . != ""))[0])'
+pr_of() { jq -r "$PR_OF // empty" "$H/runs/$1.json" 2>/dev/null; }
 
 set_batch() {
   lock
@@ -207,7 +208,7 @@ claim() {
   fi
   [ -z "$(limited_until)" ] || { limit_line >&2; return; }
   look_at_parked
-  [ -z "$chef" ] || { find_blockers; look_at_comments_again; [ "$(mode)" = on ] || return; pick_backlog; }
+  [ -z "$chef" ] || { find_blockers; look_at_comments_again; [ "$(mode)" = on ] || return; factory_keys | read_archived_prs; pick_backlog; }
   lock
   local key stage owner running next
   for key in $(cut -f1 "$H/queue"); do
@@ -228,10 +229,10 @@ claim() {
     elif unclear "$key"; then next=$(deep_notes "$key"); merge_run "$key" '.continue = null'
     elif [ "$(run_field "$key" continue)" = true ]; then next=$(go_on "$key")
     elif needs_scoping "$key"; then next=$(scoped "$key"); fi
-    merge_run "$key" '(if .continue then {continue, cooked, pass, reviews, sent_back} else {} end) + {rounds, consulted, cutoffs} + (if $pr == "" then {} else {handoff: {pr: $pr}} end)
+    merge_run "$key" '(if .continue then {continue, cooked, files, pass, reviews, sent_back} else {} end) + {rounds, consulted, cutoffs} + (if $pr == "" then {} else {handoff: {pr: $pr}} end)
       + {started: now, owner: (if $o == "" then null else ($o | tonumber) end), session: (if $s == "" then null else $s end)}' \
       --arg o "$owner" --arg s "${CLAUDE_CODE_SESSION_ID:-}" --arg pr "$(pr_of "$key")"
-    case "$next" in cook*|resume*|continue*) merge_run "$key" '.cooked = true | .rounds = (.rounds // 0) + 1' ;; esac
+    case "$next" in ""|cook*|resume*|continue*) start_cook "$key" ;; esac
     disarm "$key"
     rm -f "${G:?}/${key:?}.denied" "${H:?}/expo/${key:?}".{ticket.md,diff}
     [ "$(run_field "$key" continue)" = true ] || rm -f "${H:?}/expo/${key:?}".{patch,json,taken.json}
@@ -483,6 +484,7 @@ pass() {
   esac > "$H/expo/$key.ticket.md" 2>/dev/null
   [ -s "$H/expo/$key.ticket.md" ] || echo "Ticket $key unavailable: check the diff for defects only." > "$H/expo/$key.ticket.md"
   merge_run "$key" '. + {pass: {pr: $pr, wt: $wt, base: $base, at: now}}' --arg pr "$pr" --arg wt "$wt" --arg base "$base"
+  add_files "$key" "$(git -C "$wt" diff --name-only --no-renames -z "origin/$base...HEAD" | jq -Rsc 'split("\u0000") | map(select(. != ""))')"
   echo at-the-pass > "$H/stage/$key"
   write_state
   printf 'ticket: %s\ndiff: %s\nwt: %s\n' "$H/expo/$key.ticket.md" "$H/expo/$key.diff" "$wt"
