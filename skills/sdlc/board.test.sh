@@ -56,6 +56,8 @@ check "unlabelled lists cards without the label, drafts left out" '[ "$(bash $B 
 check "names draft cards waiting there" 'grep -q "skip draft card \"Idea\"" $T/err && ! grep -q Later $T/err'
 config '{"tracker":"github","github":{"project":"org/3","ready":"backlog"}}'
 check "github.ready names another column" '[ "$(bash $B $T/app ready factory-ready 2>/dev/null)" = GH-2 ]'
+config '{"tracker":"github","github":{"project":"org/3","ready":["Backlog","To Do"]}}'
+check "github.ready as a list takes every named column, by priority then oldest" '[ "$(bash $B $T/app ready factory-ready 2>$T/err | paste -sd" " -)" = "GH-2 GH-7 GH-5 GH-8" ] && grep -q Idea $T/err && grep -q Later $T/err'
 config '{"tracker":"github","github":{"project":"org/3"}}'
 columns Icebox Done
 check "no ready column is an error, not everything" '! bash $B $T/app ready factory-ready >$T/out 2>$T/err && [ ! -s $T/out ] && grep -q github.ready $T/err'

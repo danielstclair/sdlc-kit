@@ -4,6 +4,9 @@ All notable changes to sdlc-kit. Format follows [Keep a Changelog](https://keepa
 
 ## Unreleased
 
+### Added
+- `github.ready` can be a list, so the factory takes tickets from more than one board column, like `["Backlog", "To Do"]`.
+
 ## 0.34.0 - 2026-12-24
 
 ### Added
