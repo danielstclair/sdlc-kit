@@ -83,7 +83,7 @@ take GH-2 "Do it."; scope GH-2 "$ASK" >/dev/null
 f send GH-2 "release it when done" >/dev/null
 scope GH-2 "$ASK" >/dev/null
 check "ends as a question, without a strike" '[ "$(stage GH-2)" = needs-you ] && ! striking GH-2 && jq -r ".blockers[0].fix" $H/runs/GH-2.json | grep -q "Which color.*sdlc tell GH-2"'
-check "a message nobody read yet is still waiting" 'f inbox --factory | grep -q "release it when done"'
+check "a message nobody read yet is still waiting" 'grep -q "release it when done" $H/inbox/GH-2/*.new'
 sleep 1; jq '.ended = now' "$H/runs/GH-2.json" > "$T/r" && cp "$T/r" "$H/runs/GH-2.json"
 check "the chef cannot answer it" 'grep -q "only the user" <<<"$(f resume GH-2 "blue")" && [ "$(stage GH-2)" = needs-you ]'
 f send GH-2 "green please" >/dev/null; f resume GH-2 >/dev/null
