@@ -4,6 +4,36 @@ All notable changes to sdlc-kit. Format follows [Keep a Changelog](https://keepa
 
 ## Unreleased
 
+## 0.35.0 - 2026-12-24
+
+### Added
+- `github.ready` can be a list, so the factory takes tickets from more than one board column, like `["Backlog", "To Do"]`.
+- sdlc config moves to `.sdlc/config.json` (`.claude/sdlc.json` is still read), plus a user-level `~/.config/sdlc-kit/config.json`. Files merge, repo over user; `skills/sdlc/config.sh` reads them and preflight validates each.
+- `commands` config key pins a repo's `test`, `lint`, `typecheck` and `build` commands.
+- `skills/implement/detect-commands.sh`: one call resolves all four commands from config, then manifests, and returns the command lines of the agent docs and CI files as hints, so `implement`, `deliver` and `create-ticket` no longer read those files whole.
+- `/sdlc triage on` in a watched GitHub repo lets the factory pick work by itself: when slots are free it scopes issues you wrote but did not label, and runs the clear ones that fit one small PR. Issues that are unclear, outdated, too big, or touch auth, payments, data migrations, deleting data or CI workflows come back as questions in `/sdlc status`, without a strike. A PR of such a run whose diff touches one of those areas waits for your release even with `/sdlc merge on`. Off by default; `/sdlc triage off` stops it.
+- The factory runs dependent GitHub tickets in order: a ticket waits, without a slot or a strike, until every issue it is blocked by is closed, and tickets others wait for go first. It reads GitHub's "blocked by" links and `Blocked by #N` lines in the body. `/sdlc status` and the dashboard name what a ticket waits for, including loops and blockers nobody queued.
+- A prohibition in the asks ledger can carry an exception for the factory (`asks.sh except-factory`): a run of the switched-on factory may push its own ticket's branch and open its PR, and with `/sdlc merge on` the factory merges that PR into the default branch once the repo's own checks and a review the factory started pass at that commit. Your own sessions, and batches you type, stay under the rule.
+- The factory splits a ticket that is too big for one PR. After the deeper look has settled what it should do, it files up to eight sub-issues of about 300 changed lines each, every one blocked by the one before, and runs them in that order on the approval of the ticket they came from. Cancelling or closing that ticket stops the parts that have not started, and the factory closes it once every part is done. A ticket auto-triage picked is never split without you: the parts are proposed as a question.
+- `/sdlc pick follow-ups` splits older "Follow-ups from the review of #N" issues: a small ticket for each item worth doing, a comment for the rest, and the old issue is closed.
+- `/sdlc-kit:land [PR…]` reviews and fixes each PR until a round finds nothing medium or higher, runs the repo's own checks on the exact commit, then merges the PRs in stack order. It leaves a PR out when a problem survives two fixes or after five rounds.
+
+### Changed
+- Tracker order: a `tracker` in the user config ranks after a repo's `Issue tracker:` line and before signed-in `acli`.
+- README, website and guide explain the software factory in one place: how to switch it on and off, what it decides by itself, and when it asks you or merges.
+- The factory looks deeper into an unclear ticket before asking you. A second scoping reads history, related tickets and docs, and when that settles it, adds the finished ticket below your text on GitHub and starts the work. Only what you alone can decide comes back as questions: answer with `/sdlc tell KEY "…"`, and the ticket is scoped with your answer. Such questions no longer count towards draining the factory.
+- The factory no longer merges a PR that nothing has checked. Where GitHub ran no checks, it merges the latest base into the PR's branch, runs the repo's test, lint and typecheck commands on this machine, and merges only the commit that passed. A failure or a conflict ends the run `needs-you` with what failed. A repo needs a test command, found on its own or pinned as `commands.test`.
+- A run of the switched-on factory can no longer push what your recorded asks forbid, nor change those asks, whatever the guard switches say.
+- The switched-on factory's own session runs on Fable at low effort. Its workers keep their own models and effort. A factory that is already on changes over at the next `/sdlc off` and `/sdlc on`.
+- The medium and low findings a review leaves are judged by a fresh verifier. Only ones worth doing become tickets, one each, labelled `review-follow-up`; minor and wrong ones become one comment on the PR. A PR that came from such a ticket files another only for a serious finding.
+- `/sdlc-kit:release` has a fixed answer for each of its questions when it runs inside an unattended run that you asked to merge.
+
+### Fixed
+- Two factory commands running at the same moment could both hold its lock, and one of them lost what it wrote.
+- The factory reads more ways to write `Blocked by`: task list items, numbered items, `#8/#9`, and a line that names one issue it does not wait for.
+- `follow-ups.sh split` counts the items of a list that is indented as a whole, so it no longer closes an issue whose items nobody judged.
+- `/land` uses a branch that is checked out in a submodule, and leaves another checkout's registration alone.
+
 ## 0.34.0 - 2026-12-24
 
 ### Added
