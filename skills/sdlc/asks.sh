@@ -20,7 +20,7 @@
 #       and have their PR merged although this prohibition stands. Only `check … --factory KEY` sees it, and it asks the factory whether KEY is such a run
 #   asks.sh satisfy|withdraw <id> --evidence E [--ledger L] → close an ask (withdraw: evidence is the user's words)
 #   asks.sh settle [--dir D]                            → asks GitHub, and marks `settled` each open approval of this repo, in any ledger, whose
-#       targets are all PRs that are merged or closed. Lists leave settled asks out; `check` and `limits` still read them, so settling
+#       actions are all merge or push and whose targets are all PRs that are merged or closed. Lists leave settled asks out; `check` and `limits` still read them, so settling
 #       never changes a verdict. A PR that can't be read keeps its ask open; `meet` and `unmeet` open a settled ask again
 #   asks.sh check <action> <target> [--sha S] [--factory KEY] → every open ask, in any ledger, that names the action and covers the target;
 #       exit 1 when a prohibition matches that no `allow` covers or a condition is unmet for that target (or was met at another sha than S); none = nothing governs
@@ -150,6 +150,7 @@ case "$cmd" in
     [ ${#pos[@]} = 0 ] || usage
     # shellcheck disable=SC2016
     approvals='def on_prs: .status == "open" and .kind == "approval" and ($r == "" or .repo == null or .repo == $r)
+      and .actions != [] and all(.actions[]; IN("merge", "push"))
       and .targets != [] and all(.targets[]; test("^[^/#@*\\s]+/[^/#@*\\s]+#[0-9]+$"));'
     ended='{}' at=$(now)
     while IFS= read -r pr; do

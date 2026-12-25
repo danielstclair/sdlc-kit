@@ -248,6 +248,10 @@ check "settling again changes nothing" '[ -z "$(settle)" ] && cmp -s $T/same $LE
 check "a reopened PR takes evidence again, which opens the ask" 'bash $ASKS meet A1 1 $R1#2 --evidence reviewed >/dev/null && [ "$(st A1)" = open ] && bash $ASKS check merge $R1#2 >/dev/null'
 settle >/dev/null
 check "the user can still withdraw a settled one" '[ "$(st A1)" = settled ] && bash $ASKS withdraw A1 --evidence "drop it" >/dev/null && [ "$(st A1)" = withdrawn ]'
+acting() { jq -cn --argjson a "$1" --arg t "$R1#1" '{words: "Merge #1 and then \($a)", kind: "approval", actions: $a, targets: [$t]}' | bash "$ASKS" add; }
+more=$(acting '["merge","release"]') any=$(acting '["*"]') none=$(acting '[]') pushes=$(acting '["push","merge"]')
+settle >/dev/null
+check "an approval of anything beyond the merge or push outlives its PR" '[ "$(st $more $any $none)" = open ] && [ "$(st $pushes)" = settled ]'
 check "Claude Code settles in the background, beside the asks hook" 'jq -e ".hooks.SessionStart[0].hooks | any(.[]; .async == true and (.command | test(\"asks.sh.* settle\")))" $PLUGIN/hooks/hooks.json >/dev/null'
 export SDLC_KIT_HOME="$main_kit"
 
