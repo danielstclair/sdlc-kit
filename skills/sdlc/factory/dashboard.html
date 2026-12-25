@@ -118,8 +118,8 @@
 <script>
 const STAGES = ['queued', 'preflight', 'implementing', 'pr-open', 'ci', 'at-the-pass', 'fixing-review', 'reporting', 'ready'];
 const LABEL = { 'queued': 'Queued', 'preflight': 'Preflight', 'implementing': 'Implementing', 'pr-open': 'PR open', 'ci': 'CI running',
-  'at-the-pass': 'At the pass', 'fixing-review': 'Fixing review', 'ready': 'Ready for you', 'needs-you': 'Needs you', 'failed': 'Failed', 'cancelled': 'Cancelled', 'done': 'Done', 'reporting': 'Reporting' };
-const TERMINAL = new Set(['ready', 'needs-you', 'failed', 'cancelled', 'done']);
+  'at-the-pass': 'At the pass', 'fixing-review': 'Fixing review', 'ready': 'Ready for you', 'needs-you': 'Needs you', 'failed': 'Failed', 'cancelled': 'Cancelled', 'split': 'Split into parts', 'done': 'Done', 'reporting': 'Reporting' };
+const TERMINAL = new Set(['ready', 'needs-you', 'failed', 'cancelled', 'done', 'split']);
 const $ = id => document.getElementById(id);
 
 function h(tag, props = {}, ...kids) {

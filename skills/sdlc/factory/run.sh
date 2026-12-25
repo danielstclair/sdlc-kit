@@ -10,7 +10,7 @@ PLUGIN_ROOT="$(cd "$(dirname "$0")/../../.." && pwd)"
 . "$PLUGIN_ROOT/skills/sdlc/lib.sh"
 STALE="${SDLC_FACTORY_STALE:-7200}"
 CLEAR_AFTER="${SDLC_FACTORY_CLEAR_AFTER:-86400}"
-TERMINAL=" ready needs-you failed cancelled done "
+TERMINAL=" ready needs-you failed cancelled done split "
 AUTO_CLEARED=" ready cancelled done "
 FACTORY=factory
 RETRIED=retry
@@ -219,7 +219,9 @@ claim() {
     [ "$(stage_of "$key")" = queued ] || continue
     if [ "$(batch_of "$key")" = "$FACTORY" ]; then [ -n "$chef" ] && ! waits "$key" || continue; else [ -z "$chef" ] || continue; fi
     next=
-    if unclear "$key"; then next=$(deep_notes "$key"); merge_run "$key" '.continue = null'
+    ! needs_scoping "$key" || [ "$(run_field "$key" continue)" != true ] || [ "$(verdict_of "$key")" != split ] || parts_filed "$key" || look_again_instead "$key"
+    if split_planned "$key"; then next="split"; merge_run "$key" '.continue = null'
+    elif unclear "$key"; then next=$(deep_notes "$key"); merge_run "$key" '.continue = null'
     elif [ "$(run_field "$key" continue)" = true ]; then next=$(go_on "$key")
     elif needs_scoping "$key"; then next=$(scoped "$key"); fi
     merge_run "$key" '(if .continue then {continue, cooked, pass, reviews} else {} end) + (if $pr == "" then {} else {handoff: {pr: $pr}} end)
@@ -365,6 +367,7 @@ ticket_state() {
 
 reconcile_run() {
   local key=$1 pr state=
+  [ "$(stage_of "$key")" != split ] || { reconcile_split "$key"; return; }
   pr=$(pr_of "$key")
   [ -z "$pr" ] || state=$(gh pr view "$pr" --json state --jq .state 2>/dev/null)
   if [ "$state" = OPEN ] && [ -n "$(run_field "$key" enqueued)" ]; then check_queue "$key" "$pr"; return; fi
@@ -399,6 +402,8 @@ resume_run() {
   stage=$(stage_of "$key")
   [ "$stage" != "done" ] || { echo "$key is done ($(run_field "$key" closed_by)): a new ticket carries further work"; return 1; }
   [ "$stage" = queued ] || is_terminal "$stage" || ! live "$key" || { echo "$key is running: message its cook"; return 1; }
+  not_split "$key" || return 1
+  ! split_planned "$key" || ! parts_filed "$key" || { echo "$key is half split: /sdlc retry $key goes on with it, /sdlc cancel $key stops it"; return 1; }
   ! stopped_for_the_user "$key" || { echo "$key stopped at something only the user decides; it goes on once they answer: /sdlc tell $key \"<their answer>\""; return 1; }
   [ $# -eq 0 ] || log_message "$key" chef false "$*" >/dev/null
   if [ "$(mode)" = off ]; then [ "$(batch_of "$key")" != "$FACTORY" ] || set_batch "$key" "$RETRIED"
@@ -434,7 +439,7 @@ go_on() {
 # Drains the factory once $STRIKES different tickets in a row needed the user.
 strike() {
   [ "$(mode)" = on ] && [ "$(batch_of "$1")" = "$FACTORY" ] || return 0
-  case "$(stage_of "$1")" in ready|"done") rm -f "${H:?}/strikes"; return ;; cancelled) return ;; esac
+  case "$(stage_of "$1")" in ready|"done") rm -f "${H:?}/strikes"; return ;; cancelled|split) return ;; esac
   ! only_answers_missing "$1" && [ "$(run_field "$1" no_strike)" != true ] || return 0
   grep -qx "$1" "$H/strikes" 2>/dev/null || echo "$1" >> "$H/strikes"
   [ "$(wc -l < "$H/strikes")" -ge "$STRIKES" ] || return 0
@@ -549,7 +554,7 @@ status() {
       (if .started then "\((((.ended // $now) - .started) / 60) | floor)m" else "-" end),
       (.handoff.pr // "-"), (.handoff.ci // "-"),
       (if .stage == "needs-you" or .stage == "failed" then "\(.blockers[0].blocker // "see its report in logs/\(.key).log") → \(.resume)"
-        elif .stage == "ready" and .enqueued then "in the merge queue" elif .stage == "ready" then "review the PR, or /sdlc tell \(.key) \"release it\"" else .waiting // .closed_by // "-" end)])
+        elif .stage == "ready" and .enqueued then "in the merge queue" elif .stage == "ready" then "review the PR, or /sdlc tell \(.key) \"release it\"" elif .stage == "split" then "runs as \(.parts | join(", "))" else .waiting // .closed_by // "-" end)])
     | @tsv' "$H/state.json" | if command -v column >/dev/null; then column -t -s $'\t'; else cat; fi
   jq -r '.now as $now | [.messages[], .tickets[].messages[]] | sort_by(.at) | .[-6:] | if . == [] then empty else "messages:",
     (.[] | "  \((($now - .at) / 60) | floor)m ago  \(.key)  \(.from)\(if .question then " asks" else "" end): \(.text | gsub("\n"; " · ") | .[0:200])") end' "$H/state.json"
@@ -564,6 +569,7 @@ retry() {
   in_queue "$key" || { echo "$key is not queued; enqueue it"; exit 1; }
   local stage; stage=$(stage_of "$key")
   [ "$stage" != queued ] && ! is_terminal "$stage" && live "$key" && { echo "$key is running; cancel it first"; exit 1; }
+  not_split "$key" || exit 1
   rm -f "$H/runs/$key.json" "$H/expo/$key".*
   forget_release "$key"
   if [ "$(batch_of "$key")" = "$FACTORY" ] && [ "$(mode)" = off ]; then
@@ -578,12 +584,18 @@ retry() {
 cancel() {
   local key=$1
   in_queue "$key" || { echo "$key is not queued"; exit 1; }
-  merge_run "$key" '. + {ended: now, stage: "cancelled", last_stage: $last}' --arg last "$(stage_of "$key")"
+  local before
+  lock
+  before=$(stage_of "$key")
+  merge_run "$key" '. + {ended: now, stage: "cancelled", last_stage: $last, closed_by: null}' --arg last "$before"
   echo cancelled > "$H/stage/$key"
+  unlock
+  [ "$before" != split ] || drop_parts "$key"
   disarm "$key"
   forget_messages "$key"
   forget_release "$key"
   write_state
+  case "$before" in split|"done") ;; *) ! parts_filed "$key" || tell_filed "$key" ;; esac
   echo "cancelled $key (stop its scope-$key, scope-$key-deep, cook-$key and expo-$key workers)"
 }
 
@@ -747,6 +759,7 @@ settle_scope_for_retry() {
   local dir path
   dir=$(dir_of "$1")
   path=$(scope_path "$1" "$dir")
+  [ "$(verdict_of "$1")" != split ] || return 0
   if jq -e --arg d "$dir" '.dir == $d and (.verdict | IN("good", "stale"))' "$path.json" >/dev/null 2>&1; then
     jq '.model = (if .verdict == "good" then .model else "opus" end) | .verdict = "good" | .at = now' "$path.json" > "$path.json.tmp" \
       && mv "$path.json.tmp" "$path.json"
@@ -758,7 +771,7 @@ settle_scope_for_retry() {
 read_verdict() {
   local line
   line=$(sed -n 's/^SCOPE: *//p' | tail -1)
-  jq -ce 'select((.verdict | IN("good", "stale", "detail")) and (.why | type == "string"))
+  jq -ce 'select((.verdict | IN("good", "stale", "detail", "split")) and (.why | type == "string"))
     | .questions = [.questions // [] | if type == "array" then .[] else . end | if type == "object" then [.[] | tostring] | join(" ") else tostring end]
     | if .sensitive | type == "array" then .sensitive |= map(tostring) else . end' 2>/dev/null <<<"$line" \
     || echo '{"verdict":"detail","why":"the scoper gave no verdict","questions":[]}'
@@ -774,6 +787,7 @@ scope() {
   report=$(cat)
   verdict=$(read_verdict <<<"$report")
   ! claimed_from "$key" "$dir" || ! unclear "$key" || deep=true
+  [ "$(jq -r .verdict <<<"$verdict")" != split ] || verdict=$(plan_split "$key" "$dir" $deep "$verdict" <<<"$report")
   sed -n '/^# Brief/,/^SCOPE:/p' <<<"$report" | sed '/^SCOPE:/d' > "$path.md"
   if [ ! -s "$path.md" ]; then
     rm "$path.md"
@@ -802,7 +816,8 @@ scope() {
     [ -z "$why" ] || { has_work "$key" && only_answers_missing "$key"; } || { ask_user "$key" "$dir" "$why"; return; }
   fi
   ! is_auto "$key" || [ ! -f "$path.md" ] || not_approved >> "$path.md"
-  if [ "$(jq -r .verdict "$path.json")" != good ]; then
+  if claimed_from "$key" "$dir" && split_planned "$key"; then echo "$key split"
+  elif [ "$(jq -r .verdict "$path.json")" != good ]; then
     echo "$key $(jq -r '"\(.verdict): \(.why)"' "$path.json")"
     ! claimed_from "$key" "$dir" || end_uncooked "$key" "$path.json"
   elif claimed_from "$key" "$dir"; then
@@ -924,6 +939,7 @@ intake() {
     [ "$(dir_of "${arg%%@*}")" != "${arg#*@}" ] || mark_auto "${arg%%@*}" "${arg#*@}"
     seen "${arg%%@*}" "${arg#*@}" || fresh+=("$arg")
   done
+  queue_all_parts
   if [ ${#fresh[@]} -gt 0 ]; then enqueue_as "$FACTORY" "${fresh[@]}"; else echo "no new tickets"; fi
 }
 
@@ -1008,7 +1024,7 @@ merge_pr() {
 clear_done() {
   write_state
   local finished
-  finished=$(jq -r --arg t "$TERMINAL" '.tickets | group_by(.batch)[]
+  finished=$(jq -r --arg t "${TERMINAL% split } " '.tickets | group_by(.batch)[]
     | select(all(.stage as $s | $t | contains(" \($s) "))) | .[0].batch' "$H/state.json")
   [ -n "$finished" ] || { echo "nothing to clear"; return; }
   archive batch "$finished"
@@ -1023,6 +1039,7 @@ clear_done() {
 . "$PLUGIN_ROOT/skills/sdlc/factory/order.sh"
 . "$PLUGIN_ROOT/skills/sdlc/factory/triage.sh"
 . "$PLUGIN_ROOT/skills/sdlc/factory/scoping.sh"
+. "$PLUGIN_ROOT/skills/sdlc/factory/split.sh"
 
 cmd=${1:-status}
 shift || true
@@ -1062,6 +1079,7 @@ case "$cmd" in
   resume) resume_run "$@" ;;
   backlog) backlog "$@" ;;
   scope) scope "$@" ;;
+  split) split_ticket "$@" ;;
   label) label "$@" ;;
-  *) echo "usage: run.sh enqueue KEY@DIR... | repo org/name | preflight DIR [KEY] | claim [--factory] [MAX] | pass KEY <cook-report | expo KEY <expo-report | expo-take KEY | finish KEY <report | dashboard | status | retry KEY | cancel KEY | clear | away [on|off] | on [MAX=n] [DIR...] | off [now] | settle | unwatch [DIR] | intake [KEY@DIR...] | automerge [on|off] | triage on|off [DIR] | merge | recheck KEY | covers KEY ACTION TARGET | release KEY [--now] | intent KEY|chef release|hold|cancel|answer|unclear QUOTE | send KEY|chef TEXT | inbox [--factory] | wait [--factory] | say [--question] KEY|chef TEXT | messages [KEY] | resume KEY [TEXT] | backlog [DIR...] | scope KEY@DIR <scoper-report | label KEY@DIR..." >&2; exit 2 ;;
+  *) echo "usage: run.sh enqueue KEY@DIR... | repo org/name | preflight DIR [KEY] | claim [--factory] [MAX] | pass KEY <cook-report | expo KEY <expo-report | expo-take KEY | finish KEY <report | dashboard | status | retry KEY | cancel KEY | clear | away [on|off] | on [MAX=n] [DIR...] | off [now] | settle | unwatch [DIR] | intake [KEY@DIR...] | automerge [on|off] | triage on|off [DIR] | split KEY@DIR | merge | recheck KEY | covers KEY ACTION TARGET | release KEY [--now] | intent KEY|chef release|hold|cancel|answer|unclear QUOTE | send KEY|chef TEXT | inbox [--factory] | wait [--factory] | say [--question] KEY|chef TEXT | messages [KEY] | resume KEY [TEXT] | backlog [DIR...] | scope KEY@DIR <scoper-report | label KEY@DIR..." >&2; exit 2 ;;
 esac
