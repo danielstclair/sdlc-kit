@@ -194,7 +194,7 @@ ticket 30 todo factory-ready; ticket 31 todo factory-ready
 f on MAX=1 "$T/files" >/dev/null; rm -f "$H/scope/"*
 for k in $(cut -f1 "$H/queue"); do f cancel "$k" >/dev/null; done
 f intake "LOCAL-30@$T/files" "LOCAL-31@$T/files" >/dev/null; f claim --factory >/dev/null
-scope "LOCAL-30@$T/files" '{"verdict":"detail","why":"open choice"}' >/dev/null
+for _ in 1 2; do scope "LOCAL-30@$T/files" '{"verdict":"detail","why":"open choice"}' >/dev/null; done
 f off now >/dev/null; f retry LOCAL-30 >/dev/null
 check "a detail ticket retried with the factory off is scoped before it is cooked" '[ "$(f claim | cut -f1,3)" = "LOCAL-30	scope" ] && brief "LOCAL-30@$T/files" "{\"verdict\":\"good\",\"why\":\"w\"}" | grep -q "good: cook opus	$H/scope/LOCAL-30.md"'
 f cancel LOCAL-30 >/dev/null; f retry LOCAL-30 >/dev/null
@@ -215,6 +215,7 @@ out=$(brief "POT-10@$T/pots" '{"verdict":"good","why":"w","size":"S","model":"so
 check "a ticket cancelled while it was scoped is not cooked" '! grep -q "cook" <<<"$out" && [ "$(stage POT-10)" = cancelled ]'
 rm -f "$H/scope/"*; f retry POT-10 >/dev/null; f claim --factory >/dev/null
 echo "guard: a denied read" > "$G/POT-10.denied"
+scope "POT-10@$T/pots" '{"verdict":"detail","why":"unclear"}' >/dev/null
 scope "POT-10@$T/pots" '{"verdict":"detail","why":"open choice","questions":[{"question":"Which color?","recommend":"blue"},"Which size?"]}' >/dev/null
 check "a detail verdict keeps its questions, whatever their shape" 'jq -r "[.blockers[] | .blocker + \" \" + .fix] | join(\" \")" $H/runs/POT-10.json | grep -q "open choice.*Which color. blue Which size.*retry POT-10"'
 f retry POT-10 >/dev/null
