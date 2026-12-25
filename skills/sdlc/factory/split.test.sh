@@ -54,11 +54,13 @@ GOOD='{"verdict":"good","why":"w","size":"S","model":"opus","sensitive":[]}'
 ASK='{"verdict":"detail","why":"open choice","questions":["Which color? Blue."]}'
 scope() { printf 'Looked.\nSCOPE: %s\n' "$2" | f scope "$1@$T/hub"; }
 echo 20 > "$T/last"
-issue() { jq -n --argjson n "$1" --arg b "${2:-big}" '{number: $n, title: "t\($n)", body: $b, state: "OPEN", stateReason: "", labels: [{name: "factory-ready"}]}' > "$T/issues/$1"; }
+BIG=$'big\n\n## Acceptance criteria\nAC1 — It works\n- Then it shows\n\n## Testing\nx'
+SAME=$'## Acceptance criteria\nAC1 — It works\n- Then it shows'
+issue() { jq -n --argjson n "$1" --arg b "${2:-$BIG}" '{number: $n, title: "t\($n)", body: $b, state: "OPEN", stateReason: "", labels: [{name: "factory-ready"}]}' > "$T/issues/$1"; }
 set_issue() { jq "$2" "$T/issues/$1" > "$T/new" && mv "$T/new" "$T/issues/$1"; }
 take() { issue "$@"; f intake "GH-$1@$T/hub" >/dev/null; f claim --factory >/dev/null; scope "GH-$1" "$ASK" >/dev/null; }
 SPLIT='{"verdict":"split","why":"two steps","size":"L"}'
-plan() { local n=0 t; { echo Looked.; for t in "${@:2}"; do n=$((n + 1)); printf '# Part %s: %s\n## Context\nabout %s\n' "$n" "$t" "$t"; done; printf 'SCOPE: %s\n' "$SPLIT"; } | f scope "$1@$T/hub"; }
+plan() { local n=0 t; { echo Looked.; for t in "${@:2}"; do n=$((n + 1)); printf '# Part %s: %s\n## Context\nabout %s\n%s\n' "$n" "$t" "$t" "${CRITERIA-$SAME}"; done; printf 'SCOPE: %s\n' "$SPLIT"; } | f scope "$1@$T/hub"; }
 split() { f split "$1@$T/hub" 2>/dev/null; }
 next() { f claim --factory 2>/dev/null | cut -f1,3 | paste -sd' ' - | tr '\t' :; }
 stage() { cat "$H/stage/$1"; }
@@ -153,6 +155,26 @@ only; take 1; plan GH-1 a b >/dev/null; split GH-1 >/dev/null; set_issue 1 '.sta
 check "so does closing it" '[ "$(stage GH-1)$(stage GH-22)" = cancelledcancelled ]'
 only; take 1; plan GH-1 a b >/dev/null; split GH-1 >/dev/null; set_issue 21 '.state = "CLOSED"'; set_issue 22 '.state = "CLOSED" | .stateReason = "NOT_PLANNED"'; : > "$T/closed"; f intake >/dev/null
 check "a part the user dropped leaves closing the ticket to them" '[ "$(stage GH-1)" = "done" ] && [ ! -s "$T/closed" ] && grep -q "#22 as not planned" $H/runs/GH-1.json'
+
+echo "# only a split that asks for the same"
+asks() { only; issue 1 "$1"; f intake "GH-1@$T/hub" >/dev/null; f claim --factory >/dev/null; scope GH-1 "$ASK" >/dev/null; CRITERIA=$2; out=$(plan GH-1 a b); unset CRITERIA; }
+blocker() { jq -r '.blockers[0] | .blocker + " " + .fix' "$H/runs/GH-1.json"; }
+TWO=$'## Acceptance criteria\n- [ ] One thing.\n- [ ] Two  things\n\n## Notes\nn'
+asks "$TWO" $'## Acceptance criteria\nAC1 — one thing\nAC2 — two things\n## Testing\nnew'
+check "other numbering, case and spacing are the same criteria" '[ "$out" = "GH-1 split" ]'
+asks "$TWO" $'## Acceptance criteria\n- [ ] One thing.'
+check "a dropped one is asked about, and nothing is filed" '[ "$(stage GH-1)" = needs-you ] && blocker | grep -q "Left out or reworded: two things. Is that right" && ! split GH-1 >/dev/null && [ "$(cat $T/last)" = 20 ] && ! striking GH-1'
+check "the chef cannot answer it" 'grep -q "only the user" <<<"$(f resume GH-1 yes)"'
+f send GH-1 "yes, drop it" >/dev/null; f resume GH-1 >/dev/null; next >/dev/null; CRITERIA=$'## Acceptance criteria\n- [ ] One thing.'
+check "the user's answer settles that plan" '[ "$(plan GH-1 a b)" = "GH-1 split" ]'
+asks "$TWO" $'## Acceptance criteria\n- [ ] One thing.'; f send GH-1 "yes" >/dev/null; f resume GH-1 >/dev/null; next >/dev/null; CRITERIA=$'## Acceptance criteria\n- [ ] Two things'; plan GH-1 a b >/dev/null; unset CRITERIA
+check "but not a plan that drops something else" '[ "$(stage GH-1)" = needs-you ]'
+asks "$TWO" $'## Acceptance criteria\n- [ ] One thing.\n- [ ] Two things\n- [ ] Three things'
+check "so is an added one" 'blocker | grep -q "New: three things"'
+asks $'## Acceptance criteria\n### AC1 — one\n```\n# x\n```\n### AC2 — two\n## Notes' $'## Acceptance criteria\n### AC1 — one\n```\n# x\n```'
+check "criteria below their own headings and code are read too" 'blocker | grep -q "reworded: two"'
+asks "Just prose." "$TWO"
+check "a ticket without criteria is asked about" 'blocker | grep -q "no Acceptance criteria section"'
 
 echo "# what is not split"
 only; take 1

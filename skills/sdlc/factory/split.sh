@@ -2,7 +2,8 @@
 # A ticket too big for one PR becomes sub-issues that run one after the other, sourced by run.sh. The deep pass plans the
 # parts, `split KEY@DIR` files them, and they run on the approval of the ticket they came from: cancel or close that one
 # and the parts still queued go too. Once every part is done the ticket is closed. The plan is on disk before the first
-# issue is filed, so a cut-off split goes on where it stopped. A part is never split again.
+# issue is filed, so a cut-off split goes on where it stopped. A part is never split again. Parts whose acceptance criteria
+# are, line for line, those of the ticket need no question; any other plan is asked about, and the user's answer settles it.
 PARTS_MAX=8
 PART_LABEL=factory-part
 TAKEN_BACK='was cancelled or closed'
@@ -23,8 +24,36 @@ look_again_instead() {
   jq '.verdict = "detail" | .why = "the look before this one wanted to split it"' "$path" > "$path.tmp" && mv "$path.tmp" "$path"
 }
 
+criteria() {
+  tr -d '\r' | awk '
+    /^[[:space:]]*```/ { fenced = !fenced }
+    !fenced && /^#+ / { level = index($0, " ") - 1; if (inside && level <= own) inside = 0 }
+    !inside && !fenced && tolower($0) ~ /^[#* ]*acceptance criteria[:* ]*$/ { inside = 1; own = ($0 ~ /^#/) ? level : 7; next }
+    inside { print }' | sed -E 's/\*\*//g; s/^[[:space:]#>*+-]*//; s/^[0-9]+[.)][[:space:]]+//; s/^\[[ xX]\][[:space:]]*//; s/^AC-?[0-9]+[^[:alnum:]]*//; s/[[:space:]]+/ /g; s/[ .]+$//' \
+    | tr '[:upper:]' '[:lower:]' | grep . | sort -u
+}
+
+short_list() { head -5 | cut -c1-160 | paste -sd';' - | sed 's/;/; /g'; }
+
+changed_criteria() {
+  local before after lost added part
+  before=$(without_section /dev/null | criteria)
+  after=$(for part in "$1"/*.md; do criteria < "$part"; done | sort -u)
+  [ -n "$before" ] || { echo "The ticket has no Acceptance criteria section to compare the parts with. The parts ask for: $(short_list <<<"$after")"; return; }
+  lost=$(comm -23 <(echo "$before") <(echo "$after")) added=$(comm -13 <(echo "$before") <(echo "$after"))
+  [ -z "$lost" ] || echo "Left out or reworded: $(short_list <<<"$lost")."
+  [ -z "$added" ] || echo "New: $(short_list <<<"$added")."
+}
+
+answered_since_asked() {
+  local path
+  path="$(scope_path "$1" "$2").json"
+  jq -e --arg d "$2" --arg sum "$3" '.dir == $d and .asked_split == $sum' "$path" >/dev/null 2>&1 \
+    && jq -es --arg k "$1" --arg d "$2" --argjson at "$(jq .at "$path")" 'any(.[]; .key == $k and .dir == $d and .from == "user" and .at > $at)' "$H/messages.jsonl" >/dev/null
+}
+
 plan_split() {
-  local key=$1 dir=$2 deep=$3 verdict=$4 parts why='' count body n titles=''
+  local key=$1 dir=$2 deep=$3 verdict=$4 parts why='' count body n titles='' change='' sum=''
   parts=$(parts_dir "$key" "$dir")
   rm -rf "${parts:?}"
   mkdir -p "$parts"
@@ -34,9 +63,15 @@ plan_split() {
   elif [[ $key != GH-* ]]; then why="only GitHub tickets are split by the factory"
   elif [ "$count" -lt 2 ] || [ "$count" -gt $PARTS_MAX ]; then why="it would take $count parts, and the factory files 2 to $PARTS_MAX"
   elif ! body=$(gh issue view "${key#GH-}" --repo "$(origin_repo "$dir")" --json body --jq .body 2>/dev/null); then why="the issue could not be read"
-  elif grep -qF "$PART" <<<"$body"; then why="it is itself a part of a bigger ticket"; fi
+  elif grep -qF "$PART" <<<"$body"; then why="it is itself a part of a bigger ticket"
+  else
+    change=$(changed_criteria "$parts" <<<"$body" | paste -sd' ' -)
+    sum=$(cksum <<<"$change" | cut -d' ' -f1)
+    if [ -z "$change" ] || answered_since_asked "$key" "$dir" "$sum"; then change=''; else why="the parts do not ask for exactly what the ticket does"; fi
+  fi
   for ((n = 1; n <= count; n++)); do titles+=" $n. $(head -1 "$parts/$n.md")"; done
-  jq -c --arg why "$why" --arg titles "$titles" '.questions = ["Too big for one PR." + (if $titles == "" then " How should it be split?" else " Proposed parts:" + $titles end)]
+  jq -c --arg why "$why" --arg titles "$titles" --arg change "$change" --arg sum "$sum" '.questions = ["Too big for one PR." + (if $titles == "" then " How should it be split?" else " Proposed parts:" + $titles end) + (if $change == "" then "" else " " + $change + " Is that right?" end)]
+      | (if $change == "" then . else .asked_split = $sum end)
       | if $why == "" then . else .verdict = "detail" | .why = "too big for one PR, and not split: " + $why end' <<<"$verdict"
 }
 
