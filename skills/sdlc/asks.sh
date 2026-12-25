@@ -22,6 +22,7 @@
 #   asks.sh settle [--dir D]                            → asks GitHub, and marks `settled` each open approval of this repo, in any ledger, whose
 #       actions are all merge or push and whose targets are all PRs that are merged or closed. Lists leave settled asks out; `check` and `limits` still read them, so settling
 #       never changes a verdict. A PR that can't be read keeps its ask open; `meet` and `unmeet` open a settled ask again
+#   Writers take turns through <ledger>.json.lock. After 3 s the user's ask goes in without it, while settle skips that ledger until next time
 #   asks.sh check <action> <target> [--sha S] [--factory KEY] → every open ask, in any ledger, that names the action and covers the target;
 #       exit 1 when a prohibition matches that no `allow` covers or a condition is unmet for that target (or was met at another sha than S); none = nothing governs
 #   asks.sh limits <owner/repo> → ids of the open asks, in any ledger, that limit pushing, publishing or merging anywhere in it (exit 0), else none (exit 1)
@@ -56,8 +57,22 @@ ledger=$(printf '%s' "${ledger:-default}" | tr -c 'A-Za-z0-9._-' '-')
 file="$home/$ledger.json"
 
 save() { local tmp; tmp=$(mktemp "$home/.tmp.XXXXXX") && cat > "$tmp" && mv "$tmp" "$file"; }
+locked=''
+unlock() { [ -z "$locked" ] || rmdir "$locked" 2>/dev/null; locked=''; }
+trap unlock EXIT
+lock() {
+  local tries=30
+  [ -w "$home" ] || return 1
+  until mkdir "$file.lock" 2>/dev/null; do
+    [ -z "$(find "$file.lock" -maxdepth 0 -mmin +1 2>/dev/null)" ] || { rmdir "$file.lock" 2>/dev/null && continue; }
+    [ $((tries -= 1)) -gt 0 ] || return 1
+    sleep 0.1
+  done
+  locked="$file.lock"
+}
 load() { [ -f "$file" ] && cat "$file" || jq -n --arg l "$ledger" --arg r "$repo" '{ledger:$l, repo:(if $r == "" then null else $r end), asks:[]}'; }
 need_open() {
+  lock
   jq -e --arg id "$1" '.asks[] | select(.id == $id and (.status | IN("open", "settled")))' "$file" >/dev/null 2>&1 \
     || { echo "asks.sh: no open ask $1 in ledger $ledger" >&2; exit 1; }
 }
@@ -77,6 +92,7 @@ case "$cmd" in
       and (.kind | IN("goal", "constraint", "approval", "prohibition", "preference")))' 2>/dev/null) \
       || { echo "asks.sh add: stdin must be a JSON object with words and kind (goal|constraint|approval|prohibition|preference)" >&2; exit 2; }
     mkdir -p "$home"
+    lock
     out=$(load | jq --argjson a "$ask" --arg at "$(now)" --arg r "$repo" '
       (.asks | map(.id | ltrimstr("A") | tonumber) | max // 0) as $n
       | .asks += [{id: "A\($n + 1)", words: $a.words, kind: $a.kind, source: ($a.source // null),
@@ -158,12 +174,14 @@ case "$cmd" in
       case "$state" in MERGED|CLOSED) ended=$(jq -c --arg pr "$pr" --arg s "$state" '. + {($pr): ($s | ascii_downcase)}' <<<"$ended") ;; esac
     done < <(for file in "$home"/*.json; do [ ! -f "$file" ] || jq -r --arg r "$repo" "$approvals"'.asks[] | select(on_prs) | .targets[]' "$file" 2>/dev/null; done | sort -u)
     for file in "$home"/*.json; do
-      [ -f "$file" ] || continue
+      [ -f "$file" ] && lock || continue
+      seen=$(cat "$file")
       out=$(jq --arg r "$repo" --argjson ended "$ended" --arg at "$at" "$approvals"'
         def over: on_prs and all(.targets[]; $ended[.] != null);
         if any(.asks[]; over) then .asks |= map(if over then .status = "settled" | .updated_at = $at
-          | .evidence = (.targets | map("\(.) \($ended[.])") | join(", ")) else . end) else empty end' "$file" 2>/dev/null) || continue
-      [ -z "$out" ] || { save <<<"$out" && jq -r --arg at "$at" '.ledger as $l | .asks[] | select(.status == "settled" and .updated_at == $at) | "\(.id) settled [\($l)]: \(.evidence)"' "$file"; }
+          | .evidence = (.targets | map("\(.) \($ended[.])") | join(", ")) else . end) else empty end' <<<"$seen" 2>/dev/null)
+      [ -z "$out" ] || [ "$(cat "$file")" != "$seen" ] || { save <<<"$out" && jq -r --arg at "$at" '.ledger as $l | .asks[] | select(.status == "settled" and .updated_at == $at) | "\(.id) settled [\($l)]: \(.evidence)"' <<<"$out"; }
+      unlock
     done
     ;;
   check)

@@ -252,6 +252,32 @@ acting() { jq -cn --argjson a "$1" --arg t "$R1#1" '{words: "Merge #1 and then \
 more=$(acting '["merge","release"]') any=$(acting '["*"]') none=$(acting '[]') pushes=$(acting '["push","merge"]')
 settle >/dev/null
 check "an approval of anything beyond the merge or push outlives its PR" '[ "$(st $more $any $none)" = open ] && [ "$(st $pushes)" = settled ]'
+
+echo "# asks.sh when two write at once"
+mkdir -p "$T/racing"
+cat > "$T/racing/jq" <<'EOF'
+#!/usr/bin/env bash
+PATH=${PATH#"$T/racing:"}
+jq "$@"; code=$?
+case "$*" in *"def over:"*) echo '{"words":"never lose this","kind":"prohibition"}' | bash "$ASKS" add >"$T/racing/id" ;; esac
+exit $code
+EOF
+chmod +x "$T/racing/jq"
+export ASKS
+late=$(acting '["merge"]')
+PATH="$T/racing:$T/settle:$PATH" bash "$ASKS" settle >/dev/null
+check "an ask added while settle works is kept" '[ -s $T/racing/id ] && [ "$(st "$(cat $T/racing/id)")" = open ]'
+check "and the next settle catches up" 'settle | grep -q "^$late settled"'
+count=$(jq '.asks | length' "$LEDGER") writers=()
+for n in 1 2 3 4 5 6 7 8; do ask_for goal "[\"$R1#$n\"]" & writers+=($!); done
+wait "${writers[@]}"
+check "asks added side by side are all kept" '[ "$(jq ".asks | length" $LEDGER)" = $((count + 8)) ] && [ ! -e $LEDGER.lock ]'
+late=$(acting '["merge"]')
+mkdir "$LEDGER.lock"; SECONDS=0
+check "settle leaves a ledger someone else is writing" '[ -z "$(settle)" ] && [ "$(st $late)" = open ]'
+check "but a user's ask goes in all the same, and soon" 'held=$(acting "[\"merge\"]") && [ "$(st $held)" = open ] && [ $SECONDS -lt 15 ] && [ -d $LEDGER.lock ]'
+touch -t 202001010000 "$LEDGER.lock"
+check "a lock left by a crash is cleared" 'settle | grep -q "^$late settled" && [ ! -e $LEDGER.lock ]'
 check "Claude Code settles in the background, beside the asks hook" 'jq -e ".hooks.SessionStart[0].hooks | any(.[]; .async == true and (.command | test(\"asks.sh.* settle\")))" $PLUGIN/hooks/hooks.json >/dev/null'
 export SDLC_KIT_HOME="$main_kit"
 
