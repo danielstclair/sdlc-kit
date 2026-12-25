@@ -591,7 +591,7 @@ footer .wrap { display: flex; justify-content: space-between; gap: 16px; flex-wr
       <div class="guard"><span class="ok">✓</span><span><b>Looks deeper</b> into an unclear ticket, and asks you only what you alone can decide</span></div>
       <div class="guard"><span class="ok">✓</span><span><b>Splits</b> a GitHub ticket too big for one PR into sub-issues of about 300 changed lines each</span></div>
       <div class="guard"><span class="ok">✓</span><span><b>Keeps the order</b>: a GitHub ticket waits until the issues that block it are closed</span></div>
-      <div class="guard"><span class="ok">✓</span><span><b>Merges only if you say so</b> with <code>/sdlc merge on</code>, after GitHub's checks or your repo's own checks pass</span></div>
+      <div class="guard"><span class="ok">✓</span><span><b>Merges only if you say so</b>, for one run or for all with <code>/sdlc merge on</code>, after GitHub's checks or your repo's own checks pass</span></div>
       <div class="guard"><span class="ok">✓</span><span><b>Stops itself</b> after three tickets in a row need you</span></div>
     </div>
     <p class="muted" style="font-size:14px;margin-top:14px"><code>/sdlc pick</code> fills its queue: it checks open tickets against the code and labels the ones you choose. <a href="guide/factory.html#background">Set it up</a></p>
@@ -623,9 +623,9 @@ footer .wrap { display: flex; justify-content: space-between; gap: 16px; flex-wr
     <p class="lede">A guard hook watches every factory run and every <code>/sdlc chain</code> run. It enforces your repo's own <code>.claude/settings.json</code> rules and logs every command it blocks. In <code>agent-team --away</code> it also blocks pushes and new PRs. In Claude Code these guards belong to the session that started the run: another session in the same repo can push, open and release PRs as normal. Only a factory run's own ticket branch stays guarded for every session.</p>
     <div class="guards reveal">
       <div class="guard"><span class="x">✕</span><span>Never <b>merges</b> unless you ask, or switch it on for the factory with <code>/sdlc merge on</code></span></div>
-      <div class="guard"><span class="x">✕</span><span>No <b>rebases</b> or <b>force pushes</b>. It merges the base branch instead</span></div>
+      <div class="guard"><span class="x">✕</span><span>No <b>force pushes</b> or <b>rebases</b>: it merges the base branch instead. Away factory runs may rebase their own branch, unless you set <code>/guards strict</code></span></div>
       <div class="guard"><span class="x">✕</span><span>No pushes to <b>main</b>, <b>master</b> or <b>dev</b></span></div>
-      <div class="guard"><span class="x">✕</span><span>No edits to <b>.env*</b> or CI workflows unless the ticket points at them</span></div>
+      <div class="guard"><span class="x">✕</span><span>No edits to <b>.env*</b> or CI workflows unless the ticket points at them. Away factory runs may edit CI workflows, unless you set <code>/guards strict</code></span></div>
       <div class="guard"><span class="x">✕</span><span>Proofs never touch <b>production</b>; QA deploys need the repo's or your permission</span></div>
       <div class="guard"><span class="x">✕</span><span>Switch on the <b>review</b> guard and no session merges to the default or a protected branch without a review of the current change</span></div>
       <div class="guard"><span class="ok">✓</span><span>An <b>asks ledger</b> keeps your instructions word for word and checks their conditions before a merge or release</span></div>
