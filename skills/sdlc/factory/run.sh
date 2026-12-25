@@ -205,7 +205,7 @@ claim() {
     local m=$1; [ "$m" -gt 3 ] && m=3; [ "$m" -lt 1 ] && m=1
     echo "$m" > "$H/max"
   fi
-  [ -z "$chef" ] || { find_blockers; look_at_comments_again; pick_backlog; }
+  [ -z "$chef" ] || { find_blockers; look_at_comments_again; [ "$(mode)" = on ] || return; pick_backlog; }
   lock
   local key stage owner running next
   for key in $(cut -f1 "$H/queue"); do
@@ -222,7 +222,7 @@ claim() {
     if unclear "$key"; then next=$(deep_notes "$key"); merge_run "$key" '.continue = null'
     elif [ "$(run_field "$key" continue)" = true ]; then next=$(go_on "$key")
     elif needs_scoping "$key"; then next=$(scoped "$key"); fi
-    merge_run "$key" '(if .continue then {continue, pass, reviews, handoff: {pr: $pr}} else {} end)
+    merge_run "$key" '(if .continue then {continue, pass, reviews} else {} end) + (if $pr == "" then {} else {handoff: {pr: $pr}} end)
       + {started: now, owner: (if $o == "" then null else ($o | tonumber) end), session: (if $s == "" then null else $s end)}' \
       --arg o "$owner" --arg s "${CLAUDE_CODE_SESSION_ID:-}" --arg pr "$(pr_of "$key")"
     disarm "$key"

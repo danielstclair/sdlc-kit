@@ -84,7 +84,7 @@ look_at_comments_again() {
     [ "$(run_field "$key" continue)" != true ] && { has_work "$key" || [ "$(scoped "$key")" != scope ]; } || continue
     own_issue "$key" "$(dir_of "$key")"
     [ $? = 1 ] || continue
-    if has_work "$key"; then stop_for_user "$key" "$NOT_ALONE" >/dev/null
+    if has_work "$key"; then stop_for_user "$key" "$NOT_ALONE" >&2
     else rm -f "$(scope_path "$key" "$(dir_of "$key")")".{json,md}; fi
   done
 }
@@ -112,9 +112,9 @@ candidates() {
   local dir=$1 issues listed key updated verdict
   issues=$(own_issues "$dir") || return 1
   listed=$(open_tickets "$dir" unlabelled) || return 1
-  { echo "$listed"; jq -r '.[] | select(.follow_up and (.labelled | not)).key' <<<"$issues"; } | awk 'NF && !seen[$0]++' | while read -r key; do
-    updated=$(jq -r --arg k "$key" '.[] | select(.key == $k).updated' <<<"$issues")
-    [ -n "$updated" ] && ! seen "$key" "$dir" || continue
+  { echo "$listed"; jq -r '.[] | select(.follow_up).key' <<<"$issues"; } | awk 'NF && !seen[$0]++' | while read -r key; do
+    updated=$(jq -r --arg k "$key" '.[] | select(.key == $k and (.labelled | not)).updated' <<<"$issues")
+    [ -n "$updated" ] && ! seen "$key" "$dir" && [ ! -e "$dir/.claude/worktrees/$key" ] || continue
     verdict="$(scope_path "$key" "$dir").json"
     ! jq -e --argjson updated "$updated" '(.why_asked != null or .verdict != "good") and .at >= $updated' "$verdict" >/dev/null 2>&1 || continue
     echo "$key"
@@ -147,7 +147,7 @@ only_the_user() {
 
 ask_user() {
   local key=$1 dir=$2 why=$3 path
-  ! has_work "$key" || { stop_for_user "$key" "$why"; return; }
+  ! has_work "$key" || { stop_for_user "$key" "$why$(jq -r '.questions // [] | map(" " + .) | add // ""' "$(scope_path "$key" "$dir").json")"; return; }
   path="$(scope_path "$key" "$dir").json"
   jq --arg why "$why" '.asked = true | .why_asked = $why' "$path" > "$path.tmp" && mv "$path.tmp" "$path"
   drop_auto "$key"
@@ -165,7 +165,7 @@ questions() {
 ask_again() {
   local file
   for file in "$H/scope"/GH-*.json; do
-    [ ! -f "$file" ] || ! jq -e --arg d "$1" '.dir == $d and .why_asked != null' "$file" >/dev/null || { jq '.asked = true' "$file" > "$file.tmp" && mv "$file.tmp" "$file"; }
+    [ ! -f "$file" ] || ! jq -e --arg d "$1" '.dir == $d and .why_asked != null' "$file" >/dev/null || seen "$(jq -r .key "$file")" "$1" || { jq '.asked = true' "$file" > "$file.tmp" && mv "$file.tmp" "$file"; }
   done
 }
 

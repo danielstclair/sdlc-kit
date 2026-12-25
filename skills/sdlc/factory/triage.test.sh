@@ -178,6 +178,22 @@ only; issue 1; taken >/dev/null; scoped GH-1 '{"verdict":"stale","why":"done"}' 
 printf 'GH-1\t%s\tb1\n' "$T/other" > "$H/queue"; taken >/dev/null
 check "a question stays when another repo runs the same number" 'asked GH-1'
 
+work="$T/hub/.claude/worktrees/GH-1"; mkdir -p "$work"
+only; issue 1
+check "an issue somebody already works on here is left alone" '[ -z "$(taken)" ]'
+begun() { rmdir "$work"; only; issue 1; taken >/dev/null; mkdir "$work"; }
+begun; touch "$T/offline"; scoped GH-1 >/dev/null 2>&1; rm "$T/offline"
+check "one with work stays queued when GitHub does not answer" 'queued GH-1 && [ -f $H/auto/GH-1 ] && [ "$(cat $H/stage/GH-1)" = queued ]'
+begun; scoped GH-1 '{"verdict":"detail","why":"unclear","questions":["Which color?"]}' >/dev/null
+check "and stops with its questions when only the user can go on" 'queued GH-1 && [ "$(cat $H/stage/GH-1)" = needs-you ] && f status | grep -q "Which color" && ! asked GH-1'
+rm -r "$work"
+only; issue 1; taken >/dev/null; scoped GH-1 >/dev/null; jq '.pass = {pr: "https://github.com/org/hub/pull/5"} | .owner = 99999999' "$H/runs/GH-1.json" > "$T/r"; cp "$T/r" "$H/runs/GH-1.json"
+rm -f "$H"/scope/GH-1.*; taken >/dev/null; touch "$T/offline"; scoped GH-1 >/dev/null 2>&1; rm "$T/offline"
+check "so does one with only a PR" 'queued GH-1'
+MAX=3 only; for n in 1 2 3 4; do issue $n; done; taken >/dev/null
+for n in 1 2 3; do scoped GH-$n >/dev/null; jq '.pass = {pr: "https://github.com/org/hub/pull/5"} | .owner = 99999999' "$H/runs/GH-$n.json" > "$T/r"; cp "$T/r" "$H/runs/GH-$n.json"; issue $n '{"comments":["stranger"]}'; done
+check "a factory that starts draining takes nothing new" '[ -z "$(taken)" ] && [ "$(cat $H/mode)" = draining ] && ! queued GH-4'
+
 echo "# switching it off"
 MAX=1 only; issue 1; issue 2; taken >/dev/null
 f triage off "$T/hub" >/dev/null
@@ -211,6 +227,15 @@ for cmd in "bash $RUN triage on" 'bash $RUN triage on' "gh issue create --title 
   check "denies: $cmd" 'g "$cmd"'
 done
 printf '%s\n' "$T/hub/.git" s1 > "$SDLC_GUARD_DIR/factory-GH-1.run"
+git clone -q "$T/hub" "$T/third" 2>/dev/null; git -C "$T/third" remote set-url origin git@github.com:org/third.git
+touch "$SDLC_GUARD_DIR/GH-3.unattended"; printf '%s\n' "$T/third/.git" s1 > "$SDLC_GUARD_DIR/factory-GH-3.run"
+for cmd in 'gh issue create --repo "$REPO" --title x' 'gh issue create --repo "${REPO}" --title x' 'gh api "repos/${REPO}/issues" -f title=x'; do
+  check "denies a repo it cannot read: $cmd" 'g "$cmd" "$T/third" s1'
+done
+mv "$H/triage" "$T/triage"; echo /nonexistent > "$H/triage"
+check "a repo that is gone denies nothing" '! g "gh issue create --title x" "$T/third" s1'
+mv "$T/triage" "$H/triage"
+rm "$SDLC_GUARD_DIR"/{GH-3.unattended,factory-GH-3.run}
 check "denies it from another folder" 'g "gh issue create --repo org/hub --title x" "$T" s1'
 printf '%s\n' "$T/hub/.git" > "$SDLC_GUARD_DIR/factory-GH-1.run"
 check "allows one through the API of another repo" '! g "gh api repos/org/elsewhere/issues -f title=x"'
