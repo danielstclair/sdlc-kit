@@ -6,3 +6,4 @@
 ### Changed
 
 - An unattended run resolves a merge conflict with the base branch when both changes can stand, then tests and reviews the result again. It stops only when they can't.
+- The expediter names every search that failed, and what it leaves unchecked, instead of treating it as no match. The factory shows it next to the number of findings.
