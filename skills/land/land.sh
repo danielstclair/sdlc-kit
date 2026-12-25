@@ -45,7 +45,7 @@ send_back() {
 checkout_of() {
   local path
   path=$(git -C "$1" worktree list --porcelain | awk -v ref="branch refs/heads/$2" '/^worktree /{path = substr($0, 10)} $0 == ref {print path}')
-  [ ! -d "$path" ] || echo "$path"
+  [ ! -e "$path/.git" ] || echo "$path"
 }
 
 ask_open() { bash "$ASKS" list --json --dir "$(field main)" | jq -e --arg id "$(field ask)" 'any(.[]; .id == $id)' >/dev/null; }
@@ -86,7 +86,7 @@ undo_half_start() {
   [ -f "$state" ] && [ -n "$(field starting)" ] || return 0
   local dir
   dir=$(field dir)
-  if grep -q "^locked" <<<"$(registered)"; then git -C "$main" worktree remove --force --force "$dir" >&2; fi
+  if grep -qx "locked initializing" <<<"$(registered)"; then git -C "$main" worktree remove --force --force "$dir" >&2; fi
 }
 
 make_checkout() {
@@ -97,10 +97,10 @@ make_checkout() {
   git -C "$main" show-ref -q --verify "refs/heads/$branch" || git -C "$main" branch -q "$branch" "$3" || refuse "cannot create $branch"
   jq -n --argjson was "${before:-null}" --arg n "$n" --arg dir "$dir" --arg main "$main" --arg branch "$branch" \
     '{round: 0, findings: [], low: []} + $was + {pr: $n, dir: $dir, main: $main, branch: $branch, made: true, new: true, starting: true}' | save
-  [ -d "$dir" ] || ! grep -qxF "branch refs/heads/$branch" <<<"$(registered)" || git -C "$main" worktree remove --force --force "$dir" >&2
   rmdir "$dir" 2>/dev/null
+  [ -d "$dir" ] || ! grep -qxF "branch refs/heads/$branch" <<<"$(registered)" || git -C "$main" worktree remove --force --force "$dir" >&2
   [ ! -d "$dir" ] || { restore; refuse "cannot check out $branch: $dir exists"; }
-  git -C "$main" worktree add -q "$dir" "$branch" >&2 || { git -C "$main" worktree remove --force --force "$dir" >&2; restore; refuse "cannot check out $branch"; }
+  LC_ALL=C git -C "$main" worktree add -q "$dir" "$branch" >&2 || { git -C "$main" worktree remove --force --force "$dir" >&2; restore; refuse "cannot check out $branch"; }
 }
 
 restore() { if [ -n "$before" ]; then save <<<"$before"; else rm -f "$state"; fi; }

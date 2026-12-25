@@ -188,10 +188,15 @@ start 18 >/dev/null; stop_it 18; app worktree remove "$(wt 18)"; die_during_add 
 check "a stopped one that dies while it starts over is not reported as stopped" 'out=$(land report) && grep -q "^#18 not started" <<<"$out" && ! grep -q "^#18 stopped" <<<"$out" && ! grep -A3 "^#18" <<<"$out" | grep -q "to merge it anyway"'
 mkdir -p "$T/app/.claude/worktrees/b22"; pr 22
 check "an empty folder is no obstacle" '[ "$(start 22 | jq -r .next)" = review ]'
+start 22 >/dev/null; stop_it 22; rm -rf "$(wt 22)"; mkdir "$(wt 22)"; before=$(app rev-parse main)
+check "nor one git still knows as the checkout, and main stays where it was" '[ "$(start 22 | jq -r .next)" = review ] && [ "$(app rev-parse main)" = "$before" ] && [ "$(git -C "$(wt 22)" rev-parse --abbrev-ref HEAD)" = b22 ]'
+pr 23; start 23 >/dev/null; land report >/dev/null; f="$SDLC_KIT_HOME/land/org_app_23.json"; jq '.starting = true' "$f" > "$T/s" && cp "$T/s" "$f"
+echo wip > "$(wt 23)/wip"; app worktree lock --reason mine "$(wt 23)"; start 23 >/dev/null 2>&1
+check "a checkout the user locked is not taken away" '[ -f "$(wt 23)/wip" ]'
 pr 19; app branch -q b19 origin/b19; app worktree add -q "$T/t19" b19; echo wip > "$T/t19/wip"; git -C "$T/t19" add -A; git -C "$T/t19" commit -qm wip; app worktree remove "$T/t19"
 die_during_add 19
 check "it does not take the user's own unpushed commits for its own" 'grep -q "^stop: .*commits that are not on the PR" <<<"$(start 19)"'
-pr 20; start 20 >/dev/null; app worktree lock --reason initialisiere "$(wt 20)"; rm "$(wt 20)/f20"
+pr 20; start 20 >/dev/null; app worktree lock --reason initializing "$(wt 20)"; rm "$(wt 20)/f20"
 jq '.starting = true' "$SDLC_KIT_HOME/land/org_app_20.json" > "$T/s" && cp "$T/s" "$SDLC_KIT_HOME/land/org_app_20.json"
 check "a checkout cut off halfway is made again" '[ "$(start 20 | jq -r .next)" = review ] && [ -f "$(wt 20)/f20" ]'
 pr 21; printf '#!/bin/sh\nexit 1\n' > "$T/hooks/post-checkout"; app config core.hooksPath "$T/hooks"; start 21 > "$T/out"; app config --unset core.hooksPath
