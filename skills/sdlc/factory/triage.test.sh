@@ -31,7 +31,7 @@ case "$*" in
   *issueOrPullRequest*) echo '{"data":{"repository":{"r1":{"number":1,"state":"OPEN"}}}}' ;;
   "issue list"*--search*) all | jq 'map(select(.state == "OPEN" and .card and (.labels | index("factory-ready") | not)) | {number, createdAt: .number})' | jq -r "$filter" ;;
   "issue list"*) all | jq 'map(select(.state == "OPEN" and (.labels | index("factory-ready"))) | {number, createdAt: .number})' | jq -r "$filter" ;;
-  "issue view"*) jq '{state, stateReason: "", updatedAt, labels: (.labels | map({name: .}))}' "$T/issues/$3" | jq -r "$filter" ;;
+  "issue view"*) jq '{state, stateReason: "", updatedAt, labels: (.labels | map({name: .})), author: {login: .author}, comments: (.comments | map({author: {login: .}}))}' "$T/issues/$3" | jq -r "$filter" ;;
   "pr view"*) echo '{"state":"OPEN","isDraft":false}' | jq -r "$filter" ;;
   "pr checks"*) echo "no checks reported" >&2; exit 1 ;;
 esac
@@ -88,11 +88,17 @@ out=$(scoped GH-1)
 check "a small clear one gets its cook, whose brief says nobody approved it" 'grep -q "^GH-1 good: cook" <<<"$out" && grep -q "^Nobody read this ticket" "$(cut -f2 <<<"$out")"'
 only; issue 1 '{"labels":["factory-ready"]}'; f intake >/dev/null; taken >/dev/null
 check "a labelled one has no such line" '! grep -q "^Nobody read" "$(scoped GH-1 | cut -f2)"'
-for case in '{"verdict":"detail","why":"unclear"}' '{"verdict":"stale","why":"done"}' "${GOOD/\"S\"/\"L\"}" "${GOOD/\[\]/[\"auth\"]}" '{"verdict":"good","why":"w","size":"S"}'; do
+for case in '{"verdict":"detail","why":"unclear"}' '{"verdict":"stale","why":"done"}' "${GOOD/\"S\"/\"L\"}" "${GOOD/\[\]/[\"auth\"]}" "${GOOD/\[\]/[{\"area\":\"auth\"\}]}" '{"verdict":"good","why":"w","size":"S"}'; do
   only; issue 1; taken >/dev/null
   out=$(scoped GH-1 "$case")
   check "asks, without a strike: $case" 'grep -q "^GH-1 not taken, asked you: " <<<"$out" && ! queued GH-1 && [ ! -e $H/strikes ] && [ ! -e $T/guard/GH-1.unattended ] && [ ! -s $H/history.jsonl ] && asked GH-1'
 done
+only; issue 1; taken >/dev/null; issue 1 '{"comments":["stranger"]}'
+check "nor when somebody else commented meanwhile" 'grep -q "^GH-1 not taken, asked you: somebody else" <<<"$(scoped GH-1)"'
+only; issue 1; taken >/dev/null; f cancel GH-1 >/dev/null; scoped GH-1 "${GOOD/\[\]/[\"auth\"]}" >/dev/null; f retry GH-1 >/dev/null
+check "a verdict that came while it was cancelled is no way around it" '[ "$(taken)" = GH-1:scope ]'
+only; issue 1; taken >/dev/null; f send GH-1 "use blue" >/dev/null; scoped GH-1 '{"verdict":"stale","why":"done"}' >/dev/null
+check "no message is left waiting for a ticket that is gone" '! f status | grep -q "^unanswered"'
 only; issue 1; printf '# Brief: x\nSCOPE: %s\n' "$GOOD" | f scope "GH-1@$T/hub" >/dev/null
 check "an earlier verdict from pick does not skip the gate" '[ "$(taken)" = GH-1:scope ]'
 
@@ -101,12 +107,17 @@ only; issue 1; taken >/dev/null; scoped GH-1 "${GOOD/\[\]/[\"auth\"]}" >/dev/nul
 check "one that was asked is not taken again" '[ -z "$(taken)" ] && asked GH-1 "touches auth"'
 issue 1 '{"labels":["factory-ready"]}'; f intake >/dev/null
 check "labelling it is the approval, with the brief it has" 'grep -q "^GH-1:cook" <<<"$(taken)" && ! asked GH-1'
+only; issue 1; taken >/dev/null; scoped GH-1 '{"verdict":"stale","why":"done"}' >/dev/null
+issue 1 '{"updatedAt":"2099-01-01T00:00:00Z","comments":["stranger"]}'
+check "somebody else's comment is no answer" '[ -z "$(taken)" ] && asked GH-1 done'
+issue 1 '{"labels":["factory-ready"]}'; f intake >/dev/null
+check "labelling an outdated one runs it anyway" 'grep -q "^GH-1:cook" <<<"$(taken)"'
 only; issue 1; taken >/dev/null; scoped GH-1 '{"verdict":"detail","why":"unclear"}' >/dev/null
 issue 1 '{"updatedAt":"2099-01-01T00:00:00Z"}'
 check "an answer in the issue has it scoped again" '[ "$(taken)" = GH-1:scope ]'
 MAX=3 only; for n in 1 2 3 4 5 6 7; do issue $n; done
 for _ in 1 2 3; do for key in $(taken | tr ' ' '\n' | cut -d: -f1); do scoped "$key" '{"verdict":"detail","why":"unclear"}' >/dev/null; done; done
-check "five open questions are enough" '[ -z "$(taken)" ] && [ "$(f status | grep -c "unclear")" -le 7 ] && [ "$(f status | grep -c "unclear")" -ge 5 ]'
+check "five open questions are enough" '[ -z "$(taken)" ] && [ "$(f status | grep -c "unclear")" = 5 ]'
 issue 1 '{"state":"CLOSED"}'; issue 2 '{"state":"CLOSED"}'; issue 3 '{"state":"CLOSED"}'
 taken >/dev/null
 check "closing one ends its question" '! asked GH-1 && asked GH-4'
@@ -127,7 +138,12 @@ for case in '["auth"]:touches auth' 'null:did not say'; do
   handoff '{"pr":"https://github.com/org/hub/pull/1","ci":"none","ticket":{"moved":true},"blockers":[]}'
   check "a finished PR waits for the user: ${case#*:}" 'grep -q "^waiting GH-1 .*${case#*:}" <<<"$(f merge)"'
 done
+echo 'EXPO: {"findings":[],"sensitive":[]}' | f expo GH-1 >/dev/null
+jq '.warnings = ["expo-stale: the PR diff changed after the expediter checked it"]' "$H/runs/GH-1.json" > "$T/r" && cp "$T/r" "$H/runs/GH-1.json"; echo ready > "$H/stage/GH-1"
+check "so does one that changed after the expediter read it" 'grep -q "^waiting GH-1 .*changed after the expediter" <<<"$(f merge)"'
 rm "$H/automerge"
+f resume GH-1 "blue" >/dev/null
+check "a cook that goes on is told too" 'grep -q "^Nobody read this ticket" "$(f claim --factory | cut -f4)"'
 f retry GH-1 >/dev/null
 check "a retry keeps the mark" '[ -f $H/auto/GH-1 ]'
 
@@ -135,16 +151,26 @@ echo "# switching it off"
 MAX=1 only; issue 1; issue 2; taken >/dev/null
 f triage off "$T/hub" >/dev/null
 check "a verdict that comes after starts no cook" 'scoped GH-1 | grep -q "not taken: auto-triage is off" && ! queued GH-1'
+only; issue 1; f triage on "$T/hub" >/dev/null; taken >/dev/null; scoped GH-1 >/dev/null
+jq '.handoff.pr = "https://github.com/org/hub/pull/1"' "$H/runs/GH-1.json" > "$T/r" && cp "$T/r" "$H/runs/GH-1.json"; echo queued > "$H/stage/GH-1"
+f triage off "$T/hub" >/dev/null
+check "one with a PR stays queued" 'queued GH-1 && [ -f $H/auto/GH-1 ]'
+issue 1 '{"labels":["factory-ready"]}'; f intake >/dev/null
+check "labelling a queued one approves it" 'queued GH-1 && [ ! -f $H/auto/GH-1 ]'
 f triage on "$T/hub" >/dev/null; f unwatch "$T/hub" >/dev/null
 check "unwatching the repo ends it too" '[ ! -s "$H/triage" ]'
 
 echo "# a run cannot feed it"
 echo "$T/hub" | tee "$H/triage" >> "$H/watch"
 touch "$SDLC_GUARD_DIR/GH-1.unattended"; printf '%s\n' "$T/hub/.git" > "$SDLC_GUARD_DIR/factory-GH-1.run"
-g() { jq -cn --arg c "$1" --arg d "${2:-$T/hub}" '{tool_name:"Bash",tool_input:{command:$c},cwd:$d,session_id:""}' | bash "$PLUGIN/skills/sdlc/guard.sh" | grep -q '"deny"'; }
+g() { jq -cn --arg c "$1" --arg d "${2:-$T/hub}" --arg s "${3:-}" '{tool_name:"Bash",tool_input:{command:$c},cwd:$d,session_id:$s}' | bash "$PLUGIN/skills/sdlc/guard.sh" | grep -q '"deny"'; }
 for cmd in "bash $RUN triage on" 'bash $RUN triage on' "gh issue create --title x --body y" "gh issue new -t x" 'gh api repos/$REPO/issues -f title=x' "gh issue edit 9 --remove-label follow-up-of-follow-up" "gh api -X DELETE repos/org/hub/issues/9/labels/review-follow-up"; do
   check "denies: $cmd" 'g "$cmd"'
 done
+printf '%s\n' "$T/hub/.git" s1 > "$SDLC_GUARD_DIR/factory-GH-1.run"
+check "denies it from another folder" 'g "gh issue create --repo org/hub --title x" "$T" s1'
+printf '%s\n' "$T/hub/.git" > "$SDLC_GUARD_DIR/factory-GH-1.run"
+check "allows one in a repo without auto-triage" '! g "gh issue create --repo org/elsewhere --title x"'
 for cmd in "bash $RUN triage off" "gh issue view 9" "gh issue comment 9 --body x" "gh issue list" "gh api repos/org/hub/issues" "bash /k/skills/deliver/follow-ups.sh file org/hub 9" "gh pr create --title 'gh issue create' --body x"; do
   check "allows: $cmd" '! g "$cmd"'
 done

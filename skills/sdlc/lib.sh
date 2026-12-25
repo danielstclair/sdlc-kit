@@ -93,10 +93,14 @@ repo_marker() {
   done < <(grep -lxF "$common" "${SDLC_GUARD_DIR:-/tmp/sdlc-guard}"/$2 2>/dev/null)
 }
 
+named_repos() {
+  grep -oE '(--repo[ =]|-R +|repos/|github\.com/)[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+' <<<"$1" | sed -E 's#^(--repo[ =]|-R +|repos/|github\.com/)##'
+}
+
 # The factory marker of the repo a gh command names, when the run is this session's and the cwd is some other repo.
 named_repo_marker() {
   local named marker owner url
-  named=$(grep -oE '(--repo[ =]|-R +|repos/|github\.com/)[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+' <<<"$1" | sed -E 's#^(--repo[ =]|-R +|repos/|github\.com/)##')
+  named=$(named_repos "$1")
   [ -n "$named" ] && [ -n "$2" ] || return 0
   for marker in "${SDLC_GUARD_DIR:-/tmp/sdlc-guard}"/factory-*.run; do
     [ -f "$marker" ] || continue

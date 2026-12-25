@@ -421,6 +421,7 @@ go_on() {
     jq -r 'if (.blockers // []) == [] then empty else "\n## What stopped it", (.blockers[] | "- \(.blocker)\(if .fix then " (fix: \(.fix))" else "" end)") end' "$H/runs/$key.json"
     printf '\n## Messages, oldest first\n'
     conversation "$key"
+    ! is_auto "$key" || not_approved
   } > "$notes"
   forget_messages "$key"
   [ -z "${CLAUDE_CODE_SESSION_ID:-}" ] || [ "$(run_field "$key" session)" != "$CLAUDE_CODE_SESSION_ID" ] || how="continue"
@@ -470,7 +471,7 @@ expo() {
   line=$(sed -n 's/^EXPO: *//p' | tail -1)
   printf '%s' "$line" | jq -e '.findings | type == "array"' >/dev/null 2>&1 || line='{"findings":[],"error":"expediter ended without an EXPO line"}'
   jq -c .findings <<<"$line" > "$H/expo/$key.json"
-  merge_run "$key" '. + {expo: {findings: ($e.findings | length), sensitive: $e.sensitive, error: $e.error, at: now}}' --argjson e "$line"
+  merge_run "$key" '. + {expo: {findings: ($e.findings | length), sensitive: ($e.sensitive | if type == "array" then map(tostring) else null end), error: $e.error, at: now}}' --argjson e "$line"
   if [ "$(run_field "$key" second_look)" = true ] && [ "$(jq '.findings | length' <<<"$line")" = 0 ]; then
     merge_run "$key" '.ended = now | if .expo.error then . else .warnings |= map(select(startswith("expo-stale") | not)) end'
     disarm "$key"
@@ -522,6 +523,7 @@ enqueue_as() {
     in_queue "$key" && { echo "skip $key: already queued (use retry)"; continue; }
     mark_auto "$key" "$dir"
     printf '%s\t%s\t%s\n' "$key" "$dir" "$batch" >> "$H/queue"
+    [ "$batch" != "$FACTORY" ] || is_auto "$key" || approve_asked "$key"
     rm -f "$H/runs/$key.json" "$H/expo/$key".*
     forget_messages "$key"
     forget_release "$key"
@@ -734,7 +736,7 @@ cook_line() { jq -r '"cook \(.model)" + (if .brief then "\t\(.brief)" else "" en
 scoped() {
   local good
   good=$(scope_of "$1" "$(dir_of "$1")" | jq -c 'select(.verdict == "good")')
-  if [ -n "$good" ]; then cook_line <<<"$good"; else echo scope; fi
+  if [ -n "$good" ] && { ! is_auto "$1" || [ -z "$(only_the_user "$(scope_path "$1" "$(dir_of "$1")").json")" ]; }; then cook_line <<<"$good"; else echo scope; fi
 }
 
 settle_scope_for_retry() {
@@ -753,7 +755,8 @@ read_verdict() {
   local line
   line=$(sed -n 's/^SCOPE: *//p' | tail -1)
   jq -ce 'select((.verdict | IN("good", "stale", "detail")) and (.why | type == "string"))
-    | .questions = [.questions // [] | if type == "array" then .[] else . end | if type == "object" then [.[] | tostring] | join(" ") else tostring end]' 2>/dev/null <<<"$line" \
+    | .questions = [.questions // [] | if type == "array" then .[] else . end | if type == "object" then [.[] | tostring] | join(" ") else tostring end]
+    | if .sensitive | type == "array" then .sensitive |= map(tostring) else . end' 2>/dev/null <<<"$line" \
     || echo '{"verdict":"detail","why":"the scoper gave no verdict","questions":[]}'
 }
 
@@ -777,9 +780,10 @@ scope() {
   if is_auto "$key" && claimed_from "$key" "$dir"; then
     if ! triages "$dir"; then drop_auto "$key"; write_state; echo "$key not taken: auto-triage is off"; return; fi
     why=$(only_the_user "$path.json")
+    [ -n "$why" ] || own_issue "$key" "$dir" || why="somebody else commented on it, or GitHub did not say who did"
     [ -z "$why" ] || { ask_user "$key" "$dir" "$why"; return; }
-    printf '\n## Not approved by hand\nNobody read this ticket before you. If the work turns out to touch auth, payments, data migrations, deleting data or CI workflows, that is a hard stop: its blocker starts with `sensitive:`.\n' >> "$path.md"
   fi
+  ! is_auto "$key" || [ ! -f "$path.md" ] || not_approved >> "$path.md"
   if [ "$(jq -r .verdict "$path.json")" != good ]; then
     echo "$key $(jq -r '"\(.verdict): \(.why)"' "$path.json")"
     ! claimed_from "$key" "$dir" || end_uncooked "$key" "$path.json"
@@ -896,7 +900,10 @@ intake() {
       for key in $(open_tickets "$dir" labelled); do found+=("$key@$dir"); done
     done < "$H/watch"
   fi
-  for arg in "${found[@]+"${found[@]}"}"; do seen "${arg%%@*}" "${arg#*@}" || fresh+=("$arg"); done
+  for arg in "${found[@]+"${found[@]}"}"; do
+    [ "$(dir_of "${arg%%@*}")" != "${arg#*@}" ] || mark_auto "${arg%%@*}"
+    seen "${arg%%@*}" "${arg#*@}" || fresh+=("$arg")
+  done
   if [ ${#fresh[@]} -gt 0 ]; then enqueue_as "$FACTORY" "${fresh[@]}"; else echo "no new tickets"; fi
 }
 

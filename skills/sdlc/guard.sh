@@ -156,8 +156,11 @@ approves_for_factory() {
 }
 
 feeds_auto_triage() {
-  local u=$'\x1f' words gh issues
-  [ -f "$mark.unattended" ] && grep -qxF "$(main_checkout "$dir")" "${SDLC_FACTORY_HOME:-$HOME/.claude/sdlc-factory}/triage" 2>/dev/null || return 1
+  local u=$'\x1f' words gh issues repos triaged
+  [ -f "$mark.unattended" ] && [ -s "${SDLC_FACTORY_HOME:-$HOME/.claude/sdlc-factory}/triage" ] || return 1
+  repos=$(named_repos "$1")
+  triaged=$(while read -r d; do origin_repo "$d"; done < "${SDLC_FACTORY_HOME:-$HOME/.claude/sdlc-factory}/triage")
+  grep -qixF -- "$triaged" <<<"${repos:-$(origin_repo "$dir")}" || return 1
   words=$(LC_ALL=C awk -f "$HOLD_DIR/command-words.awk" <<<"$1" 2>/dev/null) || return 1
   gh="$u([^$u]*/)?gh$u(-[^$u]*$u([^-$u][^$u]*$u)?)*"
   LC_ALL=C grep -qE "${gh}issue$u(.*$u)?(create|new|transfer)$u|${gh}issue$u(.*$u)?edit$u.*$u--remove-label(=|$u)[^$u]*follow-up" <<<"$words" && return
