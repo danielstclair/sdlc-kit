@@ -66,8 +66,10 @@ Then reread it as that Sonnet cook. Wherever they would have to choose, settle i
 
 `opus` is the cook's default. `sonnet` only when all of these hold: size `S`; one area of the code; routine work such as maintenance, a rename, a copy or config change, a dependency bump, a missing test, or a small fix whose cause you found; the brief leaves nothing to choose; and an existing test, type check or lint command shows within a minute or two whether each step is right. Anything touching auth, payments, data migrations or deleting data is `opus`. In doubt, `opus`.
 
+List in `sensitive` what the work touches: `auth`, `payments`, `migration` (of stored data), `deletes-data`, `ci` (files under `.github/workflows/`). `[]` only when you checked and it touches none.
+
 ## Report
 
 The brief when `good`, else at most 5 lines on what you found, with `file:line` from `BASE`. Then, as the last line, outside any code fence, one line of valid JSON:
 
-SCOPE: {"verdict":"good|stale|detail","title":"<ticket title>","size":"S|M|L","model":"sonnet|opus","why":"<at most 25 words: the evidence, and for good why this model>","questions":[]}
+SCOPE: {"verdict":"good|stale|detail","title":"<ticket title>","size":"S|M|L","model":"sonnet|opus","why":"<at most 25 words: the evidence, and for good why this model>","sensitive":[],"questions":[]}
