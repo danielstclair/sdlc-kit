@@ -127,7 +127,7 @@ rm "$T/hub/.claude/settings.json"; drop GH-16
 take GH-17 "x"; scope GH-17 "$ASK" >/dev/null; settled GH-17 "Blocked by org/other#9" >/dev/null
 check "a blocker the order cannot read is left to the user" '[ "$(stage GH-17)" = needs-you ]'
 drop GH-17; echo CLOSED > "$T/blocker"
-for line in "Blocked by https://github.com/org/other/issues/9" "Blocked by #9, org/other#10" "Blocked by issue #9" "Blocked by [#9](https://github.com/org/hub/issues/9)" "Blocked by [login](https://github.com/org/other/issues/9)" "Blocked by the login work" $'Blocked by:\n- #9' $'## Blocked by\n- #9' "1. Blocked by #9" "- [x] Blocked by #9" "Blocked by: none except #9" "Blocked by org/x#9, blocked by #9"; do
+for line in "Blocked by https://github.com/org/other/issues/9" "Blocked by #9, org/other#10" "Blocked by issue #9" "Blocked by [#9](https://github.com/org/hub/issues/9)" "Blocked by [login](https://github.com/org/other/issues/9)" "Blocked by the login work" $'Blocked by:\n- #9' $'## Blocked by\n- #9' "1. Blocked by #9" "- [x] Blocked by #9" "Blocked by: none except #9" "Blocked by #9 and#10" "Blocked by org/x#9, blocked by #9"; do
   take GH-19 "x"; scope GH-19 "$ASK" >/dev/null; settled GH-19 "$line" >/dev/null
   check "also: ${line//$'\n'/ }" '[ "$(stage GH-19)" = needs-you ]'
   drop GH-19; f clear >/dev/null; rm -f "$H"/scope/GH-19.* "$H/history.jsonl"; touch "$H/history.jsonl"
