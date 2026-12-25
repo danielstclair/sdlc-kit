@@ -48,6 +48,11 @@ check "while another full run has the machine nothing runs or is recorded" 'out=
 touch "$T/go"; wait
 check "one with the base merged in passes again" 'g merge -q --no-edit origin/main >/dev/null; run >/dev/null && [ "$(status)" = pass ]'
 
+commands '{"test":"sleep 60 >/dev/null 2>&1 & echo $! > \"$T/left\""}'
+run >/dev/null
+check "a server the tests leave running does not keep the turn" 'kill -0 $(cat "$T/left") && SDLC_FULL_RUN_WAIT=0 bash "$(dirname "$LC")/full-run.sh" run "$T/app" true 2>/dev/null'
+kill "$(cat "$T/left")"
+
 echo
 [ "$fails" -eq 0 ] && echo "all passed" || echo "$fails failed"
 exit "$fails"

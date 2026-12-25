@@ -2,7 +2,7 @@
 
 - One full test run at a time per machine: the factory, `land`, `deliver` and `implement` wait for each other, up to an hour. A crashed run gives its turn back at once.
 - Each checkout gets 20 test ports of its own; the first is in `SDLC_TEST_PORT` during a full run.
-- `commands.retest` in the sdlc config: a command that runs one test. With it the factory sorts a failed full run before it asks you: tests that fail on the base too become tickets, the branch's own go back to its cook, and when all pass alone one more full run decides. A merge still needs one clean full run.
+- `commands.retest` in the sdlc config: a command that runs one test. With it the factory sorts a failed full run before it asks you: tests that fail on the base too become tickets, on your GitHub project when the repo has one, the branch's own go back to its cook, and when all pass alone one more full run decides. A merge still needs one clean full run.
 
 ### Changed
 

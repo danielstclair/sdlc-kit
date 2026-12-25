@@ -29,9 +29,12 @@ case "$*" in
   "pr view"*) jq -n --arg b "LOCAL-$n" --arg h "$(remote "LOCAL-$n")" '{headRefName: $b, baseRefName: "main", headRefOid: $h, state: "OPEN", isDraft: false, mergeable: (env.MERGEABLE // "MERGEABLE"), reviewDecision: "", closingIssuesReferences: []}' | jq -r "$filter" ;;
   "pr checks"*) [ ! -f "$T/down" ] || { echo "HTTP 502" >&2; exit 1; }; if [ -f "$T/ci" ]; then jq -r "$filter" "$T/ci"; else echo "no checks reported on the 'x' branch" >&2; exit 1; fi ;;
   "pr merge"*) echo "$*" >> "$T/merges" ;;
+  "api graphql"*projectItems*) echo '{"data":{"repository":{"issue":{"projectItems":{"nodes":[]}}}}}' ;;
   "api graphql"*) ;;
   "pr comment"*) cat >> "$T/comments" ;;
   "issue list"*) if [ -f "$T/issues" ]; then cat "$T/issues"; else echo '[]'; fi ;;
+  "project field-list"*) echo '{"fields":[]}' ;;
+  "project item-add"*) echo "$*" >> "$T/boarded"; echo '{"id":"x"}' ;;
   "issue create"*) cat > "$T/issue"; echo "$*" >> "$T/created"; echo "https://github.com/org/app/issues/90" ;;
   "api repos/org/app/commits/main"*) remote main ;;
   "api repos/"*) echo squash ;;
@@ -153,9 +156,11 @@ again
 check "twice at most" '[ "$(stage LOCAL-32)" = queued ] && again && [ "$(stage LOCAL-32)" = needs-you ] && grep -q "t-mine" <<<"$(blocker 32)"'
 f cancel LOCAL-32 >/dev/null
 echo false > "$T/app/t-old"; app add -A; app commit -qm old; app push -q origin main
+config '.github.project = "org/1"'
 rm "$T/runs"; fresh; ready 33
 SDLC_TRACKER=github f recheck LOCAL-33 >/dev/null
 check "one that fails on the base too becomes a ticket, and nothing merges on it" '[ "$(stage LOCAL-33)" = needs-you ] && [ "$(runs)" = 1 ] && grep -q "t-old (filed https://github.com/org/app/issues/90)" <<<"$(blocker 33)" && grep -q "review-follow-up" $T/created && grep -q "T1 \[AC1" $T/issue'
+check "and goes on the repo's board" 'grep -q "https://github.com/org/app/issues/90" $T/boarded'
 check "the checkout is back on its branch" '[ "$(git -C "$(wt 33)" symbolic-ref --short HEAD)" = LOCAL-33 ]'
 f cancel LOCAL-33 >/dev/null
 echo '[{"title":"Fix a test that fails on main too: t-old","url":"https://github.com/org/app/issues/90"}]' > "$T/issues"
@@ -242,6 +247,35 @@ printf '#!/bin/sh\necho "$*" >> "%s/deps"\n' "$T" > "$T/bin/go"; chmod +x "$T/bi
 echo 'module app' > "$T/app/go.mod"; app add -A; app commit -qm lock; app push -q origin main
 f recheck LOCAL-15 >/dev/null
 check "a lockfile the base changed is installed before the checks" 'grep -q "mod download" $T/deps && [ "$(stage LOCAL-15)" = ready ]'
+
+export PLUGIN
+cat > "$T/bin/go" <<'STUB'
+#!/bin/sh
+[ "$1" = mod ] || exit 0
+cat go.mod > "$T/installed"
+[ ! -e "$T/leave" ] || { sleep 60 >/dev/null 2>&1 & echo $! >> "$T/left"; }
+[ ! -e "$T/leave" ] || { SDLC_FULL_RUN= SDLC_FULL_RUN_WAIT=0 bash "$PLUGIN/skills/deliver/full-run.sh" run / true >/dev/null 2>&1; echo $? > "$T/turn"; }
+STUB
+config '.commands.test = "sh \"$T/suite\"" | .commands.retest = "sh \"$T/suite\""'
+echo 'while [ -e "$T/crash" ] && ! git symbolic-ref -q HEAD >/dev/null; do touch "$T/on-base"; sleep 0.1; done; [ ! -e "$T/crash" ]' > "$T/app/t-crash"; app add -A; app commit -qm crash; app push -q origin main
+fresh; ready 40; test_on_branch 40 go.mod 'module branch'; echo 'module branch' > "$T/installed"
+touch "$T/crash"
+f recheck LOCAL-40 >/dev/null 2>&1 & job=$!
+for _ in $(seq 100); do [ ! -e "$T/on-base" ] || break; sleep 0.1; done
+kill -9 "$(cat "$H/recheck.pid")"; pkill -9 -f "retest.sh sort $T"; rm "$T/crash"; wait $job 2>/dev/null
+check "killed on the base, it leaves the base's dependencies behind" '[ -e $T/on-base ] && [ "$(cat $T/installed)" = "module app" ]'
+check "the next recheck installs the branch's again before it runs anything" 'grep -q "LOCAL-40 rechecked" <<<"$(f recheck LOCAL-40)" && [ "$(cat $T/installed)" = "module branch" ]'
+f cancel LOCAL-40 >/dev/null
+
+echo "# what a step under the lock leaves running"
+fresh; ready 41; echo 'module app2' > "$T/app/go.mod"; main_moves
+hook="$(git -C "$(wt 41)" rev-parse --path-format=absolute --git-path hooks)/post-merge"; mkdir -p "$(dirname "$hook")"
+printf '#!/bin/sh\nsleep 60 >/dev/null 2>&1 &\necho $! >> "$T/left"\n' > "$hook"; chmod +x "$hook"
+touch "$T/leave"; f recheck LOCAL-41 >/dev/null; rm "$T/leave" "$hook"
+check "the install runs under the lock" '[ "$(cat $T/turn)" = 75 ]'
+check "nothing left behind by the merge or the install keeps it" '[ "$(grep -c . $T/left)" = 2 ] && kill -0 $(cat $T/left) && SDLC_FULL_RUN_WAIT=0 bash "$PLUGIN/skills/deliver/full-run.sh" run / true 2>/dev/null'
+xargs kill < "$T/left" 2>/dev/null
+f cancel LOCAL-41 >/dev/null; app rm -q t-crash; config '.commands.test = "! test -f broken" | del(.commands.retest)'
 
 echo "# CI ran"
 echo on > "$H/mode"; rm -f "$H/strikes"
