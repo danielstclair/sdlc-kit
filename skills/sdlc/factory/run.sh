@@ -219,11 +219,13 @@ claim() {
     [ "$(stage_of "$key")" = queued ] || continue
     if [ "$(batch_of "$key")" = "$FACTORY" ]; then [ -n "$chef" ] && ! waits "$key" || continue; else [ -z "$chef" ] || continue; fi
     next=
-    if [ "$(run_field "$key" continue)" = true ]; then next=$(go_on "$key")
+    if unclear "$key"; then next=$(deep_notes "$key"); merge_run "$key" '.continue = null'
+    elif [ "$(run_field "$key" continue)" = true ]; then next=$(go_on "$key")
     elif needs_scoping "$key"; then next=$(scoped "$key"); fi
-    merge_run "$key" '(if .continue then {continue, pass, reviews} else {} end) + (if $pr == "" then {} else {handoff: {pr: $pr}} end)
+    merge_run "$key" '(if .continue then {continue, cooked, pass, reviews} else {} end) + (if $pr == "" then {} else {handoff: {pr: $pr}} end)
       + {started: now, owner: (if $o == "" then null else ($o | tonumber) end), session: (if $s == "" then null else $s end)}' \
       --arg o "$owner" --arg s "${CLAUDE_CODE_SESSION_ID:-}" --arg pr "$(pr_of "$key")"
+    case "$next" in cook*|resume*|continue*) merge_run "$key" '.cooked = true' ;; esac
     disarm "$key"
     rm -f "${G:?}/${key:?}.denied" "${H:?}/expo/${key:?}".{ticket.md,diff,json,taken.json}
     [ "$(run_field "$key" continue)" = true ] || rm -f "${H:?}/expo/${key:?}.patch"
@@ -417,6 +419,7 @@ go_on() {
     echo "# Go on with $key"
     echo "PR: $(pr_of "$key" | grep . || echo "none yet")"
     echo "Worktree: $wt"
+    [ "$(verdict_of "$key")" != good ] || jq -r '.brief // empty | "Brief: \(.)"' "$(scope_path "$key" "$dir").json"
     echo "Last stage: $(run_field "$key" last_stage | grep . || echo unknown)"
     jq -r 'if (.blockers // []) == [] then empty else "\n## What stopped it", (.blockers[] | "- \(.blocker)\(if .fix then " (fix: \(.fix))" else "" end)") end' "$H/runs/$key.json"
     ! is_auto "$key" || not_approved
@@ -432,6 +435,7 @@ go_on() {
 strike() {
   [ "$(mode)" = on ] && [ "$(batch_of "$1")" = "$FACTORY" ] || return 0
   case "$(stage_of "$1")" in ready|"done") rm -f "${H:?}/strikes"; return ;; cancelled) return ;; esac
+  ! only_answers_missing "$1" && [ "$(run_field "$1" no_strike)" != true ] || return 0
   grep -qx "$1" "$H/strikes" 2>/dev/null || echo "$1" >> "$H/strikes"
   [ "$(wc -l < "$H/strikes")" -ge "$STRIKES" ] || return 0
   echo draining > "$H/mode"
@@ -580,7 +584,7 @@ cancel() {
   forget_messages "$key"
   forget_release "$key"
   write_state
-  echo "cancelled $key (stop its scope-$key, cook-$key and expo-$key workers)"
+  echo "cancelled $key (stop its scope-$key, scope-$key-deep, cook-$key and expo-$key workers)"
 }
 
 away_rules() {
@@ -765,20 +769,28 @@ needs_scoping() { case "$(batch_of "$1")" in "$FACTORY"|"$RETRIED") return 0 ;; 
 claimed_from() { in_queue "$1" && needs_scoping "$1" && [ "$(stage_of "$1")" = preflight ] && [ "$(dir_of "$1")" = "$2" ]; }
 
 scope() {
-  local key=${1%%@*} dir=${1#*@} path report verdict why
+  local key=${1%%@*} dir=${1#*@} path report verdict why ticket='' deep=false
   path=$(scope_path "$key" "$dir")
   report=$(cat)
   verdict=$(read_verdict <<<"$report")
+  ! claimed_from "$key" "$dir" || ! unclear "$key" || deep=true
   sed -n '/^# Brief/,/^SCOPE:/p' <<<"$report" | sed '/^SCOPE:/d' > "$path.md"
   if [ ! -s "$path.md" ]; then
     rm "$path.md"
     verdict=$(jq -c 'if .verdict == "good" then .verdict = "detail" | .why = "the scoper wrote no brief" else . end' <<<"$verdict")
+  fi
+  if [ $deep = true ] && [ "$(jq -r .verdict <<<"$verdict")" = good ]; then
+    ticket=$(sed -n '/^# Ticket/,/^# Brief/p' <<<"$report" | sed '1d;$d')
+    [ -n "$ticket" ] || [[ $key != GH-* ]] || verdict=$(jq -c '.verdict = "detail" | .why = "the scoper wrote no ticket" | .questions = []' <<<"$verdict")
   fi
   jq --arg k "$key" --arg d "$dir" --arg brief "$path.md" '. + {key: $k, dir: $d, at: now,
       model: (if .model == "sonnet" and .size == "S" then "sonnet" else "opus" end),
       brief: (if .verdict == "good" then $brief else null end)}' <<<"$verdict" > "$path.json.tmp" && mv "$path.json.tmp" "$path.json"
   if is_auto "$key" && claimed_from "$key" "$dir"; then
     if ! triages "$dir" && ! has_work "$key"; then drop_auto "$key"; write_state; echo "$key not taken: auto-triage is off"; return; fi
+  fi
+  if [ $deep = false ] && claimed_from "$key" "$dir" && unclear "$key"; then echo "$key $(deep_notes "$key")"; return; fi
+  if is_auto "$key" && claimed_from "$key" "$dir"; then
     why=$(only_the_user "$path.json")
     if [ -z "$why" ]; then
       own_issue "$key" "$dir"
@@ -787,7 +799,7 @@ scope() {
         2) if has_work "$key"; then disarm "$key"; echo queued > "$H/stage/$key"; else drop_auto "$key"; fi; rm -f "$path".{json,md}; write_state; echo "$key not taken: GitHub did not answer, it is looked at again later"; return ;;
       esac
     fi
-    [ -z "$why" ] || { ask_user "$key" "$dir" "$why"; return; }
+    [ -z "$why" ] || { has_work "$key" && only_answers_missing "$key"; } || { ask_user "$key" "$dir" "$why"; return; }
   fi
   ! is_auto "$key" || [ ! -f "$path.md" ] || not_approved >> "$path.md"
   if [ "$(jq -r .verdict "$path.json")" != good ]; then
@@ -795,7 +807,9 @@ scope() {
     ! claimed_from "$key" "$dir" || end_uncooked "$key" "$path.json"
   elif claimed_from "$key" "$dir"; then
     rm -f "$G/$key.denied"
-    echo "$key good: $(cook_line < "$path.json")"
+    [ -z "$ticket" ] || ! settle_ticket "$key" "$dir" "$ticket" || return 0
+    if claimed_from "$key" "$dir"; then merge_run "$key" '.cooked = true'; echo "$key good: $(cook_line < "$path.json")"
+    else echo "$key good, not claimed: it was cancelled meanwhile"; fi
   else
     jq -r '"\(.key) good, not claimed: \(.model)\t\(.brief)"' "$path.json"
   fi
@@ -804,7 +818,7 @@ scope() {
 end_uncooked() {
   finish "$1" <<<"SDLC-HANDOFF: $(jq -c '{key, pr: "", ci: "none", ticket: {moved: true, status: "not started"}, blockers: [{blocker: "\(.verdict): \(.why)",
     fix: (if .verdict == "stale" then "close the ticket, or /sdlc retry \(.key) to run it anyway"
-      else "\(.questions | join(" ") | if . == "" then "add the missing detail" else . end) Put the answers in the ticket, then /sdlc retry \(.key) scopes it again; /sdlc \(.key) runs it yourself without scoping" end)}]}' "$2")"
+      else "\(.questions | join(" ") | if . == "" then "add the missing detail" else . end) Answer with /sdlc tell \(.key) \"<your answer>\", or in the ticket and then /sdlc retry \(.key); /sdlc \(.key) runs it yourself without scoping" end)}]}' "$2")"
 }
 
 backlog() {
@@ -1008,6 +1022,7 @@ clear_done() {
 . "$PLUGIN_ROOT/skills/sdlc/factory/exception.sh"
 . "$PLUGIN_ROOT/skills/sdlc/factory/order.sh"
 . "$PLUGIN_ROOT/skills/sdlc/factory/triage.sh"
+. "$PLUGIN_ROOT/skills/sdlc/factory/scoping.sh"
 
 cmd=${1:-status}
 shift || true

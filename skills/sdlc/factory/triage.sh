@@ -197,7 +197,10 @@ needs_the_users_word() {
 }
 
 stopped_for_the_user() {
-  is_auto "$1" && jq -e 'any(.blockers[]?; .blocker | test("^sensitive:"; "i"))' "$H/runs/$1.json" >/dev/null || return 1
-  ! jq -e -s --arg k "$1" --arg d "$(dir_of "$1")" --argjson since "$(jq '.ended // 0' "$H/runs/$1.json")" \
+  only_answers_missing "$1" || [ "$(run_field "$1" no_strike)" = true ] || { is_auto "$1" && jq -e 'any(.blockers[]?; .blocker | test("^sensitive:"; "i"))' "$H/runs/$1.json" >/dev/null; } || return 1
+  local since
+  since=$(jq '.ended // 0' "$H/runs/$1.json")
+  ! only_answers_missing "$1" || since=$(cat "$H/resume/$1.read" 2>/dev/null || echo "$since")
+  ! jq -e -s --arg k "$1" --arg d "$(dir_of "$1")" --argjson since "$since" \
     'any(.[]; .key == $k and .dir == $d and .from == "user" and .at > $since)' "$H/messages.jsonl" >/dev/null
 }

@@ -35,7 +35,7 @@ Three groups, leaving out empty ones, one line per ticket: `<KEY> — <title> (<
 
 - **Good to run**: with the path of its brief (`brief` in a stored verdict)
 - **Stale**: suggest closing it. Close nothing unless the user says so.
-- **Needs detail**: its `questions`, each with the recommended answer. For a stored verdict not scoped again now, add `checked <date>; /sdlc pick <KEY> checks it again`. `/sdlc-kit:create-ticket update <KEY>` fills them in with the user.
+- **Needs detail**: its `questions`, each with the recommended answer. One the user labels anyway is scoped in depth when the factory takes it. For a stored verdict not scoped again now, add `checked <date>; /sdlc pick <KEY> checks it again`. `/sdlc-kit:create-ticket update <KEY>` fills them in with the user.
 
 ## 4. Choose
 
