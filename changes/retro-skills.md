@@ -2,8 +2,10 @@
 
 - `"worktree": {"env_files": false}` in a repo's sdlc config says there are no env files to copy, so setting up a worktree never searches for `.env*` files.
 - The self-review's Spec reviewer and the expediter both try a short list of cases on every change: two of the same thing, a different order, none, already finished, and half-typed text when the screen closes.
+- The prover starts what it tests with a temporary home folder (`prove-env.sh home` and `run`), and never runs the installed app or network tools such as Tailscale.
 
 ### Changed
 
 - An unattended run resolves a merge conflict with the base branch when both changes can stand, then tests and reviews the result again. It stops only when they can't.
 - The expediter names every search that failed, and what it leaves unchecked, instead of treating it as no match. The factory shows it next to the number of findings.
+- The prover reports after 60 minutes what is proven and what isn't. A partial proof is never a pass: an unattended run ends needing you, with the unproven criteria named.

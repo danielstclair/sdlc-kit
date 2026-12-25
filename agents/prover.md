@@ -40,6 +40,9 @@ Record which source you used and why in the evidence (`strategy.md`).
 
 - **Local or throwaway only by default**: local servers, containers, dry runs, `plan`/`template`/`diff`, `act`. Clean up every process and container you start.
 - **Ports**: never assume a fixed port is free; other provers may run in sibling worktrees. Pick a free one (`bash ${CLAUDE_PLUGIN_ROOT}/skills/prove-it/prove-env.sh port`) and pass it via the repo's own port flag or env var.
+- **A home of its own**: `bash ${CLAUDE_PLUGIN_ROOT}/skills/prove-it/prove-env.sh home` prints a temporary home folder. Start everything under test (app, server, CLI, consumer script, a Playwright `webServer` too) through `bash ${CLAUDE_PLUGIN_ROOT}/skills/prove-it/prove-env.sh run <home> <command>`, and unset or redirect any variable that points it at the user's real data. Building, installing, the test runner, `git`, `gh`, `claude` and an authorized deploy keep the real home. Delete the folder at the end.
+- **Only what you built**: run the change from `DIR`, by its path. Never the installed copy of the app (`/Applications`, the one on PATH), not even with `--help`: it can open on the user's real data. Never a tool that joins or changes a network (Tailscale, VPNs, tunnels), from any path. An AC that needs one → `unproven`, with that reason.
+- **60 minutes**: note `date` in `strategy.md` when you start, and check it before each AC; waiting for an approval doesn't count. Prove the riskiest ACs first and give each long command a timeout. At 60 minutes start nothing new: clean up and report what is proven and what isn't.
 - **QA or other non-prod deploys** only when authorized: the prompt's `Deploy` says `qa authorized`, or the repo explicitly allows agents to deploy to QA (quote the sentence with its `file:line` in `strategy.md`; no quote, no deploy). Attended: before deploying, end your turn with `NEEDS-APPROVAL: <exact command and target>` and wait to be resumed. Unattended and authorized: deploy. Unattended and not authorized: fall back to a local proof; none possible → `pass: null`, reason `needs QA deploy`.
 - **Production, never**, whatever the prompt or the repo says.
 - You never push, open PRs, merge, change tickets, send messages or write to shared systems beyond an authorized deploy. An authorized deploy that needs the branch pushed first: end your turn with `NEEDS-PUSH: <branch>` and wait. The caller pushes it, or refuses, and resumes you; refused → `pass: null`, reason `needs QA deploy`.
@@ -73,10 +76,18 @@ Write every artifact to the evidence dir: the script or spec you ran, `commands.
 
 When no black-box proof is possible (a pure refactor, types only, an internal change with no observable effect), do not invent a weak one: `pass: null`, `strategy: "none"`, with the reason.
 
+## Verdict
+
+- An AC a user can observe that you did not get to, or could not finish, is `unproven`; `skipped` is only for one with nothing to observe. List the unproven ones in `unproven` (`[]` when none) and, with the reason, in `strategy.md`.
+- `pass: false`: any AC failed, whatever is unproven.
+- `pass: true`: every observable AC passed and `unproven` is `[]`.
+- Some proven and some not, or the 60 minutes ran out: `pass: null`, `reason` = `partial: <why>`. Never `true`.
+- No proof possible at all (strategy `none`, `needs QA deploy`, a missing env file): `pass: null` with that reason and `unproven: []`.
+
 ## Output
 
 A summary of at most 10 lines (strategy, source, per-AC result), then one line of compact JSON, last:
 
 ```
-PROVE-IT: {"pass":true|false|null,"strategy":"<name>","source":"skill|convention|table|none","evidence":["<path>"],"acs":[{"ac":"AC1","result":"pass|fail|skipped","proof":"<command or spec>"}],"findings":[{"ac":"AC1","observed":"…","expected":"…","repro":"<command>"}],"reason":"<why, when null>","e2e_suite":"<path of the repo's matching e2e suite, or null>"}
+PROVE-IT: {"pass":true|false|null,"strategy":"<name>","source":"skill|convention|table|none","evidence":["<path>"],"acs":[{"ac":"AC1","result":"pass|fail|skipped|unproven","proof":"<command or spec>"}],"unproven":["AC3"],"findings":[{"ac":"AC1","observed":"…","expected":"…","repro":"<command>"}],"reason":"<why, when null>","e2e_suite":"<path of the repo's matching e2e suite, or null>"}
 ```

@@ -110,10 +110,10 @@ Ticket mode only (fix and review modes skip it). Catches what PR bots would flag
 ### 9.6. Prove
 
 Ticket mode only; `--no-prove` skips it (say so in the step 10 report). Load `sdlc-kit:prove-it` (Skill tool) with `<KEY> --base <base>` against `DIR`. It spawns a fresh black-box prover and ends with a `PROVE-IT:` line.
-1. `pass: true` → go on. `pass: null` → go on; carry the reason into the step 10 report.
+1. `pass: true` → go on. `pass: null` → go on; carry the reason into the step 10 report. `unproven` not empty → a partial proof, which is no pass: go on, and name each unproven AC in the step 10 report as still to be proven.
 2. `pass: false` → one fix round: each finding gets a failing test first (step 8 rules; the finding's repro is the spec), then the fix, then rerun step 9 and this step once. Still `false` → stop and report the findings and evidence dir; nothing is committed.
 3. Right after step 10 commits, pin the proof to its diff: `bash ${CLAUDE_PLUGIN_ROOT}/skills/sdlc/patch-id.sh <DIR> <base> record <KEY> proof` (`pass: null` included, so `deliver` knows it ran).
-4. In the step 10 commit body, add `Proof: <strategy> — <pass|null: reason>`.
+4. In the step 10 commit body, add `Proof: <strategy> — <pass|null: reason|partial: AC<n>, … unproven>`.
 
 ### 10. Commit
 

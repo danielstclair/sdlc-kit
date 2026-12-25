@@ -32,7 +32,7 @@ agent-team brigade (`agents/`, used by `/agent-team`; the session running it is 
 - `verifier` (Sonnet, Opus for risky changes): fresh check of a diff or of findings against the brief. `deliver` and `release` also have it judge the medium and low findings a review leaves: worth a small ticket (labelled `review-follow-up`), a note on the PR, or dropped with the reason. `/sdlc pick follow-ups` does that once for older issues that bundle many.
 - `consultant` (Opus): answers the chef's in-scope how-questions, escalates the user's; every answer is reported.
 - `scout` (Haiku): read-only `file:line` lookups.
-- `prover` (Sonnet, Opus for risky changes): black-box proof of the change after the verifier passes; also run by `prove-it` and `implement` step 9.6.
+- `prover` (Sonnet, Opus for risky changes): black-box proof of the change after the verifier passes; also run by `prove-it` and `implement` step 9.6. Works in a temporary home folder, never runs the installed app or network tools, and after 60 minutes reports what is proven and what isn't; an unattended run with unproven criteria ends needing you.
 
 ## Hooks and guards
 

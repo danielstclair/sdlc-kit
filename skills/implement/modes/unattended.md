@@ -9,6 +9,6 @@ Unattended = inside an [unattended run](../../sdlc/autonomous.md#unattended-runs
 - Step 8.3: a test that contradicts its AC → hard stop (ticket ambiguous).
 - Step 8 testless: manual-only ACs go under Manual checks (the approval at the run's gate covers them). Any other AC with no possible automated test → hard stop.
 - Step 9.5: a configured `skills.review` skill asks nothing and returns its findings as `file:line — problem — fix — evidence`, which step 9.5's verify step then checks; no configured skill → the two reviewers.
-- Step 9.6: prove-it runs under its own `## Unattended` section; a second `pass: false` → hard stop with the findings and evidence dir.
+- Step 9.6: prove-it runs under its own `## Unattended` section; a second `pass: false` → hard stop with the findings and evidence dir. A partial proof goes on, and each unproven AC is a blocker in the calling run's report, so the run never ends as ready.
 - Step 10: commit, then return to the calling run (`sdlc`, including its chain mode) without offering `/deliver`.
 - Fix mode step 5: no gate; apply the fix plan.
