@@ -1,8 +1,8 @@
 # shellcheck shell=bash
 # A ticket too big for one PR becomes sub-issues that run one after the other, sourced by run.sh. The deep pass plans the
 # parts, `split KEY@DIR` files them, and they run on the approval of the ticket they came from: cancel or close that one
-# and the parts still queued go too. Once every part is done the ticket is closed. The plan is on disk before the first issue is filed, so a cut-off split goes on where
-# it stopped. A part is never split again.
+# and the parts still queued go too. Once every part is done the ticket is closed. The plan is on disk before the first
+# issue is filed, so a cut-off split goes on where it stopped. A part is never split again.
 PARTS_MAX=8
 PART_LABEL=factory-part
 TAKEN_BACK='was cancelled or closed'
@@ -44,6 +44,12 @@ stop_split() {
   finish "$1" <<<"SDLC-HANDOFF: $(jq -cn --arg b "$2" --arg f "$3" '{pr: "", ci: "none", ticket: {moved: true}, blockers: [{blocker: $b, fix: $f}]}')"
 }
 
+tell_split() {
+  log_message "$1" factory false "$2" >/dev/null
+  write_state
+  echo "$2"
+}
+
 split_ticket() {
   local key=${1%%@*} dir=${1#*@} n=0 number repo parent parts filed out previous='' keys='' mark left
   claimed_from "$key" "$dir" && split_planned "$key" || { echo "$key has no split to file"; return 1; }
@@ -54,7 +60,7 @@ split_ticket() {
   ! repo_denies "$dir" "gh issue create" || { stop_split "$key" "not split: the repo's rules deny gh issue create" "split it yourself: $(jq -r '.questions[0]' "$(scope_path "$key" "$dir").json")"; return; }
   # shellcheck disable=SC2016
   filed=$(gh api graphql -f o="${repo%/*}" -f r="${repo#*/}" -F n="$parent" \
-    -f query='query($o: String!, $r: String!, $n: Int!) { repository(owner: $o, name: $r) { issue(number: $n) { subIssues(first: 100) { nodes { number body } } } } }' 2>&1) \
+    -f query='query($o: String!, $r: String!, $n: Int!) { repository(owner: $o, name: $r) { issue(number: $n) { subIssues(first: 100) { nodes { number body state stateReason } } } } }' 2>&1) \
     && jq -e .data.repository.issue.subIssues.nodes <<<"$filed" >/dev/null 2>&1 || { stop_split "$key" "not split: the issue's sub-issues could not be read" "/sdlc retry $key"; return; }
   gh label create "$PART_LABEL" --repo "$repo" --description "A part the factory split off a bigger ticket" >/dev/null 2>&1
   while [ -f "$parts/$((n + 1)).md" ]; do
@@ -62,6 +68,8 @@ split_ticket() {
     number=$(awk -v n="$n" '$1 == n { print $2 }' "$parts/filed" 2>/dev/null)
     mark="$PART $n of $key $(cksum < "$parts/$n.md" | cut -d' ' -f1) -->"
     [ -n "$number" ] || number=$(jq -r --arg m "$mark" 'first(.data.repository.issue.subIssues.nodes[] | select(.body | contains($m)).number) // empty' <<<"$filed")
+    ! jq -e --arg n "$number" 'any(.data.repository.issue.subIssues.nodes[]; "\(.number)" == $n and .state == "CLOSED" and .stateReason == "NOT_PLANNED")' <<<"$filed" >/dev/null \
+      || { stop_split "$key" "not split: part $n, #$number, is closed as not planned" "reopen it, then /sdlc retry $key; or /sdlc cancel $key"; return; }
     if [ -z "$number" ]; then
       claimed_from "$key" "$dir" || break
       out=$({
@@ -74,16 +82,18 @@ split_ticket() {
     grep -qx "$n $number" "$parts/filed" 2>/dev/null || echo "$n $number" >> "$parts/filed"
     previous=$number keys+=" GH-$number"
   done
-  claimed_from "$key" "$dir" || { echo "$key was cancelled while it was split${keys:+; already filed, close what you do not want:$keys}"; return; }
+  lock
+  claimed_from "$key" "$dir" || { unlock; tell_split "$key" "$key was cancelled while it was split${keys:+; already filed, close what you do not want:$keys}"; return; }
   merge_run "$key" '.parts = ($keys | split(" ") | map(select(. != ""))) | .ended = now | .stage = "split" | .blockers = [] | .continue = null' --arg keys "$keys"
   echo split > "$H/stage/$key"
+  unlock
   disarm "$key"
   unstrike "$key"
   queue_parts "$key"
-  [ "$(stage_of "$key")" = split ] || { drop_parts "$key"; echo "$key was cancelled while it was split; already filed, close what you do not want:$keys"; return; }
-  for number in $keys; do [ "$(stage_of "$number")" != cancelled ] || echo "$number stays cancelled, and the parts after it wait: /sdlc retry $number runs it"; done
+  [ "$(stage_of "$key")" = split ] || { tell_split "$key" "$key was cancelled while it was split; already filed, close what you do not want:$keys"; return; }
+  for number in $keys; do [ "$(dir_of "$number")" != "$(dir_of "$key")" ] || [ "$(stage_of "$number")" != cancelled ] || tell_split "$key" "$number stays cancelled, and the parts after it wait: /sdlc retry $number runs it"; done
   left=$(jq -r --arg m "of $key " --arg p "$PART" --arg keys "$keys " '[.data.repository.issue.subIssues.nodes[] | select((.body | contains($p) and contains($m)) and ("GH-\(.number) " as $k | $keys | contains(" " + $k) | not)) | "#\(.number)"] | join(", ")' <<<"$filed")
-  [ -z "$left" ] || echo "left from an earlier plan, close them if they are not needed: $left"
+  [ -z "$left" ] || tell_split "$key" "left from an earlier plan, close them if they are not needed: $left"
   echo "$key split into$keys$([ "$(mode)" = on ] || echo "; they start once the factory is on")"
   settle_run "$key"
 }
@@ -96,11 +106,12 @@ queue_parts() {
   local part dir
   dir=$(dir_of "$1")
   for part in $(parts_of "$1"); do
-    [ "$(stage_of "$1")" = split ] || return 0
+    [ "$(stage_of "$1")" = split ] || break
     if dropped_with "$1" "$part" "$dir"; then
       if in_queue "$part"; then rm -f "${H:?}/runs/$part.json"; set_batch "$part" "$FACTORY"; echo queued > "$H/stage/$part"; else enqueue_as "$FACTORY" "$part@$dir"; fi
     elif ! seen "$part" "$dir"; then enqueue_as "$FACTORY" "$part@$dir"; fi
   done
+  [ "$(stage_of "$1")" = split ] || drop_parts "$1"
 }
 
 dropped_with() {

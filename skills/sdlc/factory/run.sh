@@ -584,9 +584,12 @@ retry() {
 cancel() {
   local key=$1
   in_queue "$key" || { echo "$key is not queued"; exit 1; }
-  local before; before=$(stage_of "$key")
-  merge_run "$key" '. + {ended: now, stage: "cancelled", last_stage: $last}' --arg last "$(stage_of "$key")"
+  local before
+  lock
+  before=$(stage_of "$key")
+  merge_run "$key" '. + {ended: now, stage: "cancelled", last_stage: $last, closed_by: null}' --arg last "$before"
   echo cancelled > "$H/stage/$key"
+  unlock
   [ "$before" != split ] || drop_parts "$key"
   disarm "$key"
   forget_messages "$key"
@@ -917,9 +920,9 @@ open_tickets() {
 }
 
 # A ticket runs once: GitHub numbers repeat across repos, every other key is unique.
-seen() {
-  in_queue "$1" || jq -e --arg k "$1" --arg d "$2" 'select(.key == $k and (($k | startswith("GH-") | not) or .dir == $d))' "$H/history.jsonl" 2>/dev/null | grep -q .
-}
+ran_before() { jq -e --arg k "$1" --arg d "$2" 'select(.key == $k and (($k | startswith("GH-") | not) or .dir == $d))' "$H/history.jsonl" 2>/dev/null | grep -q .; }
+
+seen() { in_queue "$1" || ran_before "$1" "$2"; }
 
 # Queues labelled tickets the factory has not run yet, from every watched repo, or the KEY@DIR ones given.
 intake() {

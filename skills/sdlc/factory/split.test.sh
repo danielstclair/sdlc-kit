@@ -115,9 +115,16 @@ echo "# the user takes it back"
 only; take 1; plan GH-1 a b c >/dev/null; touch "$T/cancel"; out=$(split GH-1)
 check "a cancel while it is filed stops it and names what is there" '[ "$(cat $T/last)" = 21 ] && [ "$(stage GH-1)" = cancelled ] && grep -q "already filed.*GH-21" <<<"$out" && [ -z "$(next)" ]'
 only; take 1; plan GH-1 a b c d e f g h >/dev/null; split GH-1 > "$T/out" & while ! grep -q "^GH-21	" "$H/queue"; do sleep 0.02; done; f cancel GH-1 >/dev/null; wait $!
-check "so does one while its parts are queued" '! cut -f1 "$H/queue" | grep "^GH-2" | while read -r k; do stage "$k"; done | grep -qv cancelled && [ -z "$(next)" ]'
+check "so does one while its parts are queued" '[ "$(cut -f1 "$H/queue" | grep "^GH-2" | while read -r k; do stage "$k"; done | sort -u)" = cancelled ]'
+check "and status says what is filed" 'grep -q "GH-1  factory: .*already filed" <<<"$(f status)"'
+only; take 1; plan GH-1 a b c >/dev/null; touch "$T/cancel"; split GH-1 >/dev/null; set_issue 21 '.state = "CLOSED" | .stateReason = "NOT_PLANNED"'; f retry GH-1 >/dev/null; next >/dev/null; split GH-1 >/dev/null
+check "a part the user closed in between is not skipped over" '[ "$(stage GH-1)" = needs-you ] && grep -q "part 1, #21, is closed as not planned" "$H/runs/GH-1.json" && [ -z "$(next)" ]'
+only; take 1; plan GH-1 a b >/dev/null; split GH-1 >/dev/null; f cancel GH-1 >/dev/null; f cancel GH-22 >/dev/null; f retry GH-1 >/dev/null; next >/dev/null
+check "a part cancelled by name stays cancelled, even after the ticket was" 'grep -q "GH-22 stays cancelled" <<<"$(split GH-1)" && [ "$(stage GH-21)" = queued ]'
 only; take 1; plan GH-1 a b >/dev/null; split GH-1 >/dev/null; next >/dev/null; f cancel GH-1 >/dev/null; f cancel GH-21 >/dev/null; f retry GH-1 >/dev/null; next >/dev/null
-check "a part the user cancelled is named when the ticket is split again" 'grep -q "GH-21 stays cancelled" <<<"$(split GH-1)"'
+check "a part the user cancelled is named when the ticket is split again" 'grep -q "GH-21 stays cancelled" <<<"$(split GH-1)" && grep -q "GH-21 stays cancelled" <<<"$(f status)"'
+only; mkdir -p "$T/two"; printf 'GH-21\t%s\tb1\n' "$T/two" > "$H/queue"; echo cancelled > "$H/stage/GH-21"; take 1; plan GH-1 a b >/dev/null
+check "but not another repo's ticket of the same number" '! grep -q "stays cancelled" <<<"$(split GH-1)"'
 only; take 1; plan GH-1 a b >/dev/null; split GH-1 >/dev/null
 check "a split ticket cannot be retried" 'grep -q "was split" <<<"$(f retry GH-1)" && [ "$(stage GH-1)" = split ]'
 f cancel GH-1 >/dev/null; f retry GH-1 >/dev/null; next >/dev/null; split GH-1 >/dev/null

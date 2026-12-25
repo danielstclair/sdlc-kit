@@ -213,6 +213,8 @@ f triage off "$T/hub" >/dev/null; printf 'GH-1\t%s\tb1\n' "$T/other" > "$H/queue
 check "also while another repo runs the same number" 'asked GH-1'
 : > "$H/queue"; issue 1 '{"labels":["factory-ready"]}'; f intake >/dev/null; f triage off "$T/hub" >/dev/null; f triage on "$T/hub" >/dev/null
 check "but not one the user approved" '! asked GH-1'
+jq -nc --arg d "$T/hub" '{key: "GH-1", dir: $d}' > "$H/history.jsonl"; printf 'GH-1\t%s\tb1\n' "$T/other" > "$H/queue"; f triage off "$T/hub" >/dev/null; f triage on "$T/hub" >/dev/null
+check "nor once it ran, whatever another repo runs" '! asked GH-1'
 only; issue 8 '{"card":false,"labels":["review-follow-up","factory-ready"]}'
 check "an approved follow-up is never taken as unapproved" '[ -z "$(taken)" ] && [ ! -f $H/auto/GH-8 ]'
 only; issue 1; taken >/dev/null; scoped GH-1 '{"verdict":"stale","why":"done"}' >/dev/null

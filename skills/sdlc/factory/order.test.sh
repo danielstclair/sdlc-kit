@@ -72,11 +72,14 @@ queue GH-20 GH-21 GH-22
 check "prose, related and finished ones do not" '[ "$(claimed)" = GH-21 ]'
 check "every open one on the line does" '[ "$(waiting GH-20)" = "waits for GH-11 (not queued), GH-12 (not queued), GH-13 (not queued)" ]'
 check "one in another repo does, by its full name" '[ "$(waiting GH-22)" = "waits for org/other#30" ]'
-issue 23 OPEN $'Blocked by #11 (auth, see #14), #12 (db)'
+issue 23 OPEN $'Blocked by #11 (auth, see #14), #12 (db), not blocked by #14, see also: #15'
+issue 26 OPEN $'1. [ ] Blocked by #11, not #14 or #15/#16, but #12'
+issue 28 OPEN $'- [ ] Blocked by #11, which is not merged yet, relates to #14 and #15; and #12'
+issue 27 OPEN $'1. Blocked by #12/#13'
 issue 24 OPEN $'- Blocked by #11 #12; #13'
 issue 25 OPEN $'Blocked by #11, which adds the login, and #12, which stores it. It follows #14.'
-queue GH-23 GH-24 GH-25
-check "notes, other separators and prose do not hide a later one" '[ -z "$(claimed)" ] && [ "$(waiting GH-23)" = "waits for GH-11 (not queued), GH-12 (not queued)" ] && [ "$(waiting GH-24)" = "waits for GH-11 (not queued), GH-12 (not queued), GH-13 (not queued)" ] && [ "$(waiting GH-25)" = "$(waiting GH-23)" ]'
+queue GH-23 GH-24 GH-25 GH-26 GH-27 GH-28
+check "notes, other separators and prose do not hide a later one" '[ -z "$(claimed)" ] && [ "$(waiting GH-23)" = "waits for GH-11 (not queued), GH-12 (not queued)" ] && [ "$(waiting GH-24)" = "waits for GH-11 (not queued), GH-12 (not queued), GH-13 (not queued)" ] && [ "$(waiting GH-25)$(waiting GH-26)$(waiting GH-28)" = "$(waiting GH-23)$(waiting GH-23)$(waiting GH-23)" ] && [ "$(waiting GH-27)" = "waits for GH-12 (not queued), GH-13 (not queued)" ]'
 jq -nc --arg d "$T/hub" '{key: "GH-11", dir: $d, stage: "ready"}' >> "$H/history.jsonl"
 claimed >/dev/null
 check "a blocker whose run is archived with its PR open says so" 'grep -q "GH-11 (its PR is not merged)" <<<"$(waiting GH-23)"'
