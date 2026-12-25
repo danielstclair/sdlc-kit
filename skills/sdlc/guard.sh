@@ -156,16 +156,24 @@ approves_for_factory() {
 }
 
 feeds_auto_triage() {
-  local u=$'\x1f' words gh issues repos triaged
-  [ -f "$mark.unattended" ] && [ -s "${SDLC_FACTORY_HOME:-$HOME/.claude/sdlc-factory}/triage" ] || return 1
-  repos=$(named_repos "$1")
-  triaged=$(while read -r d; do origin_repo "$d"; done < "${SDLC_FACTORY_HOME:-$HOME/.claude/sdlc-factory}/triage")
-  grep -qixF -- "$triaged" <<<"${repos:-$(origin_repo "$dir")}" || return 1
+  local u=$'\x1f' triage="${SDLC_FACTORY_HOME:-$HOME/.claude/sdlc-factory}/triage" words gh calls api call repo named triaged d
+  [ -f "$mark.unattended" ] && [ -s "$triage" ] || return 1
   words=$(LC_ALL=C awk -f "$HOLD_DIR/command-words.awk" <<<"$1" 2>/dev/null) || return 1
   gh="$u([^$u]*/)?gh$u(-[^$u]*$u([^-$u][^$u]*$u)?)*"
-  LC_ALL=C grep -qE "${gh}issue$u(.*$u)?(create|new|transfer)$u|${gh}issue$u(.*$u)?edit$u.*$u--remove-label(=|$u)[^$u]*follow-up" <<<"$words" && return
-  issues=$(LC_ALL=C grep -E "${gh}api$u.*(repos/[^$u]+/issues([?][^$u]*)?$u|repos/[^$u]+/issues/[^/$u]+/labels)|createIssue|removeLabels" <<<"$words") || return 1
-  LC_ALL=C grep -vE "$u(-X|--method)(=|$u)?GET$u" <<<"$issues" | LC_ALL=C grep -qE "$u(-[XfF]|--method|--(raw-)?field|--input)|createIssue|removeLabels"
+  calls=$(LC_ALL=C grep -E "${gh}issue$u(.*$u)?(create|new|transfer)$u|${gh}issue$u(.*$u)?edit$u.*$u--remove-label(=|$u)[^$u]*follow-up" <<<"$words")
+  api=$(LC_ALL=C grep -E "${gh}api$u.*(repos/[^$u]+/issues([?][^$u]*)?$u|repos/[^$u]+/issues/[^/$u]+/labels)|createIssue|removeLabels" <<<"$words" \
+    | LC_ALL=C grep -vE "$u(-X|--method)(=|$u)?GET$u" | LC_ALL=C grep -E "$u(-[XfF]|--method|--(raw-)?field|--input)|createIssue|removeLabels")
+  triaged=$(while read -r d; do origin_repo "$d"; done < "$triage")
+  while IFS= read -r call; do
+    [ -n "$call" ] || continue
+    repo=$(LC_ALL=C sed -nE "s#.*$u(--repo|-R)(=|$u)?([^$u]+).*#\3#p" <<<"$call")
+    [ -n "$repo" ] || ! LC_ALL=C grep -qE "${gh}api$u" <<<"$call" || repo=$(LC_ALL=C sed -nE "s#.*$u(https://api\.github\.com)?/?repos/([^/$u]+/[^/$u?]+).*#\2#p" <<<"$call")
+    case "$repo" in ''|*'{'*|:*|*/:*) repo=$(origin_repo "$dir") ;; *'$'*) return 0 ;; esac
+    repo=${repo#*github.com/}
+    named=$(tr "$u" '\n' <<<"$call" | LC_ALL=C sed -nE 's#^(https://github\.com/)?([^/[:space:]]+/[^/[:space:]]+)(/issues/[0-9]+)?$#\2#p')
+    ! grep -qixF -- "$triaged" <<<"${repo%.git}"$'\n'"$named" || return 0
+  done <<<"$calls"$'\n'"$api"
+  return 1
 }
 
 case "$tool" in

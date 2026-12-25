@@ -6,7 +6,7 @@ PLUGIN="$(cd "$(dirname "$0")/../../.." && pwd)"
 RUN="$PLUGIN/skills/sdlc/factory/run.sh"
 T="$(cd "$(mktemp -d)" && pwd -P)"
 H="$T/factory"
-export T SDLC_KIT_HOME="$T/kit" SDLC_CONFIG_HOME="$T/userconfig" SDLC_FACTORY_HOME="$H" SDLC_GUARD_DIR="$T/guard" SDLC_FACTORY_NO_OPEN=1 PATH="$T/bin:$PATH"
+export T RUN SDLC_KIT_HOME="$T/kit" SDLC_CONFIG_HOME="$T/userconfig" SDLC_FACTORY_HOME="$H" SDLC_GUARD_DIR="$T/guard" SDLC_FACTORY_NO_OPEN=1 PATH="$T/bin:$PATH"
 unset CLAUDE_CODE_SESSION_ID SDLC_TRACKER SDLC_ASKS_LEDGER
 fails=0
 check() { if eval "$2"; then echo "ok    $1"; else echo "FAIL  $1"; fails=$((fails + 1)); fi; }
@@ -26,7 +26,7 @@ case "$*" in
   *issueOrPullRequest*) echo '{"data":{"repository":{"r1":{"number":9,"state":"'"$(cat "$T/blocker")"'"}}}}' ;;
   *blockedBy*) jq -n --rawfile b "$T/issues/$n" '{data: {repository: {issue: {body: $b, blockedBy: {nodes: []}}}}}' ;;
   "issue view"*body*) [ ! -f "$T/unreadable" ] || { echo "HTTP 502" >&2; exit 1; }; cat "$T/issues/$3" ;;
-  "issue edit"*) echo "$3" >> "$T/edits"; cat > "$T/new" && mv "$T/new" "$T/issues/$3" ;;
+  "issue edit"*) echo "$3" >> "$T/edits"; cat > "$T/new" && mv "$T/new" "$T/issues/$3"; [ ! -f "$T/cancel" ] || bash "$RUN" cancel "GH-$3" >/dev/null ;;
 esac
 EOF
 chmod +x "$T/bin/"*
@@ -84,7 +84,9 @@ f send GH-2 "release it when done" >/dev/null
 scope GH-2 "$ASK" >/dev/null
 check "ends as a question, without a strike" '[ "$(stage GH-2)" = needs-you ] && ! striking GH-2 && jq -r ".blockers[0].fix" $H/runs/GH-2.json | grep -q "Which color.*sdlc tell GH-2"'
 check "a message nobody read yet is still waiting" 'grep -q "release it when done" $H/inbox/GH-2/*.new'
-sleep 1; jq '.ended = now' "$H/runs/GH-2.json" > "$T/r" && cp "$T/r" "$H/runs/GH-2.json"
+f resume GH-2 >/dev/null
+check "and counts, as no scoper saw it" '[ "$(next GH-2 | cut -f1)" = deep ]'
+scope GH-2 "$ASK" >/dev/null
 check "the chef cannot answer it" 'grep -q "only the user" <<<"$(f resume GH-2 "blue")" && [ "$(stage GH-2)" = needs-you ]'
 f send GH-2 "green please" >/dev/null; f resume GH-2 >/dev/null
 out=$(next GH-2)
@@ -103,6 +105,33 @@ Blocked by #9")
 check "a blocker the deep pass found holds it" '[ "$out" = "GH-5 good, but it waits for GH-9" ] && [ "$(stage GH-5)" = queued ] && [ ! -e $T/guard/GH-5.unattended ] && [ -z "$(next GH-5)" ]'
 echo CLOSED > "$T/blocker"
 check "until that one is closed" '[ "$(next GH-5 | cut -f1)" = "cook opus" ]'
+
+echo OPEN > "$T/blocker"; f clear >/dev/null; f cancel GH-5 >/dev/null
+echo '{"permissions":{"deny":["Bash(gh issue edit * --body*)"]}}' > "$T/hub/.claude/settings.json"
+take GH-7 "x"; scope GH-7 "$ASK" >/dev/null
+check "also when the ticket cannot be written, and without a strike" 'settled GH-7 "Blocked by #9" >/dev/null; [ "$(stage GH-7)" = needs-you ] && grep -q "Blocked by #9" $H/runs/GH-7.json && ! striking GH-7 && [ "$(body 7)" = x ]'
+mkdir -p "$T/kit/guards"; echo strict > "$T/kit/guards/profile"
+echo '{"permissions":{"ask":["Bash(gh issue edit:*)"]}}' > "$T/hub/.claude/settings.json"
+take GH-8 "x"; scope GH-8 "$ASK" >/dev/null; settled GH-8 "y" >/dev/null
+check "under strict guards a rule that asks counts as a no" '[ "$(body 8)" = x ] && [ "$(stage GH-8)" = preflight ]'
+rm "$T/kit/guards/profile" "$T/hub/.claude/settings.json"; drop GH-8
+take GH-10 "x"; f off now >/dev/null; f retry GH-10 >/dev/null; f claim >/dev/null; scope GH-10 "$ASK" >/dev/null; settled GH-10 "Blocked by #9" >/dev/null
+check "one retried while the factory is off waits for the user" '[ "$(stage GH-10)" = needs-you ] && [ -z "$(f claim)" ]'
+echo on > "$H/mode"; drop GH-10
+
+echo "# nothing gets lost"
+take GH-11 "my own text"; scope GH-11 "$ASK" >/dev/null; mkdir -p "$H/resume/GH-11.section"; settled GH-11 "y" >/dev/null
+check "text that cannot be set apart is not overwritten" '[ "$(body 11)" = "my own text" ]'
+rmdir "$H/resume/GH-11.section"; again GH-11 "Do red."
+sed -i.bak 's/^<!-- sdlc-factory: scoped .*/<!-- sdlc-factory: scoped -->/; s/^Do red.$/Do blue./' "$T/issues/11"; again GH-11 "Do green."
+check "nor an edit when the mark lost its checksum" 'body 11 | grep -qx "Do blue." && body 11 | grep -qx "Do green."'
+drop GH-11; take GH-12 "x"; scope GH-12 "$ASK" >/dev/null; touch "$T/cancel"
+check "a run cancelled while its ticket is written gets no cook" '! grep -q "good: cook" <<<"$(settled GH-12 "Blocked by #9")" && [ "$(stage GH-12)" = cancelled ]'
+rm "$T/cancel"
+take GH-13 "x"; printf '# Brief: x\nSCOPE: %s\n' "$GOOD" | f scope "GH-13@$T/hub" >/dev/null
+echo 'SDLC-HANDOFF: {"pr":"","blockers":[{"blocker":"needs a token","fix":"set it"}]}' | f finish GH-13 >/dev/null
+scope GH-13 "$ASK" >/dev/null; f resume GH-13 "try again" >/dev/null
+check "a later pick does not send a cook's run back to scoping" '[ "$(next GH-13 | cut -f1)" = "resume opus" ]'
 
 echo "# not asked by the factory"
 echo "x" > "$T/issues/6"; : > "$T/edits"

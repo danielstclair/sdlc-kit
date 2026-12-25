@@ -205,7 +205,7 @@ claim() {
     local m=$1; [ "$m" -gt 3 ] && m=3; [ "$m" -lt 1 ] && m=1
     echo "$m" > "$H/max"
   fi
-  [ -z "$chef" ] || { find_blockers; pick_backlog; }
+  [ -z "$chef" ] || { find_blockers; look_at_comments_again; pick_backlog; }
   lock
   local key stage owner running next
   for key in $(cut -f1 "$H/queue"); do
@@ -219,7 +219,7 @@ claim() {
     [ "$(stage_of "$key")" = queued ] || continue
     if [ "$(batch_of "$key")" = "$FACTORY" ]; then [ -n "$chef" ] && ! waits "$key" || continue; else [ -z "$chef" ] || continue; fi
     next=
-    if split_planned "$key"; then next=split; merge_run "$key" '.continue = null'
+    if split_planned "$key"; then next="split"; merge_run "$key" '.continue = null'
     elif unclear "$key"; then next=$(deep_notes "$key"); merge_run "$key" '.continue = null'
     elif [ "$(run_field "$key" continue)" = true ]; then next=$(go_on "$key")
     elif needs_scoping "$key"; then next=$(scoped "$key"); fi
@@ -423,9 +423,9 @@ go_on() {
     echo "Worktree: $wt"
     echo "Last stage: $(run_field "$key" last_stage | grep . || echo unknown)"
     jq -r 'if (.blockers // []) == [] then empty else "\n## What stopped it", (.blockers[] | "- \(.blocker)\(if .fix then " (fix: \(.fix))" else "" end)") end' "$H/runs/$key.json"
+    ! is_auto "$key" || not_approved
     printf '\n## Messages, oldest first\n'
     conversation "$key"
-    ! is_auto "$key" || not_approved
   } > "$notes"
   forget_messages "$key"
   [ -z "${CLAUDE_CODE_SESSION_ID:-}" ] || [ "$(run_field "$key" session)" != "$CLAUDE_CODE_SESSION_ID" ] || how="continue"
@@ -436,7 +436,7 @@ go_on() {
 strike() {
   [ "$(mode)" = on ] && [ "$(batch_of "$1")" = "$FACTORY" ] || return 0
   case "$(stage_of "$1")" in ready|"done") rm -f "${H:?}/strikes"; return ;; cancelled|split) return ;; esac
-  ! only_answers_missing "$1" || return 0
+  ! only_answers_missing "$1" && [ "$(run_field "$1" no_strike)" != true ] || return 0
   grep -qx "$1" "$H/strikes" 2>/dev/null || echo "$1" >> "$H/strikes"
   [ "$(wc -l < "$H/strikes")" -ge "$STRIKES" ] || return 0
   echo draining > "$H/mode"
@@ -783,20 +783,26 @@ scope() {
     rm "$path.md"
     verdict=$(jq -c 'if .verdict == "good" then .verdict = "detail" | .why = "the scoper wrote no brief" else . end' <<<"$verdict")
   fi
-  if [ $deep = true ] && [[ $key == GH-* ]] && [ "$(jq -r .verdict <<<"$verdict")" = good ]; then
+  if [ $deep = true ] && [ "$(jq -r .verdict <<<"$verdict")" = good ]; then
     ticket=$(sed -n '/^# Ticket/,/^# Brief/p' <<<"$report" | sed '1d;$d')
-    [ -n "$ticket" ] || verdict=$(jq -c '.verdict = "detail" | .why = "the scoper wrote no ticket" | .questions = []' <<<"$verdict")
+    [ -n "$ticket" ] || [[ $key != GH-* ]] || verdict=$(jq -c '.verdict = "detail" | .why = "the scoper wrote no ticket" | .questions = []' <<<"$verdict")
   fi
   jq --arg k "$key" --arg d "$dir" --arg brief "$path.md" '. + {key: $k, dir: $d, at: now,
       model: (if .model == "sonnet" and .size == "S" then "sonnet" else "opus" end),
       brief: (if .verdict == "good" then $brief else null end)}' <<<"$verdict" > "$path.json.tmp" && mv "$path.json.tmp" "$path.json"
   if is_auto "$key" && claimed_from "$key" "$dir"; then
-    if ! triages "$dir"; then drop_auto "$key"; write_state; echo "$key not taken: auto-triage is off"; return; fi
+    if ! triages "$dir" && ! has_work "$key"; then drop_auto "$key"; write_state; echo "$key not taken: auto-triage is off"; return; fi
   fi
   if [ $deep = false ] && claimed_from "$key" "$dir" && unclear "$key"; then echo "$key $(deep_notes "$key")"; return; fi
   if is_auto "$key" && claimed_from "$key" "$dir"; then
     why=$(only_the_user "$path.json")
-    [ -n "$why" ] || own_issue "$key" "$dir" || why="somebody else commented on it, or GitHub did not say who did"
+    if [ -z "$why" ]; then
+      own_issue "$key" "$dir"
+      case $? in
+        1) why=$NOT_ALONE ;;
+        2) if has_work "$key"; then disarm "$key"; echo queued > "$H/stage/$key"; else drop_auto "$key"; fi; rm -f "$path".{json,md}; write_state; echo "$key not taken: GitHub did not answer, it is looked at again later"; return ;;
+      esac
+    fi
     [ -z "$why" ] || { ask_user "$key" "$dir" "$why"; return; }
   fi
   ! is_auto "$key" || [ ! -f "$path.md" ] || not_approved >> "$path.md"
@@ -806,14 +812,16 @@ scope() {
     ! claimed_from "$key" "$dir" || end_uncooked "$key" "$path.json"
   elif claimed_from "$key" "$dir"; then
     rm -f "$G/$key.denied"
-    [ -z "$ticket" ] || ! write_ticket "$key" "$dir" "$ticket" || ! wait_for_blocker "$key" || { echo "$key good, but it waits for $(jq -r '.waits_error // (.waits_for | join(", "))' "$H/runs/$key.json")"; return; }
-    echo "$key good: $(cook_line < "$path.json")"
+    [ -z "$ticket" ] || ! settle_ticket "$key" "$dir" "$ticket" || return 0
+    if claimed_from "$key" "$dir"; then echo "$key good: $(cook_line < "$path.json")"
+    else echo "$key good, not claimed: it was cancelled meanwhile"; fi
   else
     jq -r '"\(.key) good, not claimed: \(.model)\t\(.brief)"' "$path.json"
   fi
 }
 
 end_uncooked() {
+  merge_run "$1" '.uncooked = true'
   finish "$1" <<<"SDLC-HANDOFF: $(jq -c '{key, pr: "", ci: "none", ticket: {moved: true, status: "not started"}, blockers: [{blocker: "\(.verdict): \(.why)",
     fix: (if .verdict == "stale" then "close the ticket, or /sdlc retry \(.key) to run it anyway"
       else "\(.questions | join(" ") | if . == "" then "add the missing detail" else . end) Answer with /sdlc tell \(.key) \"<your answer>\", or in the ticket and then /sdlc retry \(.key); /sdlc \(.key) runs it yourself without scoping" end)}]}' "$2")"
@@ -919,7 +927,7 @@ intake() {
     done < "$H/watch"
   fi
   for arg in "${found[@]+"${found[@]}"}"; do
-    [ "$(dir_of "${arg%%@*}")" != "${arg#*@}" ] || mark_auto "${arg%%@*}"
+    [ "$(dir_of "${arg%%@*}")" != "${arg#*@}" ] || mark_auto "${arg%%@*}" "${arg#*@}"
     seen "${arg%%@*}" "${arg#*@}" || fresh+=("$arg")
   done
   queue_all_parts
