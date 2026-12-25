@@ -584,9 +584,12 @@ retry() {
 cancel() {
   local key=$1
   in_queue "$key" || { echo "$key is not queued"; exit 1; }
-  local before; before=$(stage_of "$key")
-  merge_run "$key" '. + {ended: now, stage: "cancelled", last_stage: $last}' --arg last "$(stage_of "$key")"
+  local before
+  lock
+  before=$(stage_of "$key")
+  merge_run "$key" '. + {ended: now, stage: "cancelled", last_stage: $last, closed_by: null}' --arg last "$before"
   echo cancelled > "$H/stage/$key"
+  unlock
   [ "$before" != split ] || drop_parts "$key"
   disarm "$key"
   forget_messages "$key"
