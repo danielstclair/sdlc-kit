@@ -271,13 +271,30 @@ check "and the next settle catches up" 'settle | grep -q "^$late settled"'
 count=$(jq '.asks | length' "$LEDGER") writers=()
 for n in 1 2 3 4 5 6 7 8; do ask_for goal "[\"$R1#$n\"]" & writers+=($!); done
 wait "${writers[@]}"
-check "asks added side by side are all kept" '[ "$(jq ".asks | length" $LEDGER)" = $((count + 8)) ] && [ ! -e $LEDGER.lock ]'
+check "asks added side by side are all kept" '[ "$(jq ".asks | length" $LEDGER)" = $((count + 8)) ]'
+mkdir -p "$T/slow"
+cat > "$T/slow/jq" <<'EOF'
+#!/usr/bin/env bash
+PATH=${PATH#"$T/slow:"}
+case "$*" in *"asks +="*) touch "$T/slow/on"; sleep 2 ;; esac
+exec jq "$@"
+EOF
+chmod +x "$T/slow/jq"
+count=$(jq '.asks | length' "$LEDGER") writers=()
+echo '{"words":"cut off","kind":"goal"}' > "$T/slow/ask"
+(PATH="$T/slow:$PATH"; exec bash "$ASKS" add < "$T/slow/ask" >/dev/null 2>&1) & crashed=$!
+until [ -e "$T/slow/on" ]; do sleep 0.1; done
+disown "$crashed"; kill -9 "$crashed"
+for n in $(seq 30); do ask_for prohibition "[\"$R1#$n\"]" & writers+=($!); done
+wait "${writers[@]}"
+check "thirty asks at once after a writer crashed are all kept" '[ "$(jq ".asks | length" $LEDGER)" = $((count + 30)) ] && [ "$(jq "[.asks[].id] | unique | length" $LEDGER)" = $((count + 30)) ]'
 late=$(acting '["merge"]')
-mkdir "$LEDGER.lock"; SECONDS=0
+perl -MFcntl=:flock -e 'open(my $lock, ">>", shift); flock($lock, LOCK_EX); $| = 1; print "held\n"; sleep 120' "$LEDGER.lock" > "$T/holder" & holder=$!
+until [ -s "$T/holder" ]; do sleep 0.1; done; SECONDS=0
 check "settle leaves a ledger someone else is writing" '[ -z "$(settle)" ] && [ "$(st $late)" = open ]'
-check "but a user's ask goes in all the same, and soon" 'held=$(acting "[\"merge\"]") && [ "$(st $held)" = open ] && [ $SECONDS -lt 15 ] && [ -d $LEDGER.lock ]'
-touch -t 202001010000 "$LEDGER.lock"
-check "a lock left by a crash is cleared" 'settle | grep -q "^$late settled" && [ ! -e $LEDGER.lock ]'
+check "but a user's ask goes in all the same, and soon" 'held=$(acting "[\"merge\"]") && [ "$(st $held)" = open ] && [ $SECONDS -lt 20 ]'
+disown "$holder"; kill -9 "$holder"
+check "and the turn is free once its holder is killed" 'settle | grep -q "^$late settled"'
 check "Claude Code settles in the background, beside the asks hook" 'jq -e ".hooks.SessionStart[0].hooks | any(.[]; .async == true and (.command | test(\"asks.sh.* settle\")))" $PLUGIN/hooks/hooks.json >/dev/null'
 export SDLC_KIT_HOME="$main_kit"
 
