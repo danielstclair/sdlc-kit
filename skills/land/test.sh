@@ -67,6 +67,15 @@ done
 pr 3; rule=$(jq -cn '{words: "never push b3", kind: "prohibition", actions: ["push"], targets: ["org/app@b3"]}' | asks add --dir "$T/app")
 check "it refuses a branch the asks forbid pushing" 'grep -q "do not allow a push" <<<"$(start 3)"'
 
+pr 30; app branch -q b30 origin/b30; app checkout -q b30
+mkdir -p "$T/app/a dir"; touch "$T/app/.DS_Store" "$T/app/a dir/.DS_Store" "$T/app/Thumbs.db"
+check "untracked system files do not hold it up, nor make it dirty" '[ "$(start 30 | jq -c "[.dirty, .next]")" = "[false,\"review\"]" ]'
+echo x > "$T/app/a dir/notes.txt"; echo y >> "$T/app/shared"; rm "$SDLC_KIT_HOME/land/org_app_30.json"
+check "any other file does, by name, and only that" 'grep -qx "stop: uncommitted files in $T/app: shared, \"a dir/notes.txt\"" <<<"$(start 30)"'
+rm -r "$T/app/a dir"; app checkout -q shared; git -C "$T/app" add -f .DS_Store
+check "a system file that git tracks still counts" 'grep -q "^stop: uncommitted files in .*: .DS_Store$" <<<"$(start 30)"'
+app rm -q --cached .DS_Store; rm "$T/app/.DS_Store" "$T/app/Thumbs.db"; app checkout -q main
+
 echo "# rounds"
 round() { land round "$1"; }
 check "a round without a recorded review is refused" 'found </dev/null | round 1; [ $? = 2 ]'

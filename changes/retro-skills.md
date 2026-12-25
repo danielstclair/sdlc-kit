@@ -9,3 +9,4 @@
 - An unattended run resolves a merge conflict with the base branch when both changes can stand, then tests and reviews the result again. It stops only when they can't.
 - The expediter names every search that failed, and what it leaves unchecked, instead of treating it as no match. The factory shows it next to the number of findings.
 - The prover reports after 60 minutes what is proven and what isn't. A partial proof is never a pass: an unattended run ends needing you, with the unproven criteria named.
+- `land`, and the local checks it runs, ignore untracked system files (`.DS_Store`, `Thumbs.db`, `desktop.ini`) and name every other file that holds a PR up.

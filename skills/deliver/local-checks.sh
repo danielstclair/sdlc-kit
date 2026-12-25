@@ -7,10 +7,9 @@
 #       without the base branch's latest commit
 set -uo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
+. "$here/../sdlc/lib.sh"
 store="${SDLC_KIT_HOME:-$HOME/.claude/sdlc-kit}/checks"
 usage() { echo "usage: local-checks.sh run <dir> <base> | status <sha> <base sha>" >&2; exit 2; }
-
-uncommitted() { git -C "$1" status --porcelain -- ':(top,exclude).sdlc' ':(top,exclude).prove-it' ':(top,exclude)node_modules.relink'; }
 
 run() {
   local dir=$1 base=$2 head included record commands name command code results='[]' stray

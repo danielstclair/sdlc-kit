@@ -37,7 +37,9 @@ rm "$T/app/left-behind"
 commands '{"test":"true"}'
 echo c > "$T/app/forgotten"
 check "uncommitted files are refused by name" 'out=$(run 2>&1); [ $? = 2 ] && grep -q forgotten <<<"$out"'
-rm "$T/app/forgotten"; run >/dev/null
+rm "$T/app/forgotten"; touch "$T/app/.DS_Store"
+check "an untracked .DS_Store is not one of them" 'run >/dev/null && [ "$(status)" = pass ]'
+rm "$T/app/.DS_Store"
 g checkout -q main; g commit -q --allow-empty -m moved; g push -q origin main; g checkout -q work
 check "a newer base needs a new run" 'grep -q "before the latest commit on the base" <<<"$(status)"'
 check "one with the base merged in passes again" 'g merge -q --no-edit origin/main >/dev/null; run >/dev/null && [ "$(status)" = pass ]'

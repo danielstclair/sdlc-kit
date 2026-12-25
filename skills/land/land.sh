@@ -33,7 +33,8 @@ take_back() { bash "$ASKS" unmeet "$(field ask)" "$CONDITION" "$repo#$n" --dir "
 stop() { take_back; update --arg why "$1" '.stop = $why'; echo "stop: $1"; exit 3; }
 refuse() { echo "stop: $1"; exit 3; }
 head_of() { git -C "$dir" rev-parse HEAD; }
-clean_tree() { [ -z "$(git -C "$dir" status --porcelain -- ':(top,exclude).sdlc' ':(top,exclude).prove-it' ':(top,exclude)node_modules.relink')" ]; }
+clean_tree() { [ -z "$(uncommitted "$dir")" ]; }
+blocking() { uncommitted "$dir" | cut -c4- | awk 'NR <= 10 { list = list (NR > 1 ? ", " : "") $0 } END { print list (NR > 10 ? " and " NR - 10 " more" : "") }'; }
 pr_view() { gh pr view "$n" --repo "$repo" --json state,headRefName,baseRefName,headRefOid,isCrossRepository; }
 
 send_back() {
@@ -65,7 +66,7 @@ look_again() {
   pr_head=$(jq -r .headRefOid <<<"$view")
   git -C "$dir" cat-file -e "$pr_head" || send_back "retry: cannot fetch ${pr_head:0:7}"
   if [ "$(head_of)" != "$pr_head" ] && git -C "$dir" merge-base --is-ancestor HEAD "$pr_head"; then
-    git -C "$dir" merge -q --ff-only "$pr_head" >&2 || refuse "uncommitted files in $dir are in the way of the PR's new commits"
+    git -C "$dir" merge -q --ff-only "$pr_head" >&2 || refuse "uncommitted files in $dir are in the way of the PR's new commits: $(blocking)"
   fi
   git -C "$dir" merge-base --is-ancestor "$pr_head" HEAD || stop "$dir and the PR each have commits the other lacks"
 }
@@ -143,7 +144,7 @@ start() {
   deps=${deps:-$(head_of)}
   key=$(branch_key "$dir")
   [ -z "$key" ] || [ -z "$(repo_marker "$dir" "factory-$key.run")" ] || refuse_start "a live factory run owns $branch"
-  clean_tree || { [ "$made" = true ] && merging; } || refuse_start "uncommitted files in $dir"
+  clean_tree || { [ "$made" = true ] && merging; } || refuse_start "uncommitted files in $dir: $(blocking)"
   [ "$(head_of)" = "$pr_head" ] || git -C "$dir" merge -q --ff-only "$pr_head" >&2
   git -C "$dir" merge-base --is-ancestor "$pr_head" HEAD && { [ "$(head_of)" = "$pr_head" ] || { [ -n "$known" ] && [ "$made" = true ] && [ -z "$(field starting)" ]; }; } || refuse_start "$dir has commits that are not on the PR"
   ask=$(bash "$ASKS" list --json --dir "$dir" | jq -r --arg t "$repo#$n" --arg c "$CONDITION" \
@@ -220,7 +221,7 @@ sync() {
 gate() {
   local base head out latest
   look_again
-  clean_tree || refuse "uncommitted files in $dir"
+  clean_tree || refuse "uncommitted files in $dir: $(blocking)"
   pushed
   base=$(field base) head=$(head_of)
   git -C "$dir" merge-base --is-ancestor "origin/$base" HEAD || send_back "sync: $base has moved"
