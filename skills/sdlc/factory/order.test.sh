@@ -72,7 +72,7 @@ queue GH-20 GH-21 GH-22
 check "prose, related and finished ones do not" '[ "$(claimed)" = GH-21 ]'
 check "every open one on the line does" '[ "$(waiting GH-20)" = "waits for GH-11 (not queued), GH-12 (not queued), GH-13 (not queued)" ]'
 check "one in another repo does, by its full name" '[ "$(waiting GH-22)" = "waits for org/other#30" ]'
-issue 23 OPEN $'Blocked by #11 (auth, see #14), #12 (db)'
+issue 23 OPEN $'Blocked by #11 (auth, see #14), #12 (db), not blocked by #14, see also: #15'
 issue 26 OPEN $'1. [ ] Blocked by #11, not #14 or #15/#16, but #12'
 issue 28 OPEN $'- [ ] Blocked by #11, which is not merged yet, relates to #14 and #15; and #12'
 issue 27 OPEN $'1. Blocked by #12/#13'

@@ -80,7 +80,7 @@ comment() {
 }
 
 top_items() {
-  grep -E "$ITEM" | awk '{ match($0, /^[[:space:]]*/); if (NR == 1 || RLENGTH < least) least = RLENGTH; line[NR] = $0; depth[NR] = RLENGTH }
+  grep -E "$ITEM" | expand | awk '{ match($0, /^[[:space:]]*/); if (NR == 1 || RLENGTH < least) least = RLENGTH; line[NR] = $0; depth[NR] = RLENGTH }
     END { for (i = 1; i <= NR; i++) if (depth[i] < least + 2) print line[i] }'
 }
 
