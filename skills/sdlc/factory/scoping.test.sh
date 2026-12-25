@@ -110,11 +110,27 @@ echo OPEN > "$T/blocker"; f clear >/dev/null; f cancel GH-5 >/dev/null
 echo '{"permissions":{"deny":["Bash(gh issue edit * --body*)"]}}' > "$T/hub/.claude/settings.json"
 take GH-7 "x"; scope GH-7 "$ASK" >/dev/null
 check "also when the ticket cannot be written, and without a strike" 'settled GH-7 "Blocked by #9" >/dev/null; [ "$(stage GH-7)" = needs-you ] && grep -q "Blocked by #9" $H/runs/GH-7.json && ! striking GH-7 && [ "$(body 7)" = x ]'
-mkdir -p "$T/kit/guards"; echo strict > "$T/kit/guards/profile"
+f resume GH-7 "go on" >/dev/null; f send GH-7 "9 is done" >/dev/null; f resume GH-7 >/dev/null; out=$(next GH-7)
+check "sent on by the user, its cook gets the brief" '[ "$(cut -f1 <<<"$out")" = "resume opus" ] && brief=$(sed -n "s/^Brief: //p" "$(cut -f2 <<<"$out")") && grep -q "do it" "$brief"'
+drop GH-7; echo CLOSED > "$T/blocker"; take GH-14 "x"; scope GH-14 "$ASK" >/dev/null
+check "a blocker that is closed does not stop it" 'grep -q "good: cook" <<<"$(settled GH-14 "Blocked by #9")"'
+drop GH-14; echo OPEN > "$T/blocker"
+touch "$H/away"; mkdir -p "$T/kit/guards"; echo strict > "$T/kit/guards/profile"
 echo '{"permissions":{"ask":["Bash(gh issue edit:*)"]}}' > "$T/hub/.claude/settings.json"
 take GH-8 "x"; scope GH-8 "$ASK" >/dev/null; settled GH-8 "y" >/dev/null
 check "under strict guards a rule that asks counts as a no" '[ "$(body 8)" = x ] && [ "$(stage GH-8)" = preflight ]'
-rm "$T/kit/guards/profile" "$T/hub/.claude/settings.json"; drop GH-8
+rm "$T/kit/guards/profile"; drop GH-8; take GH-15 "x"; scope GH-15 "$ASK" >/dev/null; settled GH-15 "y" >/dev/null
+check "in away mode with relaxed guards it does not" 'body 15 | grep -qx y'
+rm "$H/away"; drop GH-15; take GH-16 "x"; scope GH-16 "$ASK" >/dev/null; settled GH-16 "y" >/dev/null
+check "attended it does" '[ "$(body 16)" = x ]'
+rm "$T/hub/.claude/settings.json"; drop GH-16
+take GH-17 "x"; scope GH-17 "$ASK" >/dev/null; settled GH-17 "Blocked by org/other#9" >/dev/null
+check "a blocker the order cannot read is left to the user" '[ "$(stage GH-17)" = needs-you ]'
+drop GH-17; f intake "PROJ-1@$T/hub" >/dev/null; f claim --factory >/dev/null; scope PROJ-1 "$ASK" >/dev/null; settled PROJ-1 "Blocked by PROJ-9" >/dev/null
+check "so is one on another tracker" '[ "$(stage PROJ-1)" = needs-you ] && ! striking PROJ-1 && grep -q "Blocked by PROJ-9" $H/runs/PROJ-1.json'
+f retry PROJ-1 >/dev/null
+check "and a retry runs it" 'next PROJ-1 | grep -q "^cook opus	/"'
+drop PROJ-1
 take GH-10 "x"; f off now >/dev/null; f retry GH-10 >/dev/null; f claim >/dev/null; scope GH-10 "$ASK" >/dev/null; settled GH-10 "Blocked by #9" >/dev/null
 check "one retried while the factory is off waits for the user" '[ "$(stage GH-10)" = needs-you ] && [ -z "$(f claim)" ]'
 echo on > "$H/mode"; drop GH-10
@@ -125,7 +141,14 @@ check "text that cannot be set apart is not overwritten" '[ "$(body 11)" = "my o
 rmdir "$H/resume/GH-11.section"; again GH-11 "Do red."
 sed -i.bak 's/^<!-- sdlc-factory: scoped .*/<!-- sdlc-factory: scoped -->/; s/^Do red.$/Do blue./' "$T/issues/11"; again GH-11 "Do green."
 check "nor an edit when the mark lost its checksum" 'body 11 | grep -qx "Do blue." && body 11 | grep -qx "Do green."'
-drop GH-11; take GH-12 "x"; scope GH-12 "$ASK" >/dev/null; touch "$T/cancel"
+printf 'mine\n<!-- sdlc-factory: scoped 1 -->\nA edited\n<!-- sdlc-factory: end -->\n<!-- sdlc-factory: scoped 2 -->\nB edited\n<!-- sdlc-factory: end -->\n' > "$T/issues/11"
+again GH-11 "Do one."; again GH-11 "Do two."
+check "nor the edits in a copied section" 'body 11 | grep -qx "A edited" && body 11 | grep -qx "B edited" && body 11 | grep -qx "Do two." && ! body 11 | grep -qx "Do one."'
+drop GH-11; take GH-18 "x"; scope GH-18 "$ASK" >/dev/null; drop GH-18
+check "one cancelled during the deeper look is still unclear" 'grep -q "only the user" <<<"$(f resume GH-18 "go")"'
+f send GH-18 blue >/dev/null; f resume GH-18 >/dev/null
+check "and goes back to it" '[ "$(next GH-18 | cut -f1)" = deep ]'
+drop GH-18; take GH-12 "x"; scope GH-12 "$ASK" >/dev/null; touch "$T/cancel"
 check "a run cancelled while its ticket is written gets no cook" '! grep -q "good: cook" <<<"$(settled GH-12 "Blocked by #9")" && [ "$(stage GH-12)" = cancelled ]'
 rm "$T/cancel"
 take GH-13 "x"; printf '# Brief: x\nSCOPE: %s\n' "$GOOD" | f scope "GH-13@$T/hub" >/dev/null

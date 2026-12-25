@@ -194,7 +194,7 @@ needs_the_users_word() {
 }
 
 stopped_for_the_user() {
-  only_answers_missing "$1" || { is_auto "$1" && jq -e 'any(.blockers[]?; .blocker | test("^sensitive:"; "i"))' "$H/runs/$1.json" >/dev/null; } || return 1
+  only_answers_missing "$1" || [ "$(run_field "$1" no_strike)" = true ] || { is_auto "$1" && jq -e 'any(.blockers[]?; .blocker | test("^sensitive:"; "i"))' "$H/runs/$1.json" >/dev/null; } || return 1
   local since
   since=$(jq '.ended // 0' "$H/runs/$1.json")
   ! only_answers_missing "$1" || since=$(cat "$H/resume/$1.read" 2>/dev/null || echo "$since")

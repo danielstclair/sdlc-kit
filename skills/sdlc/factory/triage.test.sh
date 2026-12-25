@@ -185,7 +185,8 @@ begun() { rmdir "$work"; only; issue 1; taken >/dev/null; mkdir "$work"; }
 begun; touch "$T/offline"; scoped GH-1 >/dev/null 2>&1; rm "$T/offline"
 check "one with work stays queued when GitHub does not answer" 'queued GH-1 && [ -f $H/auto/GH-1 ] && [ "$(cat $H/stage/GH-1)" = queued ]'
 begun; scoped GH-1 '{"verdict":"detail","why":"unclear","questions":["Which color?"]}' >/dev/null
-check "and stops with its questions when only the user can go on" 'queued GH-1 && [ "$(cat $H/stage/GH-1)" = needs-you ] && f status | grep -q "Which color" && ! asked GH-1'
+scoped GH-1 '{"verdict":"detail","why":"unclear","questions":["Which color?"]}' >/dev/null
+check "and stops with its questions when only the user can go on" 'queued GH-1 && [ "$(cat $H/stage/GH-1)" = needs-you ] && f status | grep -q "Which color" && ! asked GH-1 && ! grep -qx GH-1 "$H/strikes"'
 rm -r "$work"
 only; issue 1; taken >/dev/null; scoped GH-1 >/dev/null; jq '.pass = {pr: "https://github.com/org/hub/pull/5"} | .owner = 99999999' "$H/runs/GH-1.json" > "$T/r"; cp "$T/r" "$H/runs/GH-1.json"
 rm -f "$H"/scope/GH-1.*; taken >/dev/null; touch "$T/offline"; scoped GH-1 >/dev/null 2>&1; rm "$T/offline"

@@ -13,18 +13,23 @@ body_blockers() {
     | scan("(?:^|[^A-Za-z0-9_/])#([0-9]+)")[]' | sort -un
 }
 
+open_refs() {
+  local repo=$1 states fields='' n
+  for n in $2; do fields+=" r$n: issueOrPullRequest(number: $n) { ... on Issue { number state } ... on PullRequest { number state } }"; done
+  # shellcheck disable=SC2016
+  states=$(gh api graphql -f o="${repo%/*}" -f r="${repo#*/}" -f query='query($o: String!, $r: String!) { repository(owner: $o, name: $r) {'"$fields"' } }' 2>&1) || { echo "$states"; return 1; }
+  jq -r '.data.repository[] | select(.state == "OPEN") | "GH-\(.number)"' <<<"$states"
+}
+
 open_blockers() {
-  local key=$1 repo issue refs states fields='' n
+  local key=$1 repo issue refs
   repo=$(origin_repo "$2")
   issue=$(gh api graphql -f o="${repo%/*}" -f r="${repo#*/}" -F n="${key#GH-}" -f query="$BLOCKERS_QUERY" 2>&1) || { echo "$issue"; return 1; }
   jq -r --arg repo "$repo" '.data.repository.issue.blockedBy.nodes[] | select(.state == "OPEN")
     | if (.repository.nameWithOwner | ascii_downcase) == ($repo | ascii_downcase) then "GH-\(.number)" else "\(.repository.nameWithOwner)#\(.number)" end' <<<"$issue" || return 1
   refs=$(body_blockers <<<"$issue")
   [ -n "$refs" ] || return 0
-  for n in $refs; do fields+=" r$n: issueOrPullRequest(number: $n) { ... on Issue { number state } ... on PullRequest { number state } }"; done
-  # shellcheck disable=SC2016
-  states=$(gh api graphql -f o="${repo%/*}" -f r="${repo#*/}" -f query='query($o: String!, $r: String!) { repository(owner: $o, name: $r) {'"$fields"' } }' 2>&1) || { echo "$states"; return 1; }
-  jq -r '.data.repository[] | select(.state == "OPEN") | "GH-\(.number)"' <<<"$states"
+  open_refs "$repo" "$refs"
 }
 
 record_blockers() {
