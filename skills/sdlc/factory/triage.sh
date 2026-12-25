@@ -4,6 +4,7 @@
 # $H/auto/<KEY> marks a queued ticket as taken this way: the scoper's verdict alone decides whether a cook starts, and
 # work on login, money, data or CI waits for the user. What the factory will not take becomes a question in `status`.
 AUTO_QUESTIONS="${SDLC_FACTORY_AUTO_QUESTIONS:-5}"
+NOT_ALONE="somebody else commented on it, or it changed hands"
 SENSITIVE='["auth", "payments", "migration", "deletes-data", "ci"]'
 mkdir -p "$H/auto"
 touch "$H/triage"
@@ -18,7 +19,7 @@ triage() {
     on)
       grep -qxF "$dir" "$H/watch" 2>/dev/null || { echo "$dir is not watched: /sdlc on first"; return 1; }
       [ "$(bash "$PLUGIN_ROOT/skills/sdlc/tracker.sh" "$dir")" = github ] || { echo "auto-triage reads GitHub issues only, and $dir uses another tracker (.claude/sdlc.json)"; return 1; }
-      triages "$dir" || echo "$dir" >> "$H/triage"
+      triages "$dir" || { echo "$dir" >> "$H/triage"; ask_again "$dir"; }
       echo "auto-triage on for $dir: the factory also takes small, clear issues you did not label" ;;
     off)
       grep -vxF "$dir" "$H/triage" > "$H/triage.tmp"
@@ -66,8 +67,8 @@ own_issues() {
   jq -s --arg label "$LABEL" '.[0].data.viewer.login as $me | [.[].data.repository.issues.nodes[]
     | select(.author.login == $me and .comments.totalCount <= 100 and all(.comments.nodes[]; .author.login == $me))
     | [.labels.nodes[].name] as $labels
-    | select(($labels | any(IN($label, "ready-for-human", "follow-up-of-follow-up")) | not) and (.title | startswith("Follow-ups from ") | not))
-    | {key: "GH-\(.number)", updated: (.updatedAt | fromdateiso8601), follow_up: ($labels | any(. == "review-follow-up"))}]' <<<"$out"
+    | select(($labels | any(IN("ready-for-human", "follow-up-of-follow-up")) | not) and (.title | startswith("Follow-ups from ") | not))
+    | {key: "GH-\(.number)", updated: (.updatedAt | fromdateiso8601), follow_up: ($labels | any(. == "review-follow-up")), labelled: ($labels | any(. == $label))}]' <<<"$out"
 }
 
 own_issue() {
@@ -80,10 +81,16 @@ look_at_comments_again() {
   local key
   for key in $(factory_keys); do
     is_auto "$key" && { [ "$(stage_of "$key")" = queued ] || is_orphan "$key"; } || continue
-    [ "$(scoped "$key")" != scope ] || continue
+    [ "$(run_field "$key" continue)" != true ] && { has_work "$key" || [ "$(scoped "$key")" != scope ]; } || continue
     own_issue "$key" "$(dir_of "$key")"
-    [ $? != 1 ] || rm -f "$(scope_path "$key" "$(dir_of "$key")")".{json,md}
+    [ $? = 1 ] || continue
+    if has_work "$key"; then stop_for_user "$key" "$NOT_ALONE" >/dev/null
+    else rm -f "$(scope_path "$key" "$(dir_of "$key")")".{json,md}; fi
   done
+}
+
+stop_for_user() {
+  finish "$1" <<<"SDLC-HANDOFF: $(jq -cn --arg key "$1" --arg why "$2" --arg pr "$(pr_of "$1")" '{pr: $pr, ci: "none", ticket: {moved: true}, blockers: [{blocker: "sensitive: \($why)", fix: "look at what is there, then /sdlc tell \($key) \"go on\", or /sdlc cancel \($key)"}]}')"
 }
 
 is_orphan() { ! is_terminal "$(stage_of "$1")" && ! live "$1"; }
@@ -105,7 +112,7 @@ candidates() {
   local dir=$1 issues listed key updated verdict
   issues=$(own_issues "$dir") || return 1
   listed=$(open_tickets "$dir" unlabelled) || return 1
-  { echo "$listed"; jq -r '.[] | select(.follow_up).key' <<<"$issues"; } | awk 'NF && !seen[$0]++' | while read -r key; do
+  { echo "$listed"; jq -r '.[] | select(.follow_up and (.labelled | not)).key' <<<"$issues"; } | awk 'NF && !seen[$0]++' | while read -r key; do
     updated=$(jq -r --arg k "$key" '.[] | select(.key == $k).updated' <<<"$issues")
     [ -n "$updated" ] && ! seen "$key" "$dir" || continue
     verdict="$(scope_path "$key" "$dir").json"
@@ -140,6 +147,7 @@ only_the_user() {
 
 ask_user() {
   local key=$1 dir=$2 why=$3 path
+  ! has_work "$key" || { stop_for_user "$key" "$why"; return; }
   path="$(scope_path "$key" "$dir").json"
   jq --arg why "$why" '.asked = true | .why_asked = $why' "$path" > "$path.tmp" && mv "$path.tmp" "$path"
   drop_auto "$key"
@@ -154,15 +162,22 @@ questions() {
   done | jq -s 'sort_by(.at)'
 }
 
+ask_again() {
+  local file
+  for file in "$H/scope"/GH-*.json; do
+    [ ! -f "$file" ] || ! jq -e --arg d "$1" '.dir == $d and .why_asked != null' "$file" >/dev/null || { jq '.asked = true' "$file" > "$file.tmp" && mv "$file.tmp" "$file"; }
+  done
+}
+
 forget_answered() {
   local dir key at path issue
   questions | jq -r '.[] | "\(.dir)\t\(.key)\t\(.at)"' | while IFS=$'\t' read -r dir key at; do
     issue='{}'
-    ! triages "$dir" || in_queue "$key" || issue=$(gh issue view "${key#GH-}" --repo "$(origin_repo "$dir")" --json state,labels,updatedAt,author,comments 2>/dev/null)
+    ! triages "$dir" || { in_queue "$key" && [ "$(dir_of "$key")" = "$dir" ]; } || issue=$(gh issue view "${key#GH-}" --repo "$(origin_repo "$dir")" --json state,labels,updatedAt,author,comments 2>/dev/null)
     [ "$issue" = '{}' ] || jq -e --arg label "$LABEL" --argjson at "$at" '.state != "OPEN" or any(.labels[]; .name == $label) or ((.updatedAt | fromdateiso8601) > $at and (.author.login as $me | all(.comments[]; .author.login == $me)))' <<<"$issue" >/dev/null 2>&1 || continue
     path="$(scope_path "$key" "$dir").json"
     jq '.asked = null' "$path" > "$path.tmp" && mv "$path.tmp" "$path"
-    ! jq -e --arg label "$LABEL" '.state == "OPEN" and any(.labels[]; .name == $label)' <<<"$issue" >/dev/null || seen "$key" "$dir" || enqueue_as "$FACTORY" "$key@$dir" >/dev/null
+    ! jq -e --arg label "$LABEL" '.state == "OPEN" and any(.labels[]; .name == $label)' <<<"$issue" >/dev/null || seen "$key" "$dir" || { enqueue_as "$FACTORY" "$key@$dir" >/dev/null; record_blockers "$key"; }
   done
 }
 
