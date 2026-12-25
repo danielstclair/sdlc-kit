@@ -97,10 +97,10 @@ write_state() {
       '{key: $key, dir: $dir, repo: ($dir | split("/") | last), batch: $batch, url: (if $url == "" then null else $url end)}
         + ($r[0] // {}) + {stage: $stage, unanswered: $unanswered, releasing: $releasing, messages: ([$m[] | select(.key == $key and .dir == $dir)] | .[-5:]),
           resume: (if $stage == "needs-you" or $stage == "failed" then "/sdlc tell \($key) \"<your answer>\"" else null end)}'
-  done < "$H/queue" | jq -s --slurpfile hist "$H/history.jsonl" --argjson max "$(max)" --argjson clear_after "$CLEAR_AFTER" --argjson away "$(is_away && echo true || echo false)" --arg mode "$(mode)" \
+  done < "$H/queue" | jq -s --slurpfile hist "$H/history.jsonl" --argjson max "$(max)" --argjson clear_after "$CLEAR_AFTER" --argjson away "$(is_away && echo true || echo false)" --arg mode "$(mode)" --arg notice "$(merge_block_line; limit_line)" \
       --argjson runner "$([ -n "$(active)" ] && echo true || echo false)" \
       --slurpfile m "$H/messages.jsonl" --argjson listening "$(listening factory && echo true || echo false)" \
-      "$WAITING"'. as $all | map(. + {waiting: waiting($all; $hist)}) | {now: now, listening: $listening, messages: ([$m[] | select(.key == "chef")] | .[-5:]), max: $max, clear_after: $clear_after, away: $away, mode: $mode, runner: $runner, tickets: ., history: $hist}' > "$H/state.json.$$" \
+      "$WAITING"'. as $all | map(. + {waiting: waiting($all; $hist)}) | {now: now, listening: $listening, messages: ([$m[] | select(.key == "chef")] | .[-5:]), max: $max, clear_after: $clear_after, away: $away, mode: $mode, notice: $notice, runner: $runner, tickets: ., history: $hist}' > "$H/state.json.$$" \
     && mv "$H/state.json.$$" "$H/state.json"
 }
 
@@ -205,6 +205,8 @@ claim() {
     local m=$1; [ "$m" -gt 3 ] && m=3; [ "$m" -lt 1 ] && m=1
     echo "$m" > "$H/max"
   fi
+  [ -z "$(limited_until)" ] || { limit_line >&2; return; }
+  look_at_parked
   [ -z "$chef" ] || { find_blockers; look_at_comments_again; [ "$(mode)" = on ] || return; pick_backlog; }
   lock
   local key stage owner running next
@@ -216,18 +218,18 @@ claim() {
   running=$(active | wc -l | tr -d ' ')
   for key in $(blockers_first); do
     [ "$running" -lt "$(max)" ] || break
-    [ "$(stage_of "$key")" = queued ] || continue
-    if [ "$(batch_of "$key")" = "$FACTORY" ]; then [ -n "$chef" ] && ! waits "$key" || continue; else [ -z "$chef" ] || continue; fi
+    [ "$(stage_of "$key")" = queued ] && [ -z "$(parked_for "$key")" ] || continue
+    if [ "$(batch_of "$key")" = "$FACTORY" ]; then [ -n "$chef" ] && ! waits "$key" && ! shares_files "$key" || continue; else [ -z "$chef" ] || continue; fi
     next=
     ! needs_scoping "$key" || [ "$(run_field "$key" continue)" != true ] || [ "$(verdict_of "$key")" != split ] || parts_filed "$key" || look_again_instead "$key"
     if split_planned "$key"; then next="split"; merge_run "$key" '.continue = null'
     elif unclear "$key"; then next=$(deep_notes "$key"); merge_run "$key" '.continue = null'
     elif [ "$(run_field "$key" continue)" = true ]; then next=$(go_on "$key")
     elif needs_scoping "$key"; then next=$(scoped "$key"); fi
-    merge_run "$key" '(if .continue then {continue, cooked, pass, reviews} else {} end) + (if $pr == "" then {} else {handoff: {pr: $pr}} end)
+    merge_run "$key" '(if .continue then {continue, cooked, pass, reviews} else {} end) + {rounds} + (if $pr == "" then {} else {handoff: {pr: $pr}} end)
       + {started: now, owner: (if $o == "" then null else ($o | tonumber) end), session: (if $s == "" then null else $s end)}' \
       --arg o "$owner" --arg s "${CLAUDE_CODE_SESSION_ID:-}" --arg pr "$(pr_of "$key")"
-    case "$next" in cook*|resume*|continue*) merge_run "$key" '.cooked = true' ;; esac
+    case "$next" in cook*|resume*|continue*) merge_run "$key" '.cooked = true | .rounds = (.rounds // 0) + 1' ;; esac
     disarm "$key"
     rm -f "${G:?}/${key:?}.denied" "${H:?}/expo/${key:?}".{ticket.md,diff,json,taken.json}
     [ "$(run_field "$key" continue)" = true ] || rm -f "${H:?}/expo/${key:?}.patch"
@@ -269,6 +271,7 @@ finish() {
   case "$(stage_of "$key")" in cancelled|"done") write_state; return ;; esac
   handoff=$(sed -n 's/^SDLC-HANDOFF: *//p' "$log" | tail -1)
   printf '%s' "$handoff" | jq -e 'type == "object"' >/dev/null 2>&1 || handoff=null
+  [ "$handoff" != null ] || ! cut_off "$key" "$(cat "$log")" || return 0
   denied=$({ cat "$H/logs/$key.denied" 2>/dev/null || true; } | jq -R . | jq -sc .)
   pr=$(jq -r '.pr // empty' <<<"$handoff")
   if [ -n "$pr" ]; then
@@ -339,6 +342,7 @@ settle_run() {
   strike "$key"
   write_state
   if [ "$(stage_of "$key")" = ready ] && asked_to_release "$key"; then echo "$key ready, release asked for"
+  elif [ "$(stage_of "$key")" = needs-you ] && for_the_consultant "$key"; then echo "$key needs-you: ask the consultant first (run: $H/runs/$key.json)"
   else echo "$key $(stage_of "$key")"; fi
   drained && echo "factory drained: report, then run settle"
   return 0
@@ -408,7 +412,7 @@ resume_run() {
   [ $# -eq 0 ] || log_message "$key" chef false "$*" >/dev/null
   if [ "$(mode)" = off ]; then [ "$(batch_of "$key")" != "$FACTORY" ] || set_batch "$key" "$RETRIED"
   elif ! attended "$key"; then set_batch "$key" "$FACTORY"; fi
-  merge_run "$key" '.continue = true'
+  merge_run "$key" '.continue = true | .parked_for = null'
   stop_countdown "$key"
   unstrike "$key"
   echo queued > "$H/stage/$key"
@@ -476,8 +480,14 @@ pass() {
 
 # stdin: the expediter's final report. Stores its findings for the cook's pr-feedback to take.
 expo() {
-  local key=$1 line
-  line=$(sed -n 's/^EXPO: *//p' | tail -1)
+  local key=$1 line report
+  report=$(cat)
+  line=$(sed -n 's/^EXPO: *//p' <<<"$report" | tail -1)
+  if [ -z "$line" ] && grep -qiE "$LIMIT_NOTICE" <<<"$report"; then
+    usage_limit "$(grep -iEm1 "$LIMIT_NOTICE" <<<"$report")"
+    echo "$key keeps its slot at the pass: spawn its expediter again after that"
+    return
+  fi
   printf '%s' "$line" | jq -e '.findings | type == "array"' >/dev/null 2>&1 || line='{"findings":[],"error":"expediter ended without an EXPO line"}'
   jq -c .findings <<<"$line" > "$H/expo/$key.json"
   merge_run "$key" '. + {expo: {findings: ($e.findings | length), sensitive: ($e.sensitive | if type == "array" then map(tostring) else null end), error: $e.error, at: now}}' --argjson e "$line"
@@ -546,6 +556,8 @@ enqueue_as() {
 status() {
   reconcile
   write_state
+  merge_block_line
+  limit_line
   factory_status
   echo "live runs: $(active | wc -l | tr -d ' ') (max $(max))$(is_away && echo ' · away mode')"
   alive "$(cat "$H/dashboard.pid" 2>/dev/null)" && echo "dashboard: $(cat "$H/dashboard.url")"
@@ -636,6 +648,7 @@ start_chef() {
     && id=$(sed -nE 's/.*backgrounded[^0-9a-f]+([0-9a-f]{6,}).*/\1/p' <<<"$out" | head -1) && [ -n "$id" ] \
     || { echo "could not start the factory session: $out" >&2; return 1; }
   echo "$id" > "$H/chef"
+  rm -f "$H/merge-blocked"
   echo "factory session started: claude attach $id"
 }
 
@@ -665,6 +678,7 @@ drained() { [ "$(mode)" = draining ] && [ -z "$(factory_live)" ]; }
 
 on() {
   local dirs=() arg dir slots=
+  typed_by_user "the factory" || return 1
   for arg in "$@"; do
     case "$arg" in MAX=*) slots=${arg#MAX=} ;; *) dirs+=("$arg") ;; esac
   done
@@ -681,6 +695,7 @@ on() {
   if [ -n "$slots" ]; then echo "$slots" > "$H/max"; elif [ "$(mode)" = off ]; then echo 2 > "$H/max"; fi
   rm -f "$H/strikes"
   chef_running || { stop_chef && start_chef; } || return 1
+  [ "$(mode)" != off ] || date +%s > "$H/since"
   echo on > "$H/mode"
   away on >/dev/null
   write_state
@@ -689,7 +704,7 @@ on() {
 
 off() {
   local key
-  [ "$(mode)" != off ] || { echo "factory is off"; return; }
+  [ "$(mode)" != off ] || { echo "factory is off"; summary; return; }
   echo draining > "$H/mode"
   if [ "${1:-}" = now ]; then
     stop_chef || return 1
@@ -700,6 +715,7 @@ off() {
   fi
   write_state
   if drained; then settle; else echo "factory draining: finishing $(factory_live | paste -sd' ' -), then off (off now stops them)"; fi
+  summary
 }
 
 # Everything a drained factory leaves behind: markers, away mode, dashboard, and last the session this may run in.
@@ -711,7 +727,7 @@ settle() {
     is_terminal "$(stage_of "$key")" || echo queued > "$H/stage/$key"
     disarm "$key"
   done
-  rm -f "$H/mode" "$H/strikes"
+  rm -f "$H/mode" "$H/strikes" "$H/merge-blocked"
   away off >/dev/null
   stop_dashboard
   write_state
@@ -732,7 +748,7 @@ unwatch() {
 factory_status() {
   [ "$(mode)" != off ] || { echo "factory: off"; return; }
   local dir
-  echo "factory: $(mode) · session $(chef_running && echo running || echo "not running (/sdlc on restarts it)") · merge $([ -f "$H/automerge" ] && echo on || echo off)"
+  echo "factory: $(mode) · session $(chef_running && echo running || echo "not running (/sdlc on restarts it)") · merge $([ -f "$H/automerge" ] && echo on || echo off) · decide $(decides && echo on || echo off)"
   while read -r dir; do echo "  watching $dir ($(bash "$PLUGIN_ROOT/skills/sdlc/tracker.sh" "$dir"))$(! triages "$dir" || echo " · auto-triage")"; done < "$H/watch"
 }
 
@@ -773,6 +789,7 @@ read_verdict() {
   line=$(sed -n 's/^SCOPE: *//p' | tail -1)
   jq -ce 'select((.verdict | IN("good", "stale", "detail", "split")) and (.why | type == "string"))
     | .questions = [.questions // [] | if type == "array" then .[] else . end | if type == "object" then [.[] | tostring] | join(" ") else tostring end]
+    | .files = [.files // [] | arrays[] | strings | ltrimstr("./") | select(. != "")]
     | if .sensitive | type == "array" then .sensitive |= map(tostring) else . end' 2>/dev/null <<<"$line" \
     || echo '{"verdict":"detail","why":"the scoper gave no verdict","questions":[]}'
 }
@@ -785,6 +802,10 @@ scope() {
   local key=${1%%@*} dir=${1#*@} path report verdict why ticket='' deep=false
   path=$(scope_path "$key" "$dir")
   report=$(cat)
+  if ! grep -q '^SCOPE:' <<<"$report" && grep -qiE "$LIMIT_NOTICE" <<<"$report"; then
+    if claimed_from "$key" "$dir"; then cut_off "$key" "$report"; else echo "$key not scoped: $(usage_limit "$(grep -iEm1 "$LIMIT_NOTICE" <<<"$report")")"; fi
+    return
+  fi
   verdict=$(read_verdict <<<"$report")
   ! claimed_from "$key" "$dir" || ! unclear "$key" || deep=true
   [ "$(jq -r .verdict <<<"$verdict")" != split ] || verdict=$(plan_split "$key" "$dir" $deep "$verdict" <<<"$report")
@@ -823,8 +844,7 @@ scope() {
   elif claimed_from "$key" "$dir"; then
     rm -f "$G/$key.denied"
     [ -z "$ticket" ] || ! settle_ticket "$key" "$dir" "$ticket" || return 0
-    if claimed_from "$key" "$dir"; then merge_run "$key" '.cooked = true'; echo "$key good: $(cook_line < "$path.json")"
-    else echo "$key good, not claimed: it was cancelled meanwhile"; fi
+    start_or_hold "$key" "$dir" "$path.json"
   else
     jq -r '"\(.key) good, not claimed: \(.model)\t\(.brief)"' "$path.json"
   fi
@@ -945,7 +965,7 @@ intake() {
 
 automerge() {
   case "${1:-}" in
-    on) touch "$H/automerge"; forget_release chef ;;
+    on) typed_by_user merge || return 1; touch "$H/automerge"; forget_release chef ;;
     off) rm -f "$H/automerge" ;;
     "") ;;
     *) echo "usage: run.sh automerge [on|off]" >&2; return 2 ;;
@@ -956,6 +976,7 @@ automerge() {
 # Goes on with releases already announced, then merges the factory's ready PRs when the setting is on, except those the
 # user's last word holds. Prints why each other one waits.
 merge() {
+  merge_works
   continue_releases
   [ -f "$H/automerge" ] || { automerge; return; }
   local key pr why head code turn=
@@ -1040,6 +1061,9 @@ clear_done() {
 . "$PLUGIN_ROOT/skills/sdlc/factory/triage.sh"
 . "$PLUGIN_ROOT/skills/sdlc/factory/scoping.sh"
 . "$PLUGIN_ROOT/skills/sdlc/factory/split.sh"
+. "$PLUGIN_ROOT/skills/sdlc/factory/switches.sh"
+. "$PLUGIN_ROOT/skills/sdlc/factory/waiting.sh"
+. "$PLUGIN_ROOT/skills/sdlc/factory/summary.sh"
 
 cmd=${1:-status}
 shift || true
@@ -1066,6 +1090,11 @@ case "$cmd" in
   intake) intake "$@" ;;
   automerge) automerge "$@" ;;
   triage) triage "$@" ;;
+  decide) decide "$@" ;;
+  merge-blocked) merge_blocked "$@" ;;
+  park) park "$@" ;;
+  limit) usage_limit "$@" ;;
+  summary) summary ;;
   merge) merge ;;
   recheck) recheck "$@" ;;
   covers) covers "$@" ;;
@@ -1081,5 +1110,5 @@ case "$cmd" in
   scope) scope "$@" ;;
   split) split_ticket "$@" ;;
   label) label "$@" ;;
-  *) echo "usage: run.sh enqueue KEY@DIR... | repo org/name | preflight DIR [KEY] | claim [--factory] [MAX] | pass KEY <cook-report | expo KEY <expo-report | expo-take KEY | finish KEY <report | dashboard | status | retry KEY | cancel KEY | clear | away [on|off] | on [MAX=n] [DIR...] | off [now] | settle | unwatch [DIR] | intake [KEY@DIR...] | automerge [on|off] | triage on|off [DIR] | split KEY@DIR | merge | recheck KEY | covers KEY ACTION TARGET | release KEY [--now] | intent KEY|chef release|hold|cancel|answer|unclear QUOTE | send KEY|chef TEXT | inbox [--factory] | wait [--factory] | say [--question] KEY|chef TEXT | messages [KEY] | resume KEY [TEXT] | backlog [DIR...] | scope KEY@DIR <scoper-report | label KEY@DIR..." >&2; exit 2 ;;
+  *) echo "usage: run.sh enqueue KEY@DIR... | repo org/name | preflight DIR [KEY] | claim [--factory] [MAX] | pass KEY <cook-report | expo KEY <expo-report | expo-take KEY | finish KEY <report | dashboard | status | retry KEY | cancel KEY | clear | away [on|off] | on [MAX=n] [DIR...] | off [now] | settle | unwatch [DIR] | intake [KEY@DIR...] | automerge [on|off] | triage on|off [DIR] | decide [on|off] | merge-blocked [WHY] | park KEY QUESTION | park KEY --on KEY[,KEY...] | limit NOTICE | summary | split KEY@DIR | merge | recheck KEY | covers KEY ACTION TARGET | release KEY [--now] | intent KEY|chef release|hold|cancel|answer|unclear QUOTE | send KEY|chef TEXT | inbox [--factory] | wait [--factory] | say [--question] KEY|chef TEXT | messages [KEY] | resume KEY [TEXT] | backlog [DIR...] | scope KEY@DIR <scoper-report | label KEY@DIR..." >&2; exit 2 ;;
 esac

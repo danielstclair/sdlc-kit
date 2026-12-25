@@ -179,7 +179,7 @@ feeds_auto_triage() {
 case "$tool" in
   Bash)
     grep -qE 'guards\.sh["'\'']? +(off|reset|relaxed)' <<<"$cmd" && decide deny "switching guards off during a run" "Only the user does this, from their own terminal or a session with no run armed."
-    grep -qE '(factory/run\.sh|\$\{?RUN\}?)["'\'']? +(on|automerge +on|triage +on)([[:space:]]|$)' <<<"$cmd" && decide deny "switching the factory, its merge setting or auto-triage on during a run" "Only the user does this, from their own terminal or a session with no run armed."
+    grep -qE '(factory/run\.sh|\$\{?RUN\}?)["'\'']? +(on|automerge +on|triage +on|decide +on)([[:space:]]|$)' <<<"$cmd" && decide deny "switching the factory, its merge or decide setting, or auto-triage on during a run" "Only the user does this, from their own terminal or a session with no run armed."
     approves_for_factory "$cmd" && decide deny "approving a ticket for the factory during a run" "Only the user puts factory-ready on a ticket."
     feeds_auto_triage "$cmd" && decide deny "opening an issue, or taking a follow-up label off one, where the factory picks issues by itself" "It would be giving itself work. Leave it as a note on the PR."
     grep -qE '(run\.sh|\$\{?RUN\}?)["'\'']? +send([[:space:]]|$)' <<<"$cmd" && decide deny "messaging the factory as the user during a run" "Only the user sends messages, from a terminal or a session with no run armed. A run answers with run.sh say."

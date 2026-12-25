@@ -55,7 +55,7 @@ waits() {
 blockers_first() {
   local key wanted
   wanted=$(for key in $(factory_keys); do
-    [ "$(stage_of "$key")" != queued ] || jq -r '.waits_for // [] | .[]' "$H/runs/$key.json" 2>/dev/null
+    [ "$(stage_of "$key")" != queued ] || jq -r '(.waits_for // [])[], (.parked_for // [])[]' "$H/runs/$key.json" 2>/dev/null
   done)
   cut -f1 "$H/queue" | while read -r key; do
     if grep -qxF -- "$key" <<<"$wanted"; then echo "0 $key"; else echo "1 $key"; fi
@@ -64,12 +64,14 @@ blockers_first() {
 
 # shellcheck disable=SC2016,SC2034
 WAITING='def behind($queued; $dir; $keys):
-    ($keys + [$queued[] | select(.dir == $dir and (.key | IN($keys[]))) | .waits_for // [] | .[]] | unique) as $more
+    ($keys + [$queued[] | select(.dir == $dir and (.key | IN($keys[]))) | (.waits_for // [])[], (.parked_for // [])[]] | unique) as $more
     | if $more == $keys then $keys else behind($queued; $dir; $more) end;
   def waiting($all; $past): . as $t
-    | if .stage != "queued" or .continue == true then null
+    | if .stage != "queued" then null
+      elif (.parked_for // []) != [] then "waits for \(.parked_for | join(", "))"
+      elif .continue == true then null
       elif .waits_error then "blockers could not be read: \(.waits_error)"
-      elif (.waits_for // []) == [] then null
+      elif (.waits_for // []) == [] then (if .shares then "waits for \(.shares.by), which changes \(.shares.file) too" else null end)
       elif behind([$all[] | select(.stage == "queued")]; .dir; .waits_for | unique) | index($t.key)
         then "waits for \(.waits_for | join(", ")) in a loop: remove one of the links"
       else "waits for " + ([.waits_for[] | . as $b

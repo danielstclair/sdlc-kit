@@ -17,6 +17,7 @@ triage() {
   dir=$(main_checkout "${2:-$PWD}") || return 1
   case "${1:-}" in
     on)
+      typed_by_user auto-triage || return 1
       grep -qxF "$dir" "$H/watch" 2>/dev/null || { echo "$dir is not watched: /sdlc on first"; return 1; }
       [ "$(bash "$PLUGIN_ROOT/skills/sdlc/tracker.sh" "$dir")" = github ] || { echo "auto-triage reads GitHub issues only, and $dir uses another tracker (.claude/sdlc.json)"; return 1; }
       triages "$dir" || { echo "$dir" >> "$H/triage"; ask_again "$dir"; }
@@ -125,7 +126,7 @@ pick_backlog() {
   local dir key free
   [ -s "$H/triage" ] || return 0
   forget_answered
-  free=$(($(max) - $(active | wc -l) - $(for key in $(factory_keys); do [ "$(stage_of "$key")" != queued ] || waits "$key" || echo "$key"; done | wc -l)))
+  free=$(($(max) - $(active | wc -l) - $(for key in $(factory_keys); do [ "$(stage_of "$key")" != queued ] || [ -n "$(parked_for "$key")" ] || waits "$key" || shares_files "$key" || echo "$key"; done | wc -l)))
   while read -r dir; do
     [ "$free" -gt 0 ] || return 0
     for key in $(candidates "$dir"); do

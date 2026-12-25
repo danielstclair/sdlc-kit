@@ -240,7 +240,7 @@ check "parked tickets resume" '[ "$(f claim --factory | claimed)" = "POT-10 POT-
 check "off drains while runs are live, and settle waits" 'f off | grep -q "finishing POT-10 POT-9" && ! f settle >/dev/null && [ -f $G/POT-10.unattended ]'
 check "on while draining takes work again" 'f on "$T/files" >/dev/null && [ "$(cat $H/mode)" = on ]'
 check "off now removes the session, parks its runs and leaves nothing armed" 'f off now | grep -q "factory off" && grep -q "^rm abc12345" $T/claude.log && [ "$(stage POT-10)" = queued ] && [ -z "$(ls $G)" ] && [ ! -f $H/mode ]'
-check "off when off" '[ "$(f off)" = "factory is off" ]'
+check "off when off" '[ "$(f off | head -1)" = "factory is off" ]'
 
 echo "# merge setting"
 f on "$T/files" >/dev/null
@@ -344,7 +344,7 @@ check "a guard that cannot read the command denies the label" 'g "gh issue edit 
 rm "$T/bin/awk"
 check "a label flag on its own line is caught" 'g "gh issue edit 1 \\
   --add-label factory-ready" "$T/pots" chef-1 | grep -q "\"deny\""'
-check "a run cannot switch the factory or merging on, but can settle" 'g "bash $RUN on" "$T/pots" chef-1 | grep -q "\"deny\"" && g "bash $RUN automerge on" "$T/pots" chef-1 | grep -q "\"deny\"" && [ -z "$(g "bash $RUN settle" "$T/pots" chef-1)" ]'
+check "a run cannot switch the factory or merging on, but can settle" 'g "bash $RUN on" "$T/pots" chef-1 | grep -q "\"deny\"" && g "bash $RUN automerge on" "$T/pots" chef-1 | grep -q "\"deny\"" && g "bash $RUN decide on" "$T/pots" chef-1 | grep -q "\"deny\"" && [ -z "$(g "bash $RUN decide" "$T/pots" chef-1)" ] && [ -z "$(g "bash $RUN settle" "$T/pots" chef-1)" ]'
 
 echo
 [ "$fails" -eq 0 ] && echo "all passed" || echo "$fails failed"

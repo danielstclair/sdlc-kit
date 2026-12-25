@@ -63,6 +63,7 @@ send() {
   text="$*"
   [ -n "$text" ] || [ -t 0 ] || text=$(cat)
   [[ $text == *[![:space:]]* ]] || { echo "nothing to send to $key" >&2; return 2; }
+  ! grants_freedom "$text" || { echo "not sent: a message carries facts and answers about a ticket, and never gives the factory more freedom. To do that, type a switch: /sdlc decide on, /sdlc merge on or /sdlc triage on. If this is about the ticket, say it without the permission" >&2; return 1; }
   [ "$key" = chef ] || in_queue "$key" || { echo "$key has no run to message (runs: $(cut -f1 "$H/queue" | paste -sd' ' -)). To talk to the factory itself: send chef" >&2; return 1; }
   mkdir -p "$H/inbox/$key"
   log_message "$key" user false "$text" > "$H/inbox/$key/.tmp.$$"
