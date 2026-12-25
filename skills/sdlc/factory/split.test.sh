@@ -165,10 +165,18 @@ check "other numbering, case and spacing are the same criteria" '[ "$out" = "GH-
 asks "$TWO" $'## Acceptance criteria\n- [ ] One thing.'
 check "a dropped one is asked about, and nothing is filed" '[ "$(stage GH-1)" = needs-you ] && blocker | grep -q "Left out or reworded: two things. Is that right" && ! split GH-1 >/dev/null && [ "$(cat $T/last)" = 20 ] && ! striking GH-1'
 check "the chef cannot answer it" 'grep -q "only the user" <<<"$(f resume GH-1 yes)"'
-f send GH-1 "yes, drop it" >/dev/null; f resume GH-1 >/dev/null; next >/dev/null; CRITERIA=$'## Acceptance criteria\n- [ ] One thing.'
-check "the user's answer settles that plan" '[ "$(plan GH-1 a b)" = "GH-1 split" ]'
-asks "$TWO" $'## Acceptance criteria\n- [ ] One thing.'; f send GH-1 "yes" >/dev/null; f resume GH-1 >/dev/null; next >/dev/null; CRITERIA=$'## Acceptance criteria\n- [ ] Two things'; plan GH-1 a b >/dev/null; unset CRITERIA
-check "but not a plan that drops something else" '[ "$(stage GH-1)" = needs-you ]'
+DROPS=$'## Acceptance criteria\n- [ ] One thing.'
+yes() { blocker | sed -nE 's/.*answer "(yes [0-9]+)".*/\1/p'; }
+answers() { f send GH-1 "$1" >/dev/null; f resume GH-1 >/dev/null; next; }
+again() { CRITERIA=$DROPS; plan GH-1 a b; unset CRITERIA; }
+check "a no has it planned again, and the same plan asked again" '[ "$(answers "No. Do not drop two things.")" = GH-1:deep ] && again | grep -q "GH-1 needs-you" && [ "$(stage GH-1)" = needs-you ]'
+check "a bare yes names no plan" 'answers yes >/dev/null; again | grep -q "GH-1 needs-you"'
+check "nor does a no that quotes the answer" 'code=$(yes); [ -n "$code" ] && [ "$(answers "no, not $code")" = GH-1:deep ] && again >/dev/null'
+code=$(yes); f send GH-1 "$code" >/dev/null; f send GH-1 "wait, keep both" >/dev/null; f resume GH-1 >/dev/null
+check "a later word takes a yes back" '[ "$(next)" = GH-1:deep ] && again >/dev/null'
+check "the yes for this plan files exactly it, without another look" '[ "$(answers "Yes ${code#yes }.")" = GH-1:split ] && grep -q "split into GH-21 GH-22" <<<"$(split GH-1)" && ! grep -qi "two things" <<<"$(field 21 .body)"'
+asks "$TWO" "$DROPS"; code=$(yes); answers "keep both" >/dev/null; CRITERIA=$'## Acceptance criteria\n- [ ] Two things'; plan GH-1 a b >/dev/null; unset CRITERIA
+check "and not another plan" '[ "$(yes)" != "$code" ] && [ "$(answers "$code")" = GH-1:deep ]'
 asks "$TWO" $'## Acceptance criteria\n- [ ] One thing.\n- [ ] Two things\n- [ ] Three things'
 check "so is an added one" 'blocker | grep -q "New: three things"'
 asks $'## Acceptance criteria\n### AC1 — one\n```\n# x\n```\n### AC2 — two\n## Notes' $'## Acceptance criteria\n### AC1 — one\n```\n# x\n```'

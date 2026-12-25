@@ -112,7 +112,6 @@ announce() {
 
 release_run() {
   local key=${1:-} pr id head code due newer
-  [ "${2:-}" = --now ] || merge_works
   in_queue "$key" || { echo "$key is not queued"; return 1; }
   is_terminal "$(stage_of "$key")" || { echo "$key is still $(stage_of "$key")"; return 1; }
   pr=$(pr_of "$key")

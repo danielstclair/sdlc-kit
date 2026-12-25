@@ -2,10 +2,14 @@
 # Runs that wait without holding a slot, sourced by run.sh: for another ticket's files, for an answer or another ticket
 # (`park`), or for the usage limit to reset.
 # Files: only a ticket no cook has started on is ever held, and only a run a cook has started on holds one, so two tickets
-# never hold each other; a run that itself waits for a ticket holds nothing.
+# never hold each other; a run that itself waits for a ticket holds nothing. A run that stopped holds its files only while
+# it has a PR or work in its worktree, and never holds back a ticket its blocker names.
+# `wake` in a run: `wait` tells its chef once that it can go on. `expo_cut`: `inbox` asks for its expediter again.
 # $H/limit: {until, notice}; nothing is claimed before `until`.
 LIMIT_PAUSE="${SDLC_FACTORY_LIMIT_PAUSE:-900}"
-LIMIT_NOTICE='(hit|reached) your .{0,40}limit|usage limit (was |is )?reached'
+LIMIT_ERROR='Agent terminated early due to an API error: '
+LIMIT_NOTICE="(you.{0,3}ve (hit|reached) your .{0,40}limit|\\[?usage limit (was |is )?reached)"
+CUT_OFFS=3
 
 files_of() {
   local dir path
@@ -19,12 +23,22 @@ cook_started() { [ "$(run_field "$1" cooked)" = true ] || [ -n "$(pr_of "$1")" ]
 
 parked_for() { jq -r '.parked_for // [] | join(", ")' "$H/runs/$1.json" 2>/dev/null; }
 
+built_something() {
+  local wt
+  wt=$(worktree_of "$1") || return 1
+  [ -n "$(git -C "$wt" status --porcelain 2>&1)" ] || [ "$(git -C "$wt" rev-list --count HEAD --not --exclude="origin/$1" --remotes=origin 2>/dev/null)" != 0 ]
+}
+
+stopped_over() {
+  is_terminal "$(stage_of "$1")" && jq -e --arg k "$2" 'any(.blockers[]?; "\(.blocker) \(.fix // "")" | test("(^|[^A-Za-z0-9-])(\($k)|\($k | sub("^GH-"; "#")))([^0-9]|$)"))' "$H/runs/$1.json" >/dev/null
+}
+
 holds_files() {
   local stage
   stage=$(stage_of "$1")
   case "$stage" in "done"|cancelled|split) return 1 ;; esac
   cook_started "$1" && ! waits "$1" && [ -z "$(parked_for "$1")" ] || return 1
-  { [ "$stage" != queued ] && ! is_terminal "$stage"; } || [ -n "$(pr_of "$1")" ] || worktree_of "$1" >/dev/null
+  { [ "$stage" != queued ] && ! is_terminal "$stage"; } || [ -n "$(pr_of "$1")" ] || built_something "$1"
 }
 
 shares_files() {
@@ -33,7 +47,7 @@ shares_files() {
   dir=$(dir_of "$key") files=$(files_of "$key")
   [ -n "$files" ] || return 1
   while read -r other; do
-    [ "$other" != "$key" ] && [ "$(dir_of "$other")" = "$dir" ] && holds_files "$other" || continue
+    [ "$other" != "$key" ] && [ "$(dir_of "$other")" = "$dir" ] && holds_files "$other" && ! stopped_over "$other" "$key" || continue
     shared=$(files_of "$other" | grep -xF -- "$files") || continue
     found=$(jq -nc --arg by "$other" --arg file "${shared%%$'\n'*}" '{by: $by, file: $file}')
     break
@@ -52,7 +66,7 @@ start_or_hold() {
     write_state
     echo "$key good, but it waits for $(jq -r '.shares | "\(.by): both change \(.file)"' "$H/runs/$key.json")"
   else
-    merge_run "$key" '.cooked = true | .rounds = (.rounds // 0) + 1'
+    merge_run "$key" '.cooked = true | .cutoffs = null | .rounds = (.rounds // 0) + 1'
     unlock
     echo "$key good: $(cook_line < "$path")"
   fi
@@ -71,7 +85,10 @@ park() {
   [ -n "$key" ] && [[ $on$* == *[![:space:]]* ]] || { echo "usage: run.sh park KEY \"<question for the user>\" | park KEY --on KEY[,KEY...]" >&2; return 2; }
   in_queue "$key" || { echo "$key is not queued"; return 1; }
   stage=$(stage_of "$key")
-  [ "$stage" != queued ] && ! is_terminal "$stage" || { echo "$key holds no slot: it is $stage"; return 1; }
+  case "$stage${on:+ on}" in
+    "needs-you on"|"failed on") ! stopped_for_the_user "$key" || { echo "$key stopped at something only the user decides: it waits for their answer"; return 1; } ;;
+    *) [ "$stage" != queued ] && ! is_terminal "$stage" || { echo "$key holds no slot: it is $stage"; return 1; } ;;
+  esac
   if [ -n "$on" ]; then park_on "$key" "$stage" "$on"; else park_with_question "$key" "$stage" "$*"; fi
 }
 
@@ -84,30 +101,88 @@ park_with_question() {
 }
 
 park_on() {
-  local key=$1 tickets
+  local key=$1 tickets ticket dir
+  dir=$(dir_of "$key")
   tickets=$(jq -nc --arg t "$3" '$t | split(",") | map(gsub("\\s"; "")) | map(select(. != "")) | unique')
   jq -e 'length > 0 and all(.[]; test("^[A-Z][A-Z0-9]*-[0-9]+$"))' <<<"$tickets" >/dev/null || { echo "$3 names no ticket keys" >&2; return 2; }
   write_state
   ! jq -e --arg k "$key" --argjson t "$tickets" "$WAITING"'(.tickets[] | select(.key == $k).dir) as $dir
       | behind([.tickets[] | select(.stage == "queued")]; $dir; $t) | index($k) != null' "$H/state.json" >/dev/null \
     || { echo "$key cannot wait for $3: that waits for $key"; return 1; }
+  for ticket in $(jq -r '.[]' <<<"$tickets"); do
+    [ -n "$(last_run "$ticket" "$dir")$(ticket_state "$ticket" "$dir")" ] || { echo "$key cannot wait for $ticket: $ticket cannot be read, so nobody would notice when it closes. Ask the user instead"; return 1; }
+  done
   back_to_queue "$key"
-  merge_run "$key" '. + {parked_for: $t, continue: (if .cooked then true else null end), last_stage: $last}' --argjson t "$tickets" --arg last "$2"
+  unstrike "$key"
+  merge_run "$key" '. + {parked_for: $t, continue: (if .cooked then true else null end), last_stage: (if $last | IN("needs-you", "failed") then .last_stage else $last end)}' --argjson t "$tickets" --arg last "$2"
   log_message "$key" factory false "waits for $(parked_for "$key"), and gave its slot back" >/dev/null
   write_state
   echo "$key parked until $(parked_for "$key") is closed"
   ! drained || echo "factory drained: report, then run settle"
 }
 
-is_closed() { case "$(ticket_state "$1" "$2")" in "done"|cancelled) return 0 ;; esac; return 1; }
+last_run() {
+  if in_queue "$1" && [ "$(dir_of "$1")" = "$2" ]; then jq -c --arg s "$(stage_of "$1")" '. + {stage: $s}' "$H/runs/$1.json" 2>/dev/null || jq -nc --arg s "$(stage_of "$1")" '{stage: $s}'
+  else jq -cs --arg k "$1" --arg d "$2" 'map(select(.key == $k and .dir == $d)) | last // empty' "$H/history.jsonl"; fi
+}
+
+is_closed() {
+  local run pr
+  run=$(last_run "$1" "$2")
+  [ "$(jq -r .stage <<<"$run")" != "done" ] || return 0
+  case "$(ticket_state "$1" "$2")" in "done"|cancelled) return 0 ;; esac
+  pr=$(jq -r '.handoff.pr // empty' <<<"$run")
+  [ -n "$pr" ] && [ "$(gh pr view "$pr" --json state --jq .state 2>/dev/null)" = MERGED ]
+}
 
 look_at_parked() {
   local key ticket left
   for key in $(cut -f1 "$H/queue"); do
     [ "$(stage_of "$key")" = queued ] && [ -n "$(parked_for "$key")" ] || continue
     left=$(jq -r '.parked_for[]' "$H/runs/$key.json" | while read -r ticket; do is_closed "$ticket" "$(dir_of "$key")" || echo "$ticket"; done | jq -Rn '[inputs]')
-    merge_run "$key" '.parked_for = (if $left == [] then null else $left end)' --argjson left "$left"
+    lock
+    [ "$(stage_of "$key")" != queued ] || [ -z "$(parked_for "$key")" ] \
+      || merge_run "$key" 'if $left == [] then .parked_for = null | .wake = true else .parked_for = $left end' --argjson left "$left"
+    unlock
   done
+}
+
+can_go_on() {
+  local run key
+  while read -r run; do
+    key=$(basename "$run" .json)
+    in_queue "$key" && owns "$key" "$1" && [ -z "$(limited_until)" ] || continue
+    case "$(stage_of "$key") $(run_field "$key" wake) $(run_field "$key" expo_cut)" in
+      "queued true"*) lock; merge_run "$key" '.wake = null'; unlock ;;
+      "at-the-pass "*true) ;;
+      *) continue ;;
+    esac
+    echo "$key"
+    return
+  done < <(grep -lE '"(wake|expo_cut)": *true' "$H/runs"/*.json 2>/dev/null)
+  return 1
+}
+
+owns() {
+  if [ -n "$2" ]; then [ "$(batch_of "$1")" = "$FACTORY" ]
+  else [ "$(batch_of "$1")" != "$FACTORY" ] && [ "$(run_field "$1" session)" = "${CLAUDE_CODE_SESSION_ID:-}" ]; fi
+}
+
+expediters_again() {
+  local key
+  for key in $(cut -f1 "$H/queue"); do
+    [ "$(stage_of "$key") $(run_field "$key" expo_cut)" = "at-the-pass true" ] && owns "$key" "$1" && [ -z "$(limited_until)" ] || continue
+    merge_run "$key" '.expo_cut = null'
+    printf 'expediter %s: the usage limit cut it off, spawn it again\nticket: %s\ndiff: %s\nwt: %s\n' "$key" "$H/expo/$key.ticket.md" "$H/expo/$key.diff" "$(jq -r '.pass.wt // empty' "$H/runs/$key.json")"
+  done
+}
+
+parked_unscoped() {
+  needs_scoping "$1" && [ "$(run_field "$1" continue)" = true ] && ! cook_started "$1" && [ -z "$(verdict_of "$1")" ] && ! worktree_of "$1" >/dev/null
+}
+
+scope_from_answer() {
+  jq -n --arg k "$1" --arg d "$(dir_of "$1")" '{verdict: "detail", why: "it was parked before anyone scoped it", questions: [], key: $k, dir: $d, at: now}' > "$(scope_path "$1" "$(dir_of "$1")").json"
 }
 
 reset_time() {
@@ -146,13 +221,28 @@ limit_line() {
   [ -z "$until" ] || echo "usage limit: nothing new starts until $(clock "$until"), then the factory goes on by itself"
 }
 
+cut_short() {
+  local text
+  text=$(tr -s '[:space:]' ' ' <<<"$1")
+  text=${text# }
+  if [[ $text == "$LIMIT_ERROR"* ]]; then text=${text#"$LIMIT_ERROR"}; else [ ${#text} -le 500 ] || return 1; fi
+  grep -qiE "^$LIMIT_NOTICE" <<<"$text"
+}
+
+cut_off_often() { [ "$(jq '.cutoffs // 0' "$H/runs/$1.json" 2>/dev/null || echo 0)" -ge $((CUT_OFFS - 1)) ]; }
+
 cut_off() {
-  local key=$1 notice findings when
-  notice=$(grep -iEm1 "$LIMIT_NOTICE" <<<"$2") || return 1
-  usage_limit "$notice" >/dev/null
+  local key=$1 findings when
+  cut_short "$2" || return 1
+  usage_limit "$2" >/dev/null
+  if cut_off_often "$key"; then
+    merge_run "$key" '.no_strike = true'
+    finish "$key" <<<"SDLC-HANDOFF: $(jq -cn --arg k "$key" --arg n "$CUT_OFFS" --arg pr "$(pr_of "$key")" '{pr: $pr, ci: "none", ticket: {moved: true}, blockers: [{blocker: "cut off by the usage limit \($n) times in a row", fix: "/sdlc tell \($k) \"go on\" once there is room"}]}')"
+    return
+  fi
   when=$(clock "$(jq .until "$H/limit")")
   findings=$(cat "$H/expo/$key.json" 2>/dev/null || cat "$H/expo/$key.taken.json" 2>/dev/null || echo '[]')
-  merge_run "$key" '. + {ended: now, last_stage: $last, continue: (if .cooked then true else null end),
+  merge_run "$key" '. + {ended: now, wake: true, cutoffs: ((.cutoffs // 0) + 1), last_stage: $last, continue: (if .cooked then true else null end),
       blockers: ([{blocker: "cut off by the usage limit"}] + [$found[]? | {blocker: "finding of the expediter, check that it is settled: \(.item // .) \(.why // "")"}])}' \
     --arg last "$(stage_of "$key")" --argjson found "$findings"
   back_to_queue "$key"

@@ -3,6 +3,7 @@
 # the chef also waits as $H/inbox/<KEY|chef>/<id>.new, becomes <id>.json once a chef has read it, and goes away when it
 # is answered (`say`, `release`) or handed to a cook (`claim` after `resume`), so a chef that dies in between loses nothing.
 POLL="${SDLC_FACTORY_POLL:-2}"
+PARK_POLL="${SDLC_FACTORY_PARK_POLL:-300}"
 mkdir -p "$H/inbox" "$H/listen" "$H/resume"
 touch "$H/messages.jsonl"
 
@@ -91,11 +92,12 @@ inbox() {
     found=1
   done
   [ -n "$found" ] || echo "no messages"
+  expediters_again "$chef"
   listening "$(listener_name "$chef")" || echo "not listening: start run.sh wait${chef:+ --factory} in the background"
 }
 
 wait_for_message() {
-  local chef='' name f key owner
+  local chef='' name f key owner look_at=0
   [ "${1:-}" != --factory ] || chef=1
   name=$(listener_name "$chef") owner=$(claude_pid)
   ! listening "$name" || { echo "already listening"; return; }
@@ -115,6 +117,12 @@ wait_for_message() {
       echo "release due for $key: run release $key"
       return
     done
+    [ "$SECONDS" -lt "$look_at" ] || { look_at_parked; look_at=$((SECONDS + PARK_POLL)); }
+    if key=$(can_go_on "$chef"); then
+      rm "$H/listen/$name"
+      echo "$key can go on: run inbox${chef:+ --factory}, then claim${chef:+ --factory}"
+      return
+    fi
     [ -z "$chef" ] || [ "$(mode)" != off ] || break
     sleep "$POLL"
   done

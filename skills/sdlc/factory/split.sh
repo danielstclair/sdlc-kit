@@ -3,7 +3,8 @@
 # parts, `split KEY@DIR` files them, and they run on the approval of the ticket they came from: cancel or close that one
 # and the parts still queued go too. Once every part is done the ticket is closed. The plan is on disk before the first
 # issue is filed, so a cut-off split goes on where it stopped. A part is never split again. Parts whose acceptance criteria
-# are, line for line, those of the ticket need no question; any other plan is asked about, and the user's answer settles it.
+# are, line for line, those of the ticket need no question; any other plan is asked about with its
+# checksum, and only a last word of the user that is `yes <checksum>` files it, exactly as it was asked.
 PARTS_MAX=8
 PART_LABEL=factory-part
 TAKEN_BACK='was cancelled or closed'
@@ -45,11 +46,19 @@ changed_criteria() {
   [ -z "$added" ] || echo "New: $(short_list <<<"$added")."
 }
 
-answered_since_asked() {
+plan_approved() {
+  local path sum
+  path="$(scope_path "$1" "$(dir_of "$1")").json"
+  [ "$(verdict_of "$1")" = detail ] && sum=$(jq -er '.asked_split // empty' "$path") || return 1
+  jq -es --arg k "$1" --arg d "$(dir_of "$1")" --arg sum "$sum" --argjson at "$(jq .at "$path")" \
+    'map(select(.key == $k and .dir == $d and .from == "user" and .at > $at)) | last.text // "" | test("^\\s*yes[\\s,:]+\($sum)[\\s.!]*$"; "i")' "$H/messages.jsonl" >/dev/null
+}
+
+file_as_planned() {
   local path
-  path="$(scope_path "$1" "$2").json"
-  jq -e --arg d "$2" --arg sum "$3" '.dir == $d and .asked_split == $sum' "$path" >/dev/null 2>&1 \
-    && jq -es --arg k "$1" --arg d "$2" --argjson at "$(jq .at "$path")" 'any(.[]; .key == $k and .dir == $d and .from == "user" and .at > $at)' "$H/messages.jsonl" >/dev/null
+  path="$(scope_path "$1" "$(dir_of "$1")").json"
+  jq '.verdict = "split" | .at = now | .asked_split = null' "$path" > "$path.tmp" && mv "$path.tmp" "$path"
+  answered "$1"
 }
 
 plan_split() {
@@ -66,11 +75,11 @@ plan_split() {
   elif grep -qF "$PART" <<<"$body"; then why="it is itself a part of a bigger ticket"
   else
     change=$(changed_criteria "$parts" <<<"$body" | paste -sd' ' -)
-    sum=$(cksum <<<"$change" | cut -d' ' -f1)
-    if [ -z "$change" ] || answered_since_asked "$key" "$dir" "$sum"; then change=''; else why="the parts do not ask for exactly what the ticket does"; fi
+    sum=$({ echo "$change"; cat "$parts"/*.md; } | cksum | cut -d' ' -f1)
+    [ -z "$change" ] || why="the parts do not ask for exactly what the ticket does"
   fi
   for ((n = 1; n <= count; n++)); do titles+=" $n. $(head -1 "$parts/$n.md")"; done
-  jq -c --arg why "$why" --arg titles "$titles" --arg change "$change" --arg sum "$sum" '.questions = ["Too big for one PR." + (if $titles == "" then " How should it be split?" else " Proposed parts:" + $titles end) + (if $change == "" then "" else " " + $change + " Is that right?" end)]
+  jq -c --arg why "$why" --arg titles "$titles" --arg change "$change" --arg sum "$sum" '.questions = ["Too big for one PR." + (if $titles == "" then " How should it be split?" else " Proposed parts:" + $titles end) + (if $change == "" then "" else " " + $change + " Is that right? To have exactly these parts filed, answer \"yes " + $sum + "\"; any other answer has it planned again." end)]
       | (if $change == "" then . else .asked_split = $sum end)
       | if $why == "" then . else .verdict = "detail" | .why = "too big for one PR, and not split: " + $why end' <<<"$verdict"
 }

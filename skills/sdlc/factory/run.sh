@@ -222,11 +222,13 @@ claim() {
     if [ "$(batch_of "$key")" = "$FACTORY" ]; then [ -n "$chef" ] && ! waits "$key" && ! shares_files "$key" || continue; else [ -z "$chef" ] || continue; fi
     next=
     ! needs_scoping "$key" || [ "$(run_field "$key" continue)" != true ] || [ "$(verdict_of "$key")" != split ] || parts_filed "$key" || look_again_instead "$key"
+    ! plan_approved "$key" || file_as_planned "$key"
+    ! parked_unscoped "$key" || scope_from_answer "$key"
     if split_planned "$key"; then next="split"; merge_run "$key" '.continue = null'
     elif unclear "$key"; then next=$(deep_notes "$key"); merge_run "$key" '.continue = null'
     elif [ "$(run_field "$key" continue)" = true ]; then next=$(go_on "$key")
     elif needs_scoping "$key"; then next=$(scoped "$key"); fi
-    merge_run "$key" '(if .continue then {continue, cooked, pass, reviews, sent_back} else {} end) + {rounds} + (if $pr == "" then {} else {handoff: {pr: $pr}} end)
+    merge_run "$key" '(if .continue then {continue, cooked, pass, reviews, sent_back} else {} end) + {rounds, consulted, cutoffs} + (if $pr == "" then {} else {handoff: {pr: $pr}} end)
       + {started: now, owner: (if $o == "" then null else ($o | tonumber) end), session: (if $s == "" then null else $s end)}' \
       --arg o "$owner" --arg s "${CLAUDE_CODE_SESSION_ID:-}" --arg pr "$(pr_of "$key")"
     case "$next" in cook*|resume*|continue*) merge_run "$key" '.cooked = true | .rounds = (.rounds // 0) + 1' ;; esac
@@ -272,6 +274,7 @@ finish() {
   handoff=$(sed -n 's/^SDLC-HANDOFF: *//p' "$log" | tail -1)
   printf '%s' "$handoff" | jq -e 'type == "object"' >/dev/null 2>&1 || handoff=null
   [ "$handoff" != null ] || ! cut_off "$key" "$(cat "$log")" || return 0
+  merge_run "$key" '.cutoffs = null'
   denied=$({ cat "$H/logs/$key.denied" 2>/dev/null || true; } | jq -R . | jq -sc .)
   pr=$(jq -r '.pr // empty' <<<"$handoff")
   if [ -n "$pr" ]; then
@@ -342,7 +345,9 @@ settle_run() {
   strike "$key"
   write_state
   if [ "$(stage_of "$key")" = ready ] && asked_to_release "$key"; then echo "$key ready, release asked for"
-  elif [ "$(stage_of "$key")" = needs-you ] && for_the_consultant "$key"; then echo "$key needs-you: ask the consultant first (run: $H/runs/$key.json)"
+  elif [ "$(stage_of "$key")" = needs-you ] && for_the_consultant "$key"; then
+    merge_run "$key" '.consulted = (.consulted // 0) + 1'
+    echo "$key needs-you: ask the consultant first (run: $H/runs/$key.json)"
   else echo "$key $(stage_of "$key")"; fi
   drained && echo "factory drained: report, then run settle"
   return 0
@@ -483,11 +488,13 @@ expo() {
   local key=$1 line report
   report=$(cat)
   line=$(sed -n 's/^EXPO: *//p' <<<"$report" | tail -1)
-  if [ -z "$line" ] && grep -qiE "$LIMIT_NOTICE" <<<"$report"; then
-    usage_limit "$(grep -iEm1 "$LIMIT_NOTICE" <<<"$report")"
-    echo "$key keeps its slot at the pass: spawn its expediter again after that"
+  if [ -z "$line" ] && cut_short "$report" && ! cut_off_often "$key"; then
+    usage_limit "$report"
+    merge_run "$key" '.expo_cut = true | .cutoffs = (.cutoffs // 0) + 1'
+    echo "$key keeps its slot at the pass: run.sh wait wakes you after that, and inbox says to spawn its expediter again"
     return
   fi
+  merge_run "$key" '.expo_cut = null | .cutoffs = null'
   printf '%s' "$line" | jq -e '.findings | type == "array"' >/dev/null 2>&1 || line='{"findings":[],"error":"expediter ended without an EXPO line"}'
   jq -c .findings <<<"$line" > "$H/expo/$key.json"
   merge_run "$key" '. + {expo: {findings: ($e.findings | length), sensitive: ($e.sensitive | if type == "array" then map(tostring) else null end), error: $e.error, at: now}}' --argjson e "$line"
@@ -802,8 +809,8 @@ scope() {
   local key=${1%%@*} dir=${1#*@} path report verdict why ticket='' deep=false
   path=$(scope_path "$key" "$dir")
   report=$(cat)
-  if ! grep -q '^SCOPE:' <<<"$report" && grep -qiE "$LIMIT_NOTICE" <<<"$report"; then
-    if claimed_from "$key" "$dir"; then cut_off "$key" "$report"; else echo "$key not scoped: $(usage_limit "$(grep -iEm1 "$LIMIT_NOTICE" <<<"$report")")"; fi
+  if ! grep -q '^SCOPE:' <<<"$report" && cut_short "$report"; then
+    if claimed_from "$key" "$dir"; then cut_off "$key" "$report"; else echo "$key not scoped: $(usage_limit "$report")"; fi
     return
   fi
   verdict=$(read_verdict <<<"$report")
@@ -976,7 +983,6 @@ automerge() {
 # Goes on with releases already announced, then merges the factory's ready PRs when the setting is on, except those the
 # user's last word holds. Prints why each other one waits.
 merge() {
-  merge_works
   continue_releases
   [ -f "$H/automerge" ] || { automerge; return; }
   local key pr why head code turn=
@@ -1095,11 +1101,11 @@ case "$cmd" in
   park) park "$@" ;;
   limit) usage_limit "$@" ;;
   summary) summary ;;
-  merge) merge ;;
+  merge) merge_works merge; merge ;;
   recheck) recheck "$@" ;;
   covers) covers "$@" ;;
-  release) release_run "$@" ;;
-  intent) intent "$@" ;;
+  release) [ "${2:-}" = --now ] || merge_works release; release_run "$@" ;;
+  intent) merge_works intent; intent "$@" ;;
   send) send "$@" ;;
   inbox) inbox "$@" ;;
   wait) wait_for_message "$@" ;;
@@ -1110,5 +1116,5 @@ case "$cmd" in
   scope) scope "$@" ;;
   split) split_ticket "$@" ;;
   label) label "$@" ;;
-  *) echo "usage: run.sh enqueue KEY@DIR... | repo org/name | preflight DIR [KEY] | claim [--factory] [MAX] | pass KEY <cook-report | expo KEY <expo-report | expo-take KEY | finish KEY <report | dashboard | status | retry KEY | cancel KEY | clear | away [on|off] | on [MAX=n] [DIR...] | off [now] | settle | unwatch [DIR] | intake [KEY@DIR...] | automerge [on|off] | triage on|off [DIR] | decide [on|off] | merge-blocked [WHY] | park KEY QUESTION | park KEY --on KEY[,KEY...] | limit NOTICE | summary | split KEY@DIR | merge | recheck KEY | covers KEY ACTION TARGET | release KEY [--now] | intent KEY|chef release|hold|cancel|answer|unclear QUOTE | send KEY|chef TEXT | inbox [--factory] | wait [--factory] | say [--question] KEY|chef TEXT | messages [KEY] | resume KEY [TEXT] | backlog [DIR...] | scope KEY@DIR <scoper-report | label KEY@DIR..." >&2; exit 2 ;;
+  *) echo "usage: run.sh enqueue KEY@DIR... | repo org/name | preflight DIR [KEY] | claim [--factory] [MAX] | pass KEY <cook-report | expo KEY <expo-report | expo-take KEY | finish KEY <report | dashboard | status | retry KEY | cancel KEY | clear | away [on|off] | on [MAX=n] [DIR...] | off [now] | settle | unwatch [DIR] | intake [KEY@DIR...] | automerge [on|off] | triage on|off [DIR] | decide [on|off] | merge-blocked merge|intent|release WHY | park KEY QUESTION | park KEY --on KEY[,KEY...] | limit NOTICE | summary | split KEY@DIR | merge | recheck KEY | covers KEY ACTION TARGET | release KEY [--now] | intent KEY|chef release|hold|cancel|answer|unclear QUOTE | send KEY|chef TEXT | inbox [--factory] | wait [--factory] | say [--question] KEY|chef TEXT | messages [KEY] | resume KEY [TEXT] | backlog [DIR...] | scope KEY@DIR <scoper-report | label KEY@DIR..." >&2; exit 2 ;;
 esac
