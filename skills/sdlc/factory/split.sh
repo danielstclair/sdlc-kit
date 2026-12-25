@@ -5,17 +5,26 @@
 # it stopped. A part is never split again.
 PARTS_MAX=8
 PART_LABEL=factory-part
+TAKEN_BACK='was cancelled or closed'
 PART='<!-- sdlc-factory: part'
 
 parts_dir() { echo "$(scope_path "$1" "$2").parts"; }
 
 split_planned() {
   needs_scoping "$1" && [ "$(verdict_of "$1")" = split ] || return 1
-  [ -s "$(parts_dir "$1" "$(dir_of "$1")")/filed" ] || [ -n "$(scope_of "$1" "$(dir_of "$1")")" ]
+  parts_filed "$1" || [ -n "$(scope_of "$1" "$(dir_of "$1")")" ]
+}
+
+parts_filed() { [ -s "$(parts_dir "$1" "$(dir_of "$1")")/filed" ]; }
+
+look_again_instead() {
+  local path
+  path="$(scope_path "$1" "$(dir_of "$1")").json"
+  jq '.verdict = "detail" | .why = "the look before this one wanted to split it"' "$path" > "$path.tmp" && mv "$path.tmp" "$path"
 }
 
 plan_split() {
-  local key=$1 dir=$2 deep=$3 verdict=$4 parts why='' count body
+  local key=$1 dir=$2 deep=$3 verdict=$4 parts why='' count body n titles=''
   parts=$(parts_dir "$key" "$dir")
   rm -rf "${parts:?}"
   mkdir -p "$parts"
@@ -26,8 +35,8 @@ plan_split() {
   elif [ "$count" -lt 2 ] || [ "$count" -gt $PARTS_MAX ]; then why="it would take $count parts, and the factory files 2 to $PARTS_MAX"
   elif ! body=$(gh issue view "${key#GH-}" --repo "$(origin_repo "$dir")" --json body --jq .body 2>/dev/null); then why="the issue could not be read"
   elif grep -qF "$PART" <<<"$body"; then why="it is itself a part of a bigger ticket"; fi
-  jq -c --arg why "$why" --arg titles "$(for n in $(seq "$count"); do echo "$n. $(head -1 "$parts/$n.md")"; done)" \
-    '.questions = ["Too big for one PR. Proposed parts: " + ($titles | split("\n") | join(" "))]
+  for ((n = 1; n <= count; n++)); do titles+=" $n. $(head -1 "$parts/$n.md")"; done
+  jq -c --arg why "$why" --arg titles "$titles" '.questions = ["Too big for one PR." + (if $titles == "" then " How should it be split?" else " Proposed parts:" + $titles end)]
       | if $why == "" then . else .verdict = "detail" | .why = "too big for one PR, and not split: " + $why end' <<<"$verdict"
 }
 
@@ -53,6 +62,7 @@ split_ticket() {
     number=$(awk -v n="$n" '$1 == n { print $2 }' "$parts/filed" 2>/dev/null)
     [ -n "$number" ] || number=$(jq -r --arg m "$PART $n of $key -->" 'first(.data.repository.issue.subIssues.nodes[] | select(.body | contains($m)).number) // empty' <<<"$filed")
     if [ -z "$number" ]; then
+      claimed_from "$key" "$dir" || break
       out=$({
         sed 1d "$parts/$n.md"
         printf '\nPart of #%s\n%s\n%s %s of %s -->\n' "$parent" "${previous:+Blocked by #$previous}" "$PART" "$n" "$key"
@@ -63,33 +73,45 @@ split_ticket() {
     grep -qx "$n $number" "$parts/filed" 2>/dev/null || echo "$n $number" >> "$parts/filed"
     previous=$number keys+=" GH-$number"
   done
+  claimed_from "$key" "$dir" || { echo "$key was cancelled while it was split${keys:+; already filed, close what you do not want:$keys}"; return; }
   merge_run "$key" '.parts = ($keys | split(" ") | map(select(. != ""))) | .ended = now | .stage = "split" | .blockers = [] | .continue = null' --arg keys "$keys"
   echo split > "$H/stage/$key"
   disarm "$key"
   unstrike "$key"
   queue_parts "$key"
-  echo "$key split into$keys"
+  echo "$key split into$keys$([ "$(mode)" = on ] || echo "; they start once the factory is on")"
   settle_run "$key"
 }
+
+not_split() { [ "$(stage_of "$1")" != split ] || { echo "$1 was split: its parts are $(parts_of "$1" | paste -sd' ' -)"; return 1; }; }
 
 parts_of() { jq -r '.parts // [] | .[]' "$H/runs/$1.json" 2>/dev/null; }
 
 queue_parts() {
   local part dir
   dir=$(dir_of "$1")
-  for part in $(parts_of "$1"); do seen "$part" "$dir" || enqueue_as "$FACTORY" "$part@$dir"; done
+  for part in $(parts_of "$1"); do
+    if dropped_with "$1" "$part" "$dir"; then
+      if in_queue "$part"; then rm -f "${H:?}/runs/$part.json"; set_batch "$part" "$FACTORY"; echo queued > "$H/stage/$part"; else enqueue_as "$FACTORY" "$part@$dir"; fi
+    elif ! seen "$part" "$dir"; then enqueue_as "$FACTORY" "$part@$dir"; fi
+  done
+}
+
+dropped_with() {
+  if in_queue "$2"; then [ "$(stage_of "$2")" = cancelled ] && [ "$(dir_of "$2")" = "$3" ] && [ "$(run_field "$2" closed_by)" = "$1 $TAKEN_BACK" ]
+  else jq -es --arg k "$2" --arg d "$3" --arg by "$1 $TAKEN_BACK" 'map(select(.key == $k and .dir == $d)) | last.closed_by == $by' "$H/history.jsonl" >/dev/null 2>&1; fi
 }
 
 queue_all_parts() {
   local key
-  for key in $(factory_keys); do [ "$(stage_of "$key")" != split ] || queue_parts "$key"; done
+  for key in $(cut -f1 "$H/queue"); do [ "$(stage_of "$key")" != split ] || queue_parts "$key"; done
 }
 
 drop_parts() {
   local part
   for part in $(parts_of "$1"); do
     [ "$(dir_of "$part")" = "$(dir_of "$1")" ] || continue
-    if [ "$(stage_of "$part")" = queued ]; then close_run "$part" cancelled "$1 was cancelled or closed"; echo "cancelled $part, a part of $1"
+    if [ "$(stage_of "$part")" = queued ]; then close_run "$part" cancelled "$1 $TAKEN_BACK"; echo "cancelled $part, a part of $1"
     elif ! is_terminal "$(stage_of "$part")"; then echo "$part, a part of $1, is still running: /sdlc cancel $part stops it"; fi
   done
 }

@@ -219,6 +219,7 @@ claim() {
     [ "$(stage_of "$key")" = queued ] || continue
     if [ "$(batch_of "$key")" = "$FACTORY" ]; then [ -n "$chef" ] && ! waits "$key" || continue; else [ -z "$chef" ] || continue; fi
     next=
+    ! split_planned "$key" || [ "$(run_field "$key" continue)" != true ] || look_again_instead "$key"
     if split_planned "$key"; then next="split"; merge_run "$key" '.continue = null'
     elif unclear "$key"; then next=$(deep_notes "$key"); merge_run "$key" '.continue = null'
     elif [ "$(run_field "$key" continue)" = true ]; then next=$(go_on "$key")
@@ -401,7 +402,8 @@ resume_run() {
   stage=$(stage_of "$key")
   [ "$stage" != "done" ] || { echo "$key is done ($(run_field "$key" closed_by)): a new ticket carries further work"; return 1; }
   [ "$stage" = queued ] || is_terminal "$stage" || ! live "$key" || { echo "$key is running: message its cook"; return 1; }
-  [ "$stage" != split ] || { echo "$key was split: its parts are $(parts_of "$key" | paste -sd' ' -)"; return 1; }
+  not_split "$key" || return 1
+  ! split_planned "$key" || ! parts_filed "$key" || { echo "$key is half split: /sdlc retry $key goes on with it, /sdlc cancel $key stops it"; return 1; }
   ! stopped_for_the_user "$key" || { echo "$key stopped at something only the user decides; it goes on once they answer: /sdlc tell $key \"<their answer>\""; return 1; }
   [ $# -eq 0 ] || log_message "$key" chef false "$*" >/dev/null
   if [ "$(mode)" = off ]; then [ "$(batch_of "$key")" != "$FACTORY" ] || set_batch "$key" "$RETRIED"
@@ -567,6 +569,7 @@ retry() {
   in_queue "$key" || { echo "$key is not queued; enqueue it"; exit 1; }
   local stage; stage=$(stage_of "$key")
   [ "$stage" != queued ] && ! is_terminal "$stage" && live "$key" && { echo "$key is running; cancel it first"; exit 1; }
+  not_split "$key" || exit 1
   rm -f "$H/runs/$key.json" "$H/expo/$key".*
   forget_release "$key"
   if [ "$(batch_of "$key")" = "$FACTORY" ] && [ "$(mode)" = off ]; then
@@ -1016,7 +1019,7 @@ merge_pr() {
 clear_done() {
   write_state
   local finished
-  finished=$(jq -r --arg t "$TERMINAL" '.tickets | group_by(.batch)[]
+  finished=$(jq -r --arg t "${TERMINAL% split } " '.tickets | group_by(.batch)[]
     | select(all(.stage as $s | $t | contains(" \($s) "))) | .[0].batch' "$H/state.json")
   [ -n "$finished" ] || { echo "nothing to clear"; return; }
   archive batch "$finished"
