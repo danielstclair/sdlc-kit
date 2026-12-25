@@ -79,6 +79,11 @@ comment() {
     || { echo "follow-ups: could not comment on #$3" >&2; return 1; }
 }
 
+top_items() {
+  grep -E "$ITEM" | expand | awk '{ match($0, /^[[:space:]]*/); if (NR == 1 || RLENGTH < least) least = RLENGTH; line[NR] = $0; depth[NR] = RLENGTH }
+    END { for (i = 1; i <= NR; i++) if (depth[i] < least + 2) print line[i] }'
+}
+
 counts() { say '"notes \(map(select(.call == "note")) | length), dropped \(map(select(.call == "drop")) | length)"'; }
 
 file() {
@@ -107,7 +112,7 @@ split() {
   read_calls
   body=$(gh issue view "$2" --repo "$1" --json body --jq .body) || { echo "follow-ups: cannot read #$2" >&2; exit 1; }
   items=$(grep -cE "$ITEM\[ \]" <<<"$body")
-  [ "$items" != 0 ] || items=$(grep -E "$ITEM" <<<"$body" | grep '^[^[:space:]]' | grep -cvE "$ITEM\[[xX]\]")
+  [ "$items" != 0 ] || items=$(top_items <<<"$body" | grep -cvE "$ITEM\[[xX]\]")
   grep -qE "$ITEM" <<<"$body" || { echo "follow-ups: #$2 has no list of items, nothing filed" >&2; exit 1; }
   [ "$(say length)" -ge "$items" ] \
     || { echo "follow-ups: #$2 has $items items and only $(say length) were judged, nothing filed" >&2; exit 1; }

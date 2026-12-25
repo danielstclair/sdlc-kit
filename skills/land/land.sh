@@ -44,6 +44,7 @@ send_back() {
 
 checkout_of() {
   local path
+  [ "$(git -C "$1" symbolic-ref -q --short HEAD)" != "$2" ] || { echo "$1"; return; }
   path=$(git -C "$1" worktree list --porcelain | awk -v ref="branch refs/heads/$2" '/^worktree /{path = substr($0, 10)} $0 == ref {print path}')
   [ ! -e "$path/.git" ] || echo "$path"
 }
@@ -100,6 +101,7 @@ make_checkout() {
   rmdir "$dir" 2>/dev/null
   [ -d "$dir" ] || ! grep -qxF "branch refs/heads/$branch" <<<"$(registered)" || git -C "$main" worktree remove --force --force "$dir" >&2
   [ ! -d "$dir" ] || { restore; refuse "cannot check out $branch: $dir exists"; }
+  [ -z "$(registered)" ] || { restore; refuse "cannot check out $branch: git keeps $dir for another checkout"; }
   LC_ALL=C git -C "$main" worktree add -q "$dir" "$branch" >&2 || { git -C "$main" worktree remove --force --force "$dir" >&2; restore; refuse "cannot check out $branch"; }
 }
 

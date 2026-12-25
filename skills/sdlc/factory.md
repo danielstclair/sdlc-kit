@@ -179,7 +179,7 @@ Then `bash $RUN away on` when the arguments had `--away`, else `bash $RUN away o
    - `continue <model>`, then a notes path → this session's own `cook-<KEY>` still has the context: `SendMessage(to: "cook-<KEY>")` with "Go on from: <notes path>". It can't be reached → treat the line as `resume`.
    - `cook …`, `scope` or `deep …` → a factory ticket retried or answered while the factory is off: as in [Tick](#tick) step 3.
 
-3. Nothing claimed while keys are still queued → every slot is busy (maybe in another session); say so and stop.
+3. Nothing claimed while keys are still queued → every slot is busy (maybe in another session), or a factory ticket waits for its blocker (`status` names it); say so and stop.
 
 ### 6. On each worker's completion
 
