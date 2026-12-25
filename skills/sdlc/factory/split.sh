@@ -45,7 +45,7 @@ stop_split() {
 }
 
 split_ticket() {
-  local key=${1%%@*} dir=${1#*@} n=0 number repo parent parts filed out previous='' keys=''
+  local key=${1%%@*} dir=${1#*@} n=0 number repo parent parts filed out previous='' keys='' mark left
   claimed_from "$key" "$dir" && split_planned "$key" || { echo "$key has no split to file"; return 1; }
   repo=$(origin_repo "$dir") parent=${key#GH-} parts=$(parts_dir "$key" "$dir")
   out=$(gh issue view "$parent" --repo "$repo" --json state,labels --jq 'if .state == "OPEN" and any(.labels[]; .name == "'"$LABEL"'") then "approved" else "withdrawn" end' 2>&1)
@@ -60,12 +60,13 @@ split_ticket() {
   while [ -f "$parts/$((n + 1)).md" ]; do
     n=$((n + 1))
     number=$(awk -v n="$n" '$1 == n { print $2 }' "$parts/filed" 2>/dev/null)
-    [ -n "$number" ] || number=$(jq -r --arg m "$PART $n of $key -->" 'first(.data.repository.issue.subIssues.nodes[] | select(.body | contains($m)).number) // empty' <<<"$filed")
+    mark="$PART $n of $key $(cksum < "$parts/$n.md" | cut -d' ' -f1) -->"
+    [ -n "$number" ] || number=$(jq -r --arg m "$mark" 'first(.data.repository.issue.subIssues.nodes[] | select(.body | contains($m)).number) // empty' <<<"$filed")
     if [ -z "$number" ]; then
       claimed_from "$key" "$dir" || break
       out=$({
         sed 1d "$parts/$n.md"
-        printf '\nPart of #%s\n%s\n%s %s of %s -->\n' "$parent" "${previous:+Blocked by #$previous}" "$PART" "$n" "$key"
+        printf '\nPart of #%s\n%s\n%s\n' "$parent" "${previous:+Blocked by #$previous}" "$mark"
       } | gh issue create --repo "$repo" --title "$(head -1 "$parts/$n.md")" --label "$PART_LABEL" --parent "$parent" --body-file - 2>&1)
       number=$(sed -nE 's#^https://.*/issues/([0-9]+)$#\1#p' <<<"$out" | tail -1)
       [ -n "$number" ] || { stop_split "$key" "the split stopped at part $n: $(tail -1 <<<"$out")" "/sdlc retry $key goes on where it stopped"; return; }
@@ -79,6 +80,10 @@ split_ticket() {
   disarm "$key"
   unstrike "$key"
   queue_parts "$key"
+  [ "$(stage_of "$key")" = split ] || { drop_parts "$key"; echo "$key was cancelled while it was split; already filed, close what you do not want:$keys"; return; }
+  for number in $keys; do [ "$(stage_of "$number")" != cancelled ] || echo "$number stays cancelled, and the parts after it wait: /sdlc retry $number runs it"; done
+  left=$(jq -r --arg m "of $key " --arg p "$PART" --arg keys "$keys " '[.data.repository.issue.subIssues.nodes[] | select((.body | contains($p) and contains($m)) and ("GH-\(.number) " as $k | $keys | contains(" " + $k) | not)) | "#\(.number)"] | join(", ")' <<<"$filed")
+  [ -z "$left" ] || echo "left from an earlier plan, close them if they are not needed: $left"
   echo "$key split into$keys$([ "$(mode)" = on ] || echo "; they start once the factory is on")"
   settle_run "$key"
 }
@@ -91,6 +96,7 @@ queue_parts() {
   local part dir
   dir=$(dir_of "$1")
   for part in $(parts_of "$1"); do
+    [ "$(stage_of "$1")" = split ] || return 0
     if dropped_with "$1" "$part" "$dir"; then
       if in_queue "$part"; then rm -f "${H:?}/runs/$part.json"; set_batch "$part" "$FACTORY"; echo queued > "$H/stage/$part"; else enqueue_as "$FACTORY" "$part@$dir"; fi
     elif ! seen "$part" "$dir"; then enqueue_as "$FACTORY" "$part@$dir"; fi
@@ -121,7 +127,7 @@ reconcile_split() {
   dir=$(dir_of "$key")
   state=$(ticket_state "$key" "$dir")
   case "$state" in
-    "done"|cancelled) drop_parts "$key"; close_run "$key" "$state" "ticket closed" ;;
+    "done"|cancelled) close_run "$key" "$state" "ticket closed"; drop_parts "$key" ;;
     open)
       for part in $(parts_of "$key"); do
         case "$(ticket_state "$part" "$dir")" in "done") ;; cancelled) dropped+=" #${part#GH-}" ;; *) return ;; esac

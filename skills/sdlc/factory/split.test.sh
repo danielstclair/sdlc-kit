@@ -34,6 +34,7 @@ case "$*" in
     n=$(($(cat "$T/last") + 1)); echo "$n" > "$T/last"
     jq -n --argjson n "$n" --argjson p "$parent" --arg t "$title" --arg l "$label" --rawfile b /dev/stdin '{number: $n, title: $t, body: $b, state: "OPEN", stateReason: "", labels: [{name: $l}], parent: $p}' > "$T/issues/$n"
     [ ! -f "$T/cancel" ] || { rm "$T/cancel"; bash "$RUN" cancel GH-1 >/dev/null; }
+    [ ! -f "$T/lost" ] || { rm "$T/lost"; echo timeout >&2; exit 1; }
     echo "https://github.com/org/hub/issues/$n" ;;
   "issue close"*) echo "$*" >> "$T/closed"; jq '.state = "CLOSED"' "$T/issues/$3" > "$T/new" && mv "$T/new" "$T/issues/$3" ;;
 esac
@@ -100,13 +101,23 @@ check "a session that died before the split does it" '[ "$(next)" = GH-1:split ]
 only; take 1; plan GH-1 a b >/dev/null; echo 0 > "$T/left"; split GH-1 >/dev/null; rm "$T/left"
 f send GH-1 "Do it in one PR." >/dev/null; f resume GH-1 >/dev/null; out=$(f claim --factory)
 check "an answer to a stopped split is read before anything is filed" '[ "$(cut -f3 <<<"$out")" = deep ] && grep -q "user: Do it in one PR" "$(cut -f4 <<<"$out")"'
+plan GH-1 a b >/dev/null; echo 0 > "$T/left"; split GH-1 >/dev/null; rm "$T/left"; jq '.at -= 400000' "$H"/scope/GH-1.*.json > "$T/v"; cp "$T/v" "$(ls "$H"/scope/GH-1.*.json)"
+f send GH-1 "Leave out the export." >/dev/null; f resume GH-1 >/dev/null
+check "however old the plan is" '[ "$(next)" = GH-1:deep ]'
 check "and the deeper look decides again" '[ "$(plan GH-1 a b)" = "GH-1 split" ]'
+touch "$T/lost"; split GH-1 >/dev/null; f send GH-1 "Other way." >/dev/null; f resume GH-1 >/dev/null; next >/dev/null; plan GH-1 c d >/dev/null; out=$(split GH-1)
+check "an issue of an earlier plan is not taken for a part, but named" '[ "$(field 22 .title)" = c ] && grep -q "earlier plan.*#21" <<<"$out" && ! cut -f1 "$H/queue" | grep -qx GH-21'
+only; take 1; plan GH-1 a b >/dev/null
 echo 1 > "$T/left"; split GH-1 >/dev/null; rm "$T/left"; f send GH-1 "no" >/dev/null
 check "once a part is filed only retry or cancel apply" 'grep -q "half split" <<<"$(f resume GH-1)"'
 
 echo "# the user takes it back"
 only; take 1; plan GH-1 a b c >/dev/null; touch "$T/cancel"; out=$(split GH-1)
 check "a cancel while it is filed stops it and names what is there" '[ "$(cat $T/last)" = 21 ] && [ "$(stage GH-1)" = cancelled ] && grep -q "already filed.*GH-21" <<<"$out" && [ -z "$(next)" ]'
+only; take 1; plan GH-1 a b c d e f g h >/dev/null; split GH-1 > "$T/out" & while ! grep -q "^GH-21	" "$H/queue"; do sleep 0.02; done; f cancel GH-1 >/dev/null; wait $!
+check "so does one while its parts are queued" '! cut -f1 "$H/queue" | grep "^GH-2" | while read -r k; do stage "$k"; done | grep -qv cancelled && [ -z "$(next)" ]'
+only; take 1; plan GH-1 a b >/dev/null; split GH-1 >/dev/null; next >/dev/null; f cancel GH-1 >/dev/null; f cancel GH-21 >/dev/null; f retry GH-1 >/dev/null; next >/dev/null
+check "a part the user cancelled is named when the ticket is split again" 'grep -q "GH-21 stays cancelled" <<<"$(split GH-1)"'
 only; take 1; plan GH-1 a b >/dev/null; split GH-1 >/dev/null
 check "a split ticket cannot be retried" 'grep -q "was split" <<<"$(f retry GH-1)" && [ "$(stage GH-1)" = split ]'
 f cancel GH-1 >/dev/null; f retry GH-1 >/dev/null; next >/dev/null; split GH-1 >/dev/null

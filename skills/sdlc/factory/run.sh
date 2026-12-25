@@ -219,7 +219,7 @@ claim() {
     [ "$(stage_of "$key")" = queued ] || continue
     if [ "$(batch_of "$key")" = "$FACTORY" ]; then [ -n "$chef" ] && ! waits "$key" || continue; else [ -z "$chef" ] || continue; fi
     next=
-    ! split_planned "$key" || [ "$(run_field "$key" continue)" != true ] || look_again_instead "$key"
+    ! needs_scoping "$key" || [ "$(run_field "$key" continue)" != true ] || [ "$(verdict_of "$key")" != split ] || parts_filed "$key" || look_again_instead "$key"
     if split_planned "$key"; then next="split"; merge_run "$key" '.continue = null'
     elif unclear "$key"; then next=$(deep_notes "$key"); merge_run "$key" '.continue = null'
     elif [ "$(run_field "$key" continue)" = true ]; then next=$(go_on "$key")
@@ -584,9 +584,10 @@ retry() {
 cancel() {
   local key=$1
   in_queue "$key" || { echo "$key is not queued"; exit 1; }
-  [ "$(stage_of "$key")" != split ] || drop_parts "$key"
+  local before; before=$(stage_of "$key")
   merge_run "$key" '. + {ended: now, stage: "cancelled", last_stage: $last}' --arg last "$(stage_of "$key")"
   echo cancelled > "$H/stage/$key"
+  [ "$before" != split ] || drop_parts "$key"
   disarm "$key"
   forget_messages "$key"
   forget_release "$key"
