@@ -1,7 +1,7 @@
 # shellcheck shell=bash
 # A ticket too big for one PR becomes sub-issues that run one after the other, sourced by run.sh. The deep pass plans the
 # parts, `split KEY@DIR` files them, and they run on the approval of the ticket they came from: cancel or close that one
-# and the parts still queued go too. The plan is on disk before the first issue is filed, so a cut-off split goes on where
+# and the parts still queued go too. Once every part is done the ticket is closed. The plan is on disk before the first issue is filed, so a cut-off split goes on where
 # it stopped. A part is never split again.
 PARTS_MAX=8
 PART_LABEL=factory-part
@@ -95,16 +95,21 @@ drop_parts() {
 }
 
 reconcile_split() {
-  local key=$1 dir part state
+  local key=$1 dir part state dropped=
   dir=$(dir_of "$key")
   state=$(ticket_state "$key" "$dir")
   case "$state" in
     "done"|cancelled) drop_parts "$key"; close_run "$key" "$state" "ticket closed" ;;
     open)
       for part in $(parts_of "$key"); do
-        case "$(ticket_state "$part" "$dir")" in "done"|cancelled) ;; *) return ;; esac
+        case "$(ticket_state "$part" "$dir")" in "done") ;; cancelled) dropped+=" #${part#GH-}" ;; *) return ;; esac
       done
-      close_run "$key" "done" "every part is closed: $(parts_of "$key" | sed 's/GH-/#/' | paste -sd' ' -)" ;;
+      if [ -n "$dropped" ]; then close_run "$key" "done" "every part is closed,$dropped as not planned: close #${key#GH-} if nothing is left to do"
+      elif repo_denies "$dir" "gh issue close ${key#GH-}"; then close_run "$key" "done" "every part is done: close #${key#GH-}"
+      else
+        gh issue close "${key#GH-}" --repo "$(origin_repo "$dir")" --comment "Done in $(parts_of "$key" | sed 's/GH-/#/' | paste -sd, - | sed 's/,/, /g')." >/dev/null 2>&1 || return
+        close_run "$key" "done" "every part is done"
+      fi ;;
     *) return ;;
   esac
   echo "$key $(stage_of "$key"): $(run_field "$key" closed_by)"

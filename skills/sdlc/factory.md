@@ -49,6 +49,7 @@ You are the chef, unattended: **Away mode** applies throughout. A turn starts on
    - `cook sonnet` or `cook opus` → dispatch the cook (step 5.2) with that `model`, and ` Brief: <brief>` after the prompt when there is one.
    - `resume <model>` or `continue <model>`, with a notes path → a run that a message or answer sent on: step 5.2.
    - `scope` → nobody has checked this ticket yet: spawn `Agent(name: "scope-<KEY>", subagent_type: "sdlc-kit:scoper", description: "scope <KEY>", prompt: "ticket: <KEY>\nrepo: <dir>")` in the background (add the ticket text when only a tracker MCP can read it) and pipe its final message into `bash $RUN scope <KEY>@<dir>`. Pipe the whole message: the brief is in it, and after a deeper look the ticket. `good: cook <model><TAB><brief>` → dispatch the cook the same way. `deep<TAB><notes>`, printed here or as a claim line's next step → the ticket is unclear and gets a second, deeper look: spawn `Agent(name: "scope-<KEY>-deep", subagent_type: "sdlc-kit:scoper", description: "scope <KEY> in depth", prompt: "ticket: <KEY>\nrepo: <dir>\nnotes: <notes>")` in the background, keep its slot, and pipe its final message into the same command. Dispatch only on `good: cook`. `good, not claimed` means the run was cancelled or parked meanwhile, `good, but it waits for` that it is queued again until its blocker closes, `not taken` that auto-triage left the ticket to the user, and anything else already ended it as `needs-you`: never cook either. Refill the slot.
+   - `split`, printed here or by `scope` → the ticket is too big for one PR and the deeper look planned its parts: `bash $RUN split <KEY>@<dir>`. It files them as sub-issues, each blocked by the one before, and queues them; they run on the approval of this ticket. Refill the slot.
 4. Workers finish between ticks: step 6 applies, with `claim --factory` for every refill and `bash $RUN merge` after each `ready`.
 5. `finish` printed `factory drained`, or the factory is draining and none of your workers is running → send the step 7 report as a `PushNotification`, print it, then `bash $RUN settle` as the very last call: it ends this session.
 
@@ -120,7 +121,7 @@ Cooks and expediters are background subagents of this session and share its perm
 | Path | Meaning |
 |------|---------|
 | `queue` | `KEY<TAB>abs-repo-dir<TAB>batch-id` per line |
-| `stage/<KEY>` | `queued → preflight → implementing → pr-open → ci → at-the-pass → fixing-review → reporting → ready \| needs-you \| failed \| cancelled \| done` (`reporting` is the cook's last stage; `finish` turns it into `ready` or `needs-you`; `done` = its PR merged or its ticket closed) |
+| `stage/<KEY>` | `queued → preflight → implementing → pr-open → ci → at-the-pass → fixing-review → reporting → ready \| needs-you \| failed \| cancelled \| done \| split` (`reporting` is the cook's last stage; `finish` turns it into `ready` or `needs-you`; `done` = its PR merged or its ticket closed; `split` = it runs as its parts, and closes when the last one does) |
 | `runs/<KEY>.json` | owner PID when available, start/end, parsed `SDLC-HANDOFF` (PR, diffstat, CI, findings, verify steps, `ticket`), `blockers`, `warnings` |
 | `expo/<KEY>.*` | the pass: `ticket.md` + `diff` the expediter reads, `patch` the diff's patch-id, `json` its findings until the cook's `pr-feedback` takes them (`taken.json`) |
 | `logs/<KEY>.log` | the worker's final report. Older runs kept as `<KEY>.<timestamp>.log`; `.denied` lists guard denials |
@@ -177,7 +178,7 @@ Then `bash $RUN away on` when the arguments had `--away`, else `bash $RUN away o
    `Agent(name: "cook-<KEY>", subagent_type: "sdlc-kit:cook", description: "cook <KEY>", prompt: "Factory run. Cook <KEY> in repo <dir>.")`. The agent definition carries the rest. A third column says what to do instead:
    - `resume <model>`, then a notes path → the same cook with that `model` and ` Go on from: <notes path>` after the prompt.
    - `continue <model>`, then a notes path → this session's own `cook-<KEY>` still has the context: `SendMessage(to: "cook-<KEY>")` with "Go on from: <notes path>". It can't be reached → treat the line as `resume`.
-   - `cook …`, `scope` or `deep …` → a factory ticket retried or answered while the factory is off: as in [Tick](#tick) step 3.
+   - `cook …`, `scope`, `deep …` or `split` → a factory ticket retried or answered while the factory is off: as in [Tick](#tick) step 3.
 
 3. Nothing claimed while keys are still queued → every slot is busy (maybe in another session); say so and stop.
 
