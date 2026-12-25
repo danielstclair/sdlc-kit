@@ -419,7 +419,7 @@ go_on() {
     echo "# Go on with $key"
     echo "PR: $(pr_of "$key" | grep . || echo "none yet")"
     echo "Worktree: $wt"
-    ! scope_of "$key" "$dir" | jq -er '.brief // empty | "Brief: \(.)"' || true
+    [ "$(verdict_of "$key")" != good ] || jq -r '.brief // empty | "Brief: \(.)"' "$(scope_path "$key" "$dir").json"
     echo "Last stage: $(run_field "$key" last_stage | grep . || echo unknown)"
     jq -r 'if (.blockers // []) == [] then empty else "\n## What stopped it", (.blockers[] | "- \(.blocker)\(if .fix then " (fix: \(.fix))" else "" end)") end' "$H/runs/$key.json"
     ! is_auto "$key" || not_approved

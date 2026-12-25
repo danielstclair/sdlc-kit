@@ -62,18 +62,30 @@ write_ticket() {
 
 sum_of() { sed -e 's/[[:space:]]*$//' | awk 'NF { for (; blank > 0; blank--) print ""; print; next } { blank++ }' | cksum | cut -d' ' -f1; }
 
+blocker_lines() { grep -iE '^[[:space:]>*-]*blocked by.*(#|[a-z0-9]-|/)[0-9]' <<<"$1"; }
+
+unread_blockers() {
+  local lines
+  lines=$(blocker_lines "$2") || return 1
+  [[ $1 != GH-* ]] || lines=$(sed -E 's/\([^)]*\)//g; s@(^|[^A-Za-z0-9_/])#[0-9]+@\1@g' <<<"$lines")
+  blocker_lines "$lines" >/dev/null
+}
+
 settle_ticket() {
-  local key=$1 line refs open looked_up=false
-  if write_ticket "$@" && [ "$(batch_of "$key")" = "$FACTORY" ]; then
-    if wait_for_blocker "$key" "$2"; then echo "$key good, but it waits for $(jq -r '.waits_error // (.waits_for | join(", "))' "$H/runs/$key.json")"; return; fi
-    looked_up=true
-  fi
-  line=$(grep -iE -m1 '^[[:space:]>*-]*blocked by.*(#|[a-z]-)[0-9]' <<<"$3") && claimed_from "$key" "$2" || return 1
-  if [[ $key == GH-* ]]; then
+  local key=$1 line refs open written=false
+  ! write_ticket "$@" || written=true
+  if ! unread_blockers "$key" "$3"; then
+    if [ $written = true ] && [ "$(batch_of "$key")" = "$FACTORY" ]; then
+      wait_for_blocker "$key" "$2" || return 1
+      echo "$key good, but it waits for $(jq -r '.waits_error // (.waits_for | join(", "))' "$H/runs/$key.json")"
+      return
+    fi
     refs=$(jq -n --arg b "$3" '{data: {repository: {issue: {body: $b}}}}' | body_blockers)
-    [ -z "$refs" ] || [ $looked_up = false ] || return 1
-    [ -z "$refs" ] || ! open=$(open_refs "$(origin_repo "$2")" "$refs") || [ -n "$open" ] || return 1
+    [ -n "$refs" ] || return 1
+    ! open=$(open_refs "$(origin_repo "$2")" "$refs") || [ -n "$open" ] || return 1
   fi
+  claimed_from "$key" "$2" || return 1
+  line=$(blocker_lines "$3" | paste -sd' ' -)
   merge_run "$key" '.no_strike = true'
   echo "$key detail: it has to wait: $line"
   finish "$key" <<<"SDLC-HANDOFF: $(jq -cn --arg k "$key" --arg l "$line" '{pr: "", ci: "none", ticket: {moved: true}, blockers: [{blocker: "it has to wait: \($l)", fix: "/sdlc retry \($k) once that is done"}]}')"
