@@ -34,12 +34,17 @@ merges_or_starts_ci() {
   LC_ALL=C grep -E "$CHANGED_BY_WRITES" <<<"$calls" | LC_ALL=C grep -vE "$READS" | LC_ALL=C grep -qE "$WRITES"
 }
 
-session_runs() {
+armed_runs() {
   local marker run
   for marker in "$G"/factory-*.run; do
     run=${marker##*/factory-}; run=${run%.run}
-    [ -f "$marker" ] && [ -f "$G/$run.switch" ] && [ "$(sed -n 2p "$marker")" = "$session" ] && echo "$run"
+    [ -f "$marker" ] && [ "$(sed -n 2p "$marker")" = "$session" ] && echo "$run"
   done
+}
+
+session_runs() {
+  local run
+  for run in $(armed_runs); do [ ! -f "$G/$run.switch" ] || echo "$run"; done
 }
 
 stop_run() {

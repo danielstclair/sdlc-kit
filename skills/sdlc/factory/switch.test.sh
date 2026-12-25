@@ -346,6 +346,53 @@ check "a label flag on its own line is caught" 'g "gh issue edit 1 \\
   --add-label factory-ready" "$T/pots" chef-1 | grep -q "\"deny\""'
 check "a run cannot switch the factory or merging on, but can settle" 'g "bash $RUN on" "$T/pots" chef-1 | grep -q "\"deny\"" && g "bash $RUN automerge on" "$T/pots" chef-1 | grep -q "\"deny\"" && g "bash $RUN decide on" "$T/pots" chef-1 | grep -q "\"deny\"" && [ -z "$(g "bash $RUN decide" "$T/pots" chef-1)" ] && [ -z "$(g "bash $RUN settle" "$T/pots" chef-1)" ]'
 
+F="$PLUGIN/skills/sdlc/factory"
+cat > "$T/on" <<EOF
+cd $F && bash run.sh decide on
+cd $F; ./run.sh on $T/pots
+bash $RUN "decide" on
+bash "$RUN" 'on'
+R=$RUN; bash \$R automerge on
+echo ok && (cd $F && bash "run.sh" triage "on" $T/pots)
+touch $H/decide
+touch ~/.claude/sdlc-factory/automerge
+if true; then touch "\$HOME/.claude/sdlc-factory/decide"; fi
+touch "\${SDLC_FACTORY_HOME:-\$HOME/.claude/sdlc-factory}/decide"
+H=~/.claude/sdlc-factory; touch \$H/decide
+cd ~/.claude/sdlc-factory && touch decide
+: > $H/automerge
+echo on>$H/mode
+echo $T/pots >> "$H/triage"
+echo $T/pots | tee -a $H/watch
+cp /dev/null $H/decide 2>/dev/null
+sed -i '' s/off/on/ $H/mode
+bash -c "touch $H/decide"
+EOF
+cat > "$T/fine" <<EOF
+bash $RUN decide off
+bash $RUN decide
+bash $RUN away on
+cd $F && bash run.sh status
+cat $H/mode
+sed --quiet 1p $H/watch
+cat $H/decide 2>/dev/null
+[ -f $H/automerge ] && echo merges
+grep -n touch $H/watch
+cp $H/watch $T/copy
+cat $H/triage > $T/copy
+rm -f $H/decide
+bash $PLUGIN/skills/sdlc/chain/run.sh on slug $T/pots
+touch decide src/watch
+echo x > mode
+git commit -m "Say how run.sh decide on works, and touch ~/.claude/sdlc-factory/decide"
+EOF
+while IFS= read -r cmd; do check "a run cannot: $cmd" 'g "$cmd" "$T/pots" chef-1 | grep -q "\"deny\""'; done < "$T/on"
+while IFS= read -r cmd; do check "a run still can: $cmd" '[ -z "$(g "$cmd" "$T/pots" chef-1)" ]'; done < "$T/fine"
+check "nor from a directory of its own choosing" 'g "touch decide" "$H" chef-1 | grep -q "\"deny\"" && g "bash run.sh on" "$F" chef-1 | grep -q "\"deny\""'
+writes() { jq -cn --arg p "$1" --arg s "$2" '{tool_name:"Write",tool_input:{file_path:$p},cwd:"/",session_id:$s}' | bash "$PLUGIN/skills/sdlc/guard.sh"; }
+check "nor with the Write tool" 'writes "$H/decide" chef-1 | grep -q "\"deny\"" && [ -z "$(writes "$T/decide" chef-1)" ]'
+check "the user's own session can" '[ -z "$(g "cd $F && bash run.sh decide on" "$T" mine)" ] && [ -z "$(writes "$H/decide" mine)" ]'
+
 echo
 [ "$fails" -eq 0 ] && echo "all passed" || echo "$fails failed"
 exit "$fails"
