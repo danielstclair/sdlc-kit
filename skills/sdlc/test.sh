@@ -756,6 +756,11 @@ echo "# conflicts with the base branch"
 check "deliver resolves what can stand and stops on what can't" 'sed -n "/^## Unattended/,\$p" $PLUGIN/skills/deliver/SKILL.md | grep "^- Step 2:" | grep -F "then test and review the result" | grep -qF "can'"'"'t both hold"'
 check "check-pr tests and reviews a resolved conflict before the push" 'grep -F "Conflicts → resolve" $PLUGIN/skills/check-pr/SKILL.md | grep -qF "before the push run \`deliver\` steps 3 to 4c"'
 
+echo "# cases to try"
+check "the Spec reviewer and the expediter try the same list" '[ -z "$(cd $PLUGIN && grep -LF "\${CLAUDE_PLUGIN_ROOT}/skills/review/cases.md" skills/implement/SKILL.md agents/expo.md .claude-plugin/agents/expo.md)" ]'
+printf '%s\n' "**Two of the same:**" "**A different order:**" "**None:**" "**Already finished:**" "**Half-typed text:**" > "$T/fx.cases"
+check "it names the five cases" 'phrases_in $PLUGIN/skills/review/cases.md $T/fx.cases'
+
 echo "# markdown links and dispatch order"
 LK="$PLUGIN/skills/sdlc/links.py"
 check "every relative markdown link and anchor in README, CONTRIBUTING, CHANGELOG, docs, skills and agents resolves" 'out=$(python3 -I $LK $PLUGIN); rc=$?; [ "$rc" = 0 ] && [ -z "$out" ] || { echo "rc=$rc $out"; false; }'

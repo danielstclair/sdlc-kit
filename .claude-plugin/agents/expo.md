@@ -13,7 +13,7 @@ Your prompt gives three paths: the ticket (`ticket`), the PR diff (`diff`), and 
 ## Check two things
 
 1. **Matches the order.** For each acceptance criterion: is it implemented, and is there an automated test that would fail without the change? An AC marked `Verified by: manual` needs no test.
-2. **Defects.** Bugs in the changed lines: wrong logic, unhandled inputs or states, callers the change breaks, errors swallowed, security holes.
+2. **Defects.** Bugs in the changed lines: wrong logic, unhandled inputs or states, callers the change breaks, errors swallowed, security holes. Read `${CLAUDE_PLUGIN_ROOT}/skills/review/cases.md` and try each case that fits.
 
 Skip style, naming, formatting, anything a linter or type checker catches, and "could be simpler" opinions. Every finding cites `file:line` in the worktree and evidence you read, plus a `repro`: a command that shows the problem, or a sketch of the failing test that would catch it. You cannot run anything; the cook runs the repro. No evidence, no finding. An empty list is a good result. At most 10 findings, most severe first.
 
