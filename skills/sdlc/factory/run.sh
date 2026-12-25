@@ -783,8 +783,8 @@ scope() {
     if [ -z "$why" ]; then
       own_issue "$key" "$dir"
       case $? in
-        1) why="somebody else commented on it, or it changed hands" ;;
-        2) drop_auto "$key"; rm -f "$path".{json,md}; write_state; echo "$key not taken: GitHub did not answer, it is looked at again later"; return ;;
+        1) why=$NOT_ALONE ;;
+        2) if has_work "$key"; then disarm "$key"; echo queued > "$H/stage/$key"; else drop_auto "$key"; fi; rm -f "$path".{json,md}; write_state; echo "$key not taken: GitHub did not answer, it is looked at again later"; return ;;
       esac
     fi
     [ -z "$why" ] || { ask_user "$key" "$dir" "$why"; return; }

@@ -156,7 +156,7 @@ approves_for_factory() {
 }
 
 feeds_auto_triage() {
-  local u=$'\x1f' triage="${SDLC_FACTORY_HOME:-$HOME/.claude/sdlc-factory}/triage" words gh calls api call repo triaged d
+  local u=$'\x1f' triage="${SDLC_FACTORY_HOME:-$HOME/.claude/sdlc-factory}/triage" words gh calls api call repo named triaged d
   [ -f "$mark.unattended" ] && [ -s "$triage" ] || return 1
   words=$(LC_ALL=C awk -f "$HOLD_DIR/command-words.awk" <<<"$1" 2>/dev/null) || return 1
   gh="$u([^$u]*/)?gh$u(-[^$u]*$u([^-$u][^$u]*$u)?)*"
@@ -166,13 +166,12 @@ feeds_auto_triage() {
   triaged=$(while read -r d; do origin_repo "$d"; done < "$triage")
   while IFS= read -r call; do
     [ -n "$call" ] || continue
-    repo=$(LC_ALL=C sed -nE "s#.*$u(--repo|-R)(=|$u)?([^$u]+).*#\3#p;t
-      s#.*${u}/?repos/([^/$u]+/[^/$u?]+).*#\1#p;t
-      s#.*${u}https?://(github\.com/[^/$u]+/[^/$u]+)/issues.*#\1#p" <<<"$call")
+    repo=$(LC_ALL=C sed -nE "s#.*$u(--repo|-R)(=|$u)?([^$u]+).*#\3#p" <<<"$call")
+    [ -n "$repo" ] || ! LC_ALL=C grep -qE "${gh}api$u" <<<"$call" || repo=$(LC_ALL=C sed -nE "s#.*$u(https://api\.github\.com)?/?repos/([^/$u]+/[^/$u?]+).*#\2#p" <<<"$call")
+    case "$repo" in ''|*'{'*|:*|*/:*) repo=$(origin_repo "$dir") ;; *'$'*) return 0 ;; esac
     repo=${repo#*github.com/}
-    [ -n "$repo" ] || repo=$(origin_repo "$dir")
-    case "$repo" in *'$'*) return 0 ;; esac
-    ! grep -qixF -- "${repo%.git}" <<<"$triaged" || return 0
+    named=$(tr "$u" '\n' <<<"$call" | LC_ALL=C sed -nE 's#^(https://github\.com/)?([^/[:space:]]+/[^/[:space:]]+)(/issues/[0-9]+)?$#\2#p')
+    ! grep -qixF -- "$triaged" <<<"${repo%.git}"$'\n'"$named" || return 0
   done <<<"$calls"$'\n'"$api"
   return 1
 }
