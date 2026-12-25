@@ -64,7 +64,7 @@ sum_of() { sed -e 's/[[:space:]]*$//' | awk 'NF { for (; blank > 0; blank--) pri
 
 blocker_lines() {
   local start='^[^[:alpha:]]*(\[x\][^[:alpha:]]*)?blocked by'
-  grep -iE "$start" <<<"$1" | grep -viE "$start[:*_[:space:]]*(none|nothing|n/a)([^[:alnum:]#][^#]*)?$"
+  grep -iE "$start" <<<"$1" | grep -viE "${start}[:*_[:space:]]*(none|nothing|n/a)([^[:alnum:]#][^#]*)?$"
 }
 
 unread_blockers() {
