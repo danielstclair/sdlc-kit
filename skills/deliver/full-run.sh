@@ -4,8 +4,7 @@
 #       turn did not come within $SDLC_FULL_RUN_WAIT seconds (default 3600), with nothing run
 #   full-run.sh port <dir>            → the first of 20 ports that no other checkout is given
 # The command finds that port in $SDLC_TEST_PORT. Sourced, it gives `take_full_run <dir>`, which keeps the turn until the
-# calling shell ends. The turn is a kernel lock on $SDLC_KIT_HOME/full-run.lock: it goes when its holder dies, however it
-# dies, and never before. A run started inside a run that has the turn goes ahead.
+# calling shell ends.
 full_run_home="${SDLC_KIT_HOME:-$HOME/.claude/sdlc-kit}"
 full_run_lock="$full_run_home/full-run.lock"
 

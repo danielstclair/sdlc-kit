@@ -1,11 +1,6 @@
 # shellcheck shell=bash
-# What only the user switches, and what the user is told once when the chef's merge step is refused. Sourced by run.sh.
-# A permission is a file that only a switch command writes: `send` stores text and never touches one, and the switch
-# commands refuse the chef's own session. `send` also turns away text that grants the factory more freedom, which can
-# miss some: it only knows sentences plainly said to the factory, since refusing an answer about the product costs more.
-# $H/merge-blocked: {since, session, why, steps, worked} while Claude Code refuses the chef `merge`, `intent` or `release`:
-# steps holds when each was last refused, worked whether `merge` or `release` ran since the user was told: a new refusal
-# after that is told again, and one nobody repeated for $REFUSAL_AGE seconds is over. `intent` running shows neither.
+# The switches only the user types, and the notice when the merge step is refused; sourced by run.sh.
+# decide [on|off] | escalate KEY | merge-blocked merge|intent|release WHY
 CONSULTS=2
 REFUSAL_AGE=3600
 FACTORY_NAMES='(you|the factory|the chef)'
@@ -52,6 +47,16 @@ decide() {
 for_the_consultant() {
   decides && [ "$(jq '.consulted // 0' "$H/runs/$1.json")" -lt "$CONSULTS" ] && [ "$(batch_of "$1")" = "$FACTORY" ] && ! stopped_for_the_user "$1" \
     && ! jq -e 'any(.blockers[]?; .blocker | test("^(guard|sensitive|it has to wait):"; "i"))' "$H/runs/$1.json" >/dev/null
+}
+
+escalate() {
+  [ -n "${1:-}" ] || { echo "usage: run.sh escalate KEY" >&2; return 2; }
+  in_queue "$1" && [ "$(stage_of "$1") $(run_field "$1" with_consultant)" = "needs-you true" ] || { echo "$1 is not waiting for the consultant"; return 1; }
+  merge_run "$1" '.with_consultant = null'
+  strike "$1"
+  write_state
+  echo "$1 needs-you: its question is the user's"
+  ! drained || echo "factory drained: report, then run settle"
 }
 
 merge_line() { echo "claude attach $(cat "$H/chef" 2>/dev/null || echo "<session>"), then type: Go on with merging the factory's ready PRs."; }

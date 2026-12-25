@@ -71,7 +71,7 @@ WAITING='def behind($queued; $dir; $keys):
       elif (.parked_for // []) != [] then "waits for \(.parked_for | join(", "))"
       elif .continue == true then null
       elif .waits_error then "blockers could not be read: \(.waits_error)"
-      elif (.waits_for // []) == [] then (if .shares then "waits for \(.shares.by), which changes \(.shares.file) too" else null end)
+      elif (.waits_for // []) == [] then (if .shares then "waits for \(.shares.by), which changes \(.shares.file) too\(if .shares.unread then ": \(.shares.unread) cannot be read" else "" end)" else null end)
       elif behind([$all[] | select(.stage == "queued")]; .dir; .waits_for | unique) | index($t.key)
         then "waits for \(.waits_for | join(", ")) in a loop: remove one of the links"
       else "waits for " + ([.waits_for[] | . as $b

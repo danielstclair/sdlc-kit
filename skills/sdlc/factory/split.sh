@@ -2,9 +2,7 @@
 # A ticket too big for one PR becomes sub-issues that run one after the other, sourced by run.sh. The deep pass plans the
 # parts, `split KEY@DIR` files them, and they run on the approval of the ticket they came from: cancel or close that one
 # and the parts still queued go too. Once every part is done the ticket is closed. The plan is on disk before the first
-# issue is filed, so a cut-off split goes on where it stopped. A part is never split again. Parts whose acceptance criteria
-# are, line for line, those of the ticket need no question; any other plan is asked about with its
-# checksum, and only a last word of the user that is `yes <checksum>` files it, exactly as it was asked.
+# issue is filed, so a cut-off split goes on where it stopped. A part is never split again.
 PARTS_MAX=8
 PART_LABEL=factory-part
 TAKEN_BACK='was cancelled or closed'

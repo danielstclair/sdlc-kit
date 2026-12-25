@@ -1,20 +1,13 @@
 # shellcheck shell=bash
-# Runs that wait without holding a slot, sourced by run.sh: for another ticket's files, for an answer or another ticket
-# (`park`), or for the usage limit to reset.
-# Files: only a ticket no cook has started on is ever held, and only a run a cook has started on holds one, so two tickets
-# never hold each other; a run that itself waits for a ticket holds nothing. A run that stopped holds its files only while
-# it has a PR or work in its worktree, and never holds back a ticket its blocker names.
-# `wake` in a run: `wait` tells its chef once that it can go on. `expo_cut`: `inbox` asks for its expediter again.
-# $H/limit: {until, notice}; nothing is claimed before `until`. $H/limit-tries: how often in a row a notice without a
-# reset time stopped the factory, with no worker getting through; that is told once and never held against a run.
+# Runs that wait without a slot: for a file, an answer, another ticket or the usage limit; sourced by run.sh.
+# park KEY "<question>" | park KEY --on KEY[,KEY...] | limit "<notice>"
 LIMIT_PAUSE="${SDLC_FACTORY_LIMIT_PAUSE:-900}"
 LIMIT_ERROR='Agent terminated early due to an API error: '
 LIMIT_NOTICE="(you.{0,3}ve (hit|reached) your .{0,40}limit|\\[?usage limit (was |is )?reached)"
 CUT_OFFS=3
 
 files_of() {
-  local dir path
-  dir=$(dir_of "$1")
+  local dir=$2 path
   path="$(scope_path "$1" "$dir").json"
   if jq -e --arg d "$dir" '.dir == $d and (.files // []) != []' "$path" >/dev/null 2>&1; then jq -r '.files[]' "$path"
   elif [ -f "$H/expo/$1.diff" ]; then sed -nE 's#^(\+\+\+ b|--- a)/##p' "$H/expo/$1.diff" | sort -u; fi
@@ -45,16 +38,44 @@ holds_files() {
 shares_files() {
   local key=$1 dir other files shared found=null
   [ "$(batch_of "$key")" = "$FACTORY" ] && [ "$(run_field "$key" continue)" != true ] && ! cook_started "$key" && [ "$(scoped "$key")" != scope ] || return 1
-  dir=$(dir_of "$key") files=$(files_of "$key")
+  dir=$(dir_of "$key") files=$(files_of "$key" "$dir")
   [ -n "$files" ] || return 1
   while read -r other; do
     [ "$other" != "$key" ] && [ "$(dir_of "$other")" = "$dir" ] && holds_files "$other" && ! stopped_over "$other" "$key" || continue
-    shared=$(files_of "$other" | grep -xF -- "$files") || continue
+    shared=$(files_of "$other" "$dir" | grep -xF -- "$files") || continue
     found=$(jq -nc --arg by "$other" --arg file "${shared%%$'\n'*}" '{by: $by, file: $file}')
     break
   done < <(cut -f1 "$H/queue")
+  [ "$found" != null ] || found=$(archived_holder "$dir" "$files")
   merge_run "$key" '.shares = $found' --argjson found "$found"
   [ "$found" != null ]
+}
+
+archived_holder() {
+  local dir=$1 files=$2 other pr shared
+  while IFS=$'\t' read -r other pr; do
+    ! { in_queue "$other" && [ "$(dir_of "$other")" = "$dir" ]; } || continue
+    shared=$(files_of "$other" "$dir" | grep -xF -- "$files") && ! pr_is_closed "$pr" || continue
+    jq -nc --arg by "$other" --arg file "${shared%%$'\n'*}" --arg pr "$pr" --argjson unread "$PR_UNREAD" '{by: $by, file: $file} + (if $unread then {unread: $pr} else {} end)'
+    return
+  done < <(jq -rs --arg d "$dir" 'map(select(.dir == $d)) | group_by(.key)[] | last | select(.stage | IN("done", "cancelled", "split") | not)
+    | [.key, ([.handoff.pr, .pass.pr] | map(select(. != null and . != ""))[0])] | select(.[1]) | @tsv' "$H/history.jsonl")
+  echo null
+}
+
+pr_is_closed() {
+  PR_UNREAD=false
+  ! grep -qxF -- "$1" "$H/closed-prs" 2>/dev/null || return 0
+  case "$(gh pr view "$1" --json state --jq .state 2>/dev/null)" in
+    MERGED|CLOSED) echo "$1" >> "$H/closed-prs" ;;
+    OPEN) return 1 ;;
+    *) PR_UNREAD=true; return 1 ;;
+  esac
+}
+
+expediter_findings() {
+  { cat "$H/expo/$1.json" 2>/dev/null || cat "$H/expo/$1.taken.json" 2>/dev/null; } \
+    | jq -r 'if . == [] then empty else "\n## What the expediter found, check that each is settled", (.[] | "- \(.item? // .)\(.why? // "" | if . == "" then "" else ": \(.)" end)") end'
 }
 
 start_or_hold() {
@@ -65,7 +86,7 @@ start_or_hold() {
     back_to_queue "$key"
     unlock
     write_state
-    echo "$key good, but it waits for $(jq -r '.shares | "\(.by): both change \(.file)"' "$H/runs/$key.json")"
+    echo "$key good, but it waits for $(jq -r '.shares | "\(.by): both change \(.file)\(if .unread then " (\(.unread) cannot be read)" else "" end)"' "$H/runs/$key.json")"
   else
     merge_run "$key" '.cooked = true | .cutoffs = null | .rounds = (.rounds // 0) + 1'
     unlock
@@ -264,7 +285,7 @@ cut_off_often() {
 }
 
 cut_off() {
-  local key=$1 findings when
+  local key=$1 when
   cut_short "$2" || return 1
   usage_limit "$2" | grep "^notify the user now"
   if cut_off_often "$key"; then
@@ -273,10 +294,7 @@ cut_off() {
     return
   fi
   when=$(limit_clock "$(jq .until "$H/limit")")
-  findings=$(cat "$H/expo/$key.json" 2>/dev/null || cat "$H/expo/$key.taken.json" 2>/dev/null || echo '[]')
-  merge_run "$key" '. + {ended: now, wake: true, cutoffs: ((.cutoffs // 0) + 1), last_stage: $last, continue: (if .cooked then true else null end),
-      blockers: ([{blocker: "cut off by the usage limit"}] + [$found[]? | {blocker: "finding of the expediter, check that it is settled: \(.item // .) \(.why // "")"}])}' \
-    --arg last "$(stage_of "$key")" --argjson found "$findings"
+  merge_run "$key" '. + {ended: now, wake: true, cutoffs: ((.cutoffs // 0) + 1), last_stage: $last, continue: (if .cooked then true else null end), blockers: [{blocker: "cut off by the usage limit"}]}' --arg last "$(stage_of "$key")"
   back_to_queue "$key"
   log_message "$key" factory false "cut off by the usage limit: it goes on by itself after $when" >/dev/null
   write_state

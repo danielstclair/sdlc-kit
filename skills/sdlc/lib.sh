@@ -47,7 +47,6 @@ main_checkout() {
 
 origin_repo() { git -C "$1" remote get-url origin 2>/dev/null | sed -E 's#^.*[:/]([^/]+/[^/]+)$#\1#; s#\.git$##'; }
 
-# The checkout's uncommitted files as git status lines, without the kit's own leftovers and untracked files the system drops anywhere.
 uncommitted() {
   git -C "$1" status --porcelain --untracked-files=all -- ':(top,exclude).sdlc' ':(top,exclude).prove-it' ':(top,exclude)node_modules.relink' \
     | LC_ALL=C grep -vE '^\?\? "?(.*/)?(\.DS_Store|Thumbs\.db|desktop\.ini)"?$'

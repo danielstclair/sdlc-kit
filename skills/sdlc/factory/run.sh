@@ -233,8 +233,8 @@ claim() {
       --arg o "$owner" --arg s "${CLAUDE_CODE_SESSION_ID:-}" --arg pr "$(pr_of "$key")"
     case "$next" in cook*|resume*|continue*) merge_run "$key" '.cooked = true | .rounds = (.rounds // 0) + 1' ;; esac
     disarm "$key"
-    rm -f "${G:?}/${key:?}.denied" "${H:?}/expo/${key:?}".{ticket.md,diff,json,taken.json}
-    [ "$(run_field "$key" continue)" = true ] || rm -f "${H:?}/expo/${key:?}.patch"
+    rm -f "${G:?}/${key:?}.denied" "${H:?}/expo/${key:?}".{ticket.md,diff}
+    [ "$(run_field "$key" continue)" = true ] || rm -f "${H:?}/expo/${key:?}".{patch,json,taken.json}
     arm "$key"
     echo preflight > "$H/stage/$key"
     printf '%s\t%s%s\n' "$key" "$(dir_of "$key")" "${next:+$(printf '\t%s' "$next")}"
@@ -332,10 +332,11 @@ second_look() {
 }
 
 settle_run() {
-  local key=$1 pr
+  local key=$1 pr consult=
   # needs-you keeps the CI ladder and verdict state: the cook may still continue the run.
   if [ "$(stage_of "$key")" = ready ]; then
     pr=$(pr_of "$key")
+    rm -f "${H:?}/expo/${key:?}.taken.json"
     bash "$PLUGIN_ROOT/skills/sdlc/patch-id.sh" clear "$key"
     [[ $pr =~ github\.com/([^/]+/[^/]+)/pull/([0-9]+) ]] && bash "$PLUGIN_ROOT/skills/check-pr/ci.sh" sig-clear "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}"
     log_message "$key" factory false "ready for you: $pr$(jq -r '.warnings // [] | map(" · " + .) | join("")' "$H/runs/$key.json")" >/dev/null
@@ -343,11 +344,13 @@ settle_run() {
     log_message "$key" factory true "$(jq -r '.blockers | map("\(.blocker) → \(.fix)") | join("\n")' "$H/runs/$key.json")" >/dev/null
     forget_release "$key"
   fi
-  strike "$key"
+  if [ "$(stage_of "$key")" = needs-you ] && for_the_consultant "$key"; then
+    consult=1
+    merge_run "$key" '.consulted = (.consulted // 0) + 1 | .with_consultant = true'
+  else strike "$key"; fi
   write_state
   if [ "$(stage_of "$key")" = ready ] && asked_to_release "$key"; then echo "$key ready, release asked for"
-  elif [ "$(stage_of "$key")" = needs-you ] && for_the_consultant "$key"; then
-    merge_run "$key" '.consulted = (.consulted // 0) + 1'
+  elif [ -n "$consult" ]; then
     echo "$key needs-you: ask the consultant first (run: $H/runs/$key.json)"
   else echo "$key $(stage_of "$key")"; fi
   drained && echo "factory drained: report, then run settle"
@@ -437,6 +440,7 @@ go_on() {
     [ "$(verdict_of "$key")" != good ] || jq -r '.brief // empty | "Brief: \(.)"' "$(scope_path "$key" "$dir").json"
     echo "Last stage: $(run_field "$key" last_stage | grep . || echo unknown)"
     jq -r 'if (.blockers // []) == [] then empty else "\n## What stopped it", (.blockers[] | "- \(.blocker)\(if .fix then " (fix: \(.fix))" else "" end)") end' "$H/runs/$key.json"
+    expediter_findings "$key"
     ! is_auto "$key" || not_approved
     printf '\n## Messages, oldest first\n'
     conversation "$key"
@@ -1101,6 +1105,7 @@ case "$cmd" in
   automerge) automerge "$@" ;;
   triage) triage "$@" ;;
   decide) decide "$@" ;;
+  escalate) escalate "$@" ;;
   merge-blocked) merge_blocked "$@" ;;
   park) park "$@" ;;
   limit) usage_limit "$@" ;;
@@ -1120,5 +1125,5 @@ case "$cmd" in
   scope) scope "$@" ;;
   split) split_ticket "$@" ;;
   label) label "$@" ;;
-  *) echo "usage: run.sh enqueue KEY@DIR... | repo org/name | preflight DIR [KEY] | claim [--factory] [MAX] | pass KEY <cook-report | expo KEY <expo-report | expo-take KEY | finish KEY <report | dashboard | status | retry KEY | cancel KEY | clear | away [on|off] | on [MAX=n] [DIR...] | off [now] | settle | unwatch [DIR] | intake [KEY@DIR...] | automerge [on|off] | triage on|off [DIR] | decide [on|off] | merge-blocked merge|intent|release WHY | park KEY QUESTION | park KEY --on KEY[,KEY...] | limit NOTICE | summary | split KEY@DIR | merge | recheck KEY | covers KEY ACTION TARGET | release KEY [--now] | intent KEY|chef release|hold|cancel|answer|unclear QUOTE | send KEY|chef TEXT | inbox [--factory] | wait [--factory] | say [--question] KEY|chef TEXT | messages [KEY] | resume KEY [TEXT] | backlog [DIR...] | scope KEY@DIR <scoper-report | label KEY@DIR..." >&2; exit 2 ;;
+  *) echo "usage: run.sh enqueue KEY@DIR... | repo org/name | preflight DIR [KEY] | claim [--factory] [MAX] | pass KEY <cook-report | expo KEY <expo-report | expo-take KEY | finish KEY <report | dashboard | status | retry KEY | cancel KEY | clear | away [on|off] | on [MAX=n] [DIR...] | off [now] | settle | unwatch [DIR] | intake [KEY@DIR...] | automerge [on|off] | triage on|off [DIR] | decide [on|off] | escalate KEY | merge-blocked merge|intent|release WHY | park KEY QUESTION | park KEY --on KEY[,KEY...] | limit NOTICE | summary | split KEY@DIR | merge | recheck KEY | covers KEY ACTION TARGET | release KEY [--now] | intent KEY|chef release|hold|cancel|answer|unclear QUOTE | send KEY|chef TEXT | inbox [--factory] | wait [--factory] | say [--question] KEY|chef TEXT | messages [KEY] | resume KEY [TEXT] | backlog [DIR...] | scope KEY@DIR <scoper-report | label KEY@DIR..." >&2; exit 2 ;;
 esac

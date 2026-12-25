@@ -4,13 +4,10 @@
 #       left open (default 0; `-` reads them from stdin as [{"file","line","issue"}] and stores them, so the next
 #       review can recheck them), in $SDLC_KIT_HOME/reviewed/<owner>_<repo>_<N>. When <head-sha> is the PR's current head it
 #       also stores the patch-id of the PR's diff (whitespace counts), so a rebase that keeps the change keeps the review.
-#       A rebase is trusted when the PR's own hunks and their context come through unchanged. It also stores the changed
-#       lines alone and where they sit, for a new head whose surroundings the base branch changed.
+#       A rebase is trusted when the PR's own hunks and their context come through unchanged.
 #   reviewed.sh check <owner/repo> <N> <head-sha> [<base-sha>] [<patch-id>] → `<level> <date> <head> high:<n>` (exit 0) when
-#       the marker covers that head (and merge base), or a different head with the same patch-id, or, given <base-sha>, one
-#       whose added and removed lines, files, modes, renames and binary content are the reviewed ones, at the lines where the
-#       base branch's own changes put them; else none | stale: … (exit 1). Lines that moved in the file are stale, and so are
-#       lines the base branch inserted at the same spot or changed.
+#       the marker covers that head (and merge base), or a different head with the same patch-id, or, given <base-sha>,
+#       the same change where the base branch moved it; else none | stale: … (exit 1)
 #   reviewed.sh skip <owner/repo> <N> <head-sha> → records, in <marker file>.skip, that the user chose to merge exactly this
 #       head without a review. `check` then prints `skipped <date> <head> not reviewed, user's choice, high:0` (exit 0) unless a
 #       clean review covers the head; the closing high:0 is what the merge gate parses, not a finding. The marker and `since`

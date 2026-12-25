@@ -24,6 +24,7 @@ case "$*" in
   *blockedBy*) if [ -f "$T/state/$n.by" ]; then by=$(cat "$T/state/$n.by"); jq -n --argjson b "$by" '{data: {repository: {issue: {body: "", blockedBy: {nodes: [{number: $b, state: "OPEN", repository: {nameWithOwner: "org/hub"}}]}}}}}'; else echo '{"data":{"repository":{"issue":{"body":"","blockedBy":{"nodes":[]}}}}}'; fi ;;
   "issue view"*state*) [ ! -f "$T/state/$3.gone" ] || exit 1; cat "$T/state/$3" 2>/dev/null || echo open ;;
   "pr view"*isDraft*) echo OPEN ;;
+  "pr view"*) echo "$3" >> "$T/pr-reads"; [ ! -f "$T/state/pr-${3##*/}.gone" ] || exit 1; cat "$T/state/pr-${3##*/}" 2>/dev/null || echo OPEN ;;
   "pr checks"*) echo pass ;;
 esac
 STUB
@@ -36,7 +37,7 @@ f() { bash "$RUN" "$@"; }
 sleep 300 & owner=$!
 disown "$owner"
 export SDLC_FACTORY_OWNER=$owner
-fresh() { rm -rf "${H:?}"/{queue,runs,stage,scope,expo,inbox,messages.jsonl,intents.jsonl,strikes,limit,limit-tries,history.jsonl} "$T"/state/*; mkdir -p "$H"/{runs,stage,scope,expo}; echo on > "$H/mode"; echo 3 > "$H/max"; echo "$T/hub" > "$H/watch"; echo abc12345 > "$H/chef"; }
+fresh() { rm -rf "${H:?}"/{queue,runs,stage,scope,expo,inbox,messages.jsonl,intents.jsonl,strikes,limit,limit-tries,closed-prs,history.jsonl} "$T"/state/*; mkdir -p "$H"/{runs,stage,scope,expo}; echo on > "$H/mode"; echo 3 > "$H/max"; echo "$T/hub" > "$H/watch"; echo abc12345 > "$H/chef"; }
 queue() { local k; for k in "$@"; do f intake "$k@$T/hub" >/dev/null; done; }
 claim() { f claim --factory 2>/dev/null; }
 claimed() { claim | cut -f1 | paste -sd' ' -; }
@@ -97,7 +98,12 @@ check "a denial, a sensitive change and a parked question do not" '! question GH
 f retry GH-1 >/dev/null; claim >/dev/null
 sent_on() { f resume GH-1 "blue" >/dev/null; claim >/dev/null; }
 check "twice for one run, then it is the user's" 'question GH-1 "a?" | grep -q consultant && sent_on && question GH-1 "b?" | grep -q consultant && sent_on && ! question GH-1 "c?" | grep -q consultant && grep -qx GH-1 $H/strikes'
-f decide off >/dev/null; f retry GH-1 >/dev/null; claim >/dev/null
+fresh; for k in GH-1 GH-2 GH-3; do cooking $k '[]'; done
+check "open choices at the consultant do not drain the factory" 'for k in GH-1 GH-2 GH-3; do question $k "a or b?" >/dev/null; done; [ "$(cat $H/mode)" = on ] && [ ! -s $H/strikes ] && f resume GH-2 "b" >/dev/null && [ "$(claimed)" = GH-2 ]'
+question GH-2 "c or d?" >/dev/null
+check "those it hands back count, once each" 'f escalate GH-1 >/dev/null && ! f escalate GH-1 >/dev/null && f escalate GH-2 >/dev/null && [ "$(cat $H/mode)" = on ] && grep -q "3 tickets in a row need you" <<<"$(f escalate GH-3)" && [ "$(cat $H/mode)" = draining ]'
+check "only for a run that is there" '! f escalate GH-9 >/dev/null && ! f escalate 2>/dev/null'
+f decide off >/dev/null; fresh; cooking GH-1 '[]'
 check "nor anything with it off" '! question GH-1 "blue or green?" | grep -q consultant'
 
 echo "# a blocked merge step"
@@ -137,6 +143,19 @@ queue GH-4; echo "done" > "$H/stage/GH-3"; claim >/dev/null
 check "a brief with no list starts, and holds nobody" 'printf "# Brief: x\nSCOPE: {\"verdict\":\"good\",\"why\":\"w\"}\n" | f scope "GH-4@$T/hub" | grep -q "good: cook"'
 printf -- '--- a/old.ts\n+++ b/old.ts\n' > "$H/expo/GH-4.diff"; queue GH-5; claim >/dev/null
 check "until its diff shows its files" 'brief GH-5 "[\"old.ts\"]" | grep -q "waits for GH-4"'
+fresh; cooking GH-1 '["a"]'; ready GH-1 5 >/dev/null; SDLC_FACTORY_CLEAR_AFTER=-1 f status >/dev/null
+queue GH-2; claim >/dev/null; brief GH-2 '["a"]' >/dev/null
+check "also once the run left the queue" '! cut -f1 $H/queue | grep -qx GH-1 && [ "$(stage GH-2)" = queued ] && [ "$(claimed)" = "" ] && [ "$(waiting GH-2)" = "waits for GH-1, which changes a too" ]'
+touch "$T/state/pr-5.gone"
+check "or its PR cannot be read, which is said" '[ "$(claimed)" = "" ] && [ "$(waiting GH-2)" = "waits for GH-1, which changes a too: https://github.com/org/hub/pull/5 cannot be read" ]'
+rm "$T/state/pr-5.gone"; : > "$T/pr-reads"; f status >/dev/null; f inbox --factory >/dev/null; f messages >/dev/null
+check "without asking GitHub at every command" '[ ! -s $T/pr-reads ]'
+echo MERGED > "$T/state/pr-5"
+check "until the PR is merged" '[ "$(claimed)" = GH-2 ]'
+queue GH-3; claim >/dev/null; : > "$T/pr-reads"; brief GH-3 '["a"]' >/dev/null; f cancel GH-2 >/dev/null
+check "and a closed PR is not asked about again" '[ "$(claimed)" = GH-3 ] && [ ! -s $T/pr-reads ]'
+fresh; cooking GH-1 '["a"]'; ready GH-1 5 >/dev/null; SDLC_FACTORY_CLEAR_AFTER=-1 f status >/dev/null; echo CLOSED > "$T/state/pr-5"; queue GH-2; claim >/dev/null
+check "or closed" 'brief GH-2 "[\"a\"]" | grep -q "good: cook"'
 fresh; cooking GH-1 '["a"]'; queue GH-2; claim >/dev/null; brief GH-2 '["a"]' >/dev/null
 f park GH-1 "which?" >/dev/null
 check "a run that stopped with nothing built holds nobody" '[ "$(claimed)" = GH-2 ]'
@@ -182,6 +201,17 @@ check "unless the factory runs it itself" 'f park GH-1 --on GH-35 >/dev/null; [ 
 rm "$T/state/35.gone"; queue GH-4; echo 1 > "$T/state/4.by"; claim >/dev/null
 check "never for one that waits for it" 'grep -q "cannot wait" <<<"$(f park GH-1 --on GH-4)" && grep -q "cannot wait" <<<"$(f park GH-1 --on GH-1)" && [ "$(stage GH-1)" = preflight ]'
 check "nor without saying for what" '! f park GH-1 2>/dev/null && ! f park GH-1 --on 2>/dev/null && ! f park GH-1 --on x 2>/dev/null && ! f park 2>/dev/null && ! f park GH-4 q >/dev/null && [ "$(stage GH-1)" = preflight ]'
+
+echo "# what the expediter found"
+found() { echo '[{"item":"a.ts:3 crash","why":"null"}]' > "$H/expo/GH-1.$1"; }
+noted() { grep -q "a.ts:3 crash" "$(claim | grep ^GH-1 | cut -f4)"; }
+fresh; cooking GH-1 '[]'; found taken.json
+check "is in the notes of a run parked for an answer" 'f park GH-1 "which?" >/dev/null; f send GH-1 this >/dev/null; f resume GH-1 >/dev/null; noted'
+check "of one parked for a ticket, also the second time" 'f park GH-1 --on GH-8 >/dev/null; echo "done" > $T/state/8; noted'
+check "and of one that stopped with a question" 'question GH-1 "x?" >/dev/null; f resume GH-1 y >/dev/null; noted'
+found json
+check "newer findings nobody took come first, and stay to be taken" 'echo "[{\"item\":\"b.ts:9 leak\"}]" > $H/expo/GH-1.json; question GH-1 "x?" >/dev/null; f resume GH-1 y >/dev/null; grep -q "b.ts:9 leak" "$(claim | cut -f4)" && f expo-take GH-1 | grep -q leak'
+check "a run that ends ready is done with them" 'ready GH-1 5 >/dev/null; f send GH-1 "one more thing" >/dev/null; f resume GH-1 >/dev/null; ! grep -q "leak" "$(claim | cut -f4)"'
 
 echo "# usage limit"
 in_an_hour=$(python3 -c 'import datetime,zoneinfo; t=datetime.datetime.now(zoneinfo.ZoneInfo("America/Chicago"))+datetime.timedelta(hours=1); print(t.strftime("%I:%M%p").lower().lstrip("0"))')

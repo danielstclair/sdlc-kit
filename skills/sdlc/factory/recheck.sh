@@ -1,15 +1,11 @@
 # shellcheck shell=bash
 # Local checks before a merge, sourced by run.sh. Where GitHub ran no checks on a PR, the factory runs the repo's own on
 # the PR's branch with the latest base merged in, one PR at a time, since each merge makes the other results old.
-# When only tests failed, deliver/retest.sh sorts them: the branch's own go back to the cook, twice at most; those that fail
-# on the base too become tickets and stop the run; when all pass alone, one more full run decides.
 # refs/sdlc-recheck/<branch> is the base merge a recheck made, so one that died before its push can go on from it.
-# refs/sdlc-deps/<branch> is the commit whose dependencies the checkout holds, for as long as they may not be the branch's own.
-# Commands started under the lock get fd 9 closed (deliver/full-run.sh), so nothing they leave running keeps the turn. On a
-# function that takes a subshell: bash 3.2 would only move the lock to another fd, which its commands inherit.
 LOCKFILES='(^|/)(package-lock\.json|pnpm-lock\.yaml|yarn\.lock|bun\.lockb?|uv\.lock|poetry\.lock|Gemfile\.lock|go\.mod|Cargo\.lock)$'
 
 . "$PLUGIN_ROOT/skills/deliver/full-run.sh"
+FOR_THE_COOK=4
 CHECKS="${SDLC_KIT_HOME:-$HOME/.claude/sdlc-kit}/checks"
 
 local_checks() {
@@ -124,7 +120,6 @@ broken_on_base() {
   if [ "${to[0]}" = --print ]; then echo "tickets to create: $record.tickets"; else grep '^filed ' "$record.tickets"; fi
 }
 
-# Exit codes as check_branch.
 full_run() {
   local wt=$1 base=$2 key=$3 repo=$4 n=$5 out code why record sorted mine both
   record="$CHECKS/$(git -C "$wt" rev-parse HEAD)"
@@ -137,7 +132,7 @@ full_run() {
     || { echo "$why. The failed tests were not rerun on their own: $(tail -1 <<<"$sorted")"; return 1; }
   mine=$(in_words branch "$sorted") both=$(in_words both "$sorted")
   [ -z "$both" ] || both="these fail on $base too, so they are not this PR's: $both ($(sed -n $'s/^both\t//p' <<<"$sorted" | (exec 9>&-; broken_on_base "$wt" "$key" "$repo" "$n" "$base" "$record") | paste -sd' ' -))"
-  [ -z "$mine" ] || { echo "with the latest $base these tests fail on the branch, alone too, but not on $base: $mine${both:+. Leave alone: $both}. Log: $record.first.log"; return 4; }
+  [ -z "$mine" ] || { echo "with the latest $base these tests fail on the branch, alone too, but not on $base: $mine${both:+. Leave alone: $both}. Log: $record.first.log"; return $FOR_THE_COOK; }
   [ -z "$both" ] || { echo "no clean full run is possible yet: $both"; return 1; }
   out=$(bash "$PLUGIN_ROOT/skills/deliver/local-checks.sh" run "$wt" "$base" 2>&1) \
     || { echo "two full runs failed with the latest $base. The first one's failed tests pass alone: $(in_words alone "$sorted"). The second: $(paste -sd' ' - <<<"$out")"; return 1; }
@@ -145,8 +140,7 @@ full_run() {
   echo "$out"
 }
 
-# Sets wt, repo, branch, base and head for its caller.
-bring_base_in() {
+load_pr_and_merge_base() {
   local key=$1 pr=$2 out
   read -r branch base head < <(gh pr view "$pr" --json headRefName,baseRefName,headRefOid --jq '"\(.headRefName) \(.baseRefName) \(.headRefOid)"' 9>&-)
   [ -n "$head" ] || { echo "the PR could not be read"; return 3; }
@@ -173,22 +167,21 @@ push_base() {
   wait_for_github "$pr" "$(git -C "$wt" rev-parse HEAD)"
 }
 
-# Prints what happened. Exit 1: the user has to look; 3: nothing wrong with the PR, try again later; 4: the cook has to fix it.
+# Prints what happened. Exit 1: the user has to look; 3: nothing wrong with the PR, try again later.
 check_branch() {
   local key=$1 pr=$2 wt repo branch base head out
   if wt=$(worktree_of "$key"); then take_full_run "$wt" || return 3; fi
-  bring_base_in "$key" "$pr" || return
+  load_pr_and_merge_base "$key" "$pr" || return
   out=$(exec 9>&-; settle_deps "$wt" "$branch" "$head" 2>&1) || { echo "dependencies do not install with the latest $base: $(tail -3 <<<"$out" | paste -sd' ' -)"; return 1; }
   full_run "$wt" "$base" "$key" "$repo" "${pr##*/}" || return
   (exec 9>&-; push_base "$key" "$pr")
 }
 
-# Puts the latest base on the PR before its checks run, so that a review can cover the commit they run on.
-share_commit() {
+push_base_before_review() {
   local wt repo branch base head code
   mkdir -p "$CHECKS"
   take_turn || return 1
-  bring_base_in "$1" "$2" >/dev/null \
+  load_pr_and_merge_base "$1" "$2" >/dev/null \
     && { deps_unsettled "$wt" "$branch" || git -C "$wt" update-ref "refs/sdlc-deps/$branch" "$head"; } \
     && push_base "$1" "$2" >/dev/null
   code=$?
@@ -217,7 +210,7 @@ recheck() {
     3) return 1 ;;
   esac
   can_recheck "$key" || return 1
-  [ $code = 4 ] && back_to_cook "$key" "$out" || stop_at "$key" "$out"
+  [ $code = $FOR_THE_COOK ] && back_to_cook "$key" "$out" || stop_at "$key" "$out"
   return 1
 }
 

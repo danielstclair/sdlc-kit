@@ -1,7 +1,5 @@
 # shellcheck shell=bash
-# What the factory did since it was last switched on, from its saved records, sourced by run.sh: how often each run went to
-# a cook, how long it waited for an answer, what is still open, and the repos' own full checks run on this machine.
-# $H/since is written by `on`.
+# What the factory did since it was last switched on; sourced by run.sh.
 
 summary() {
   local since checks

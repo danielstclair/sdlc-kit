@@ -70,7 +70,7 @@ lacks_review() {
 
 ask_recheck() {
   if being_reviewed "$1" "$2"; then echo "waiting $1 $2: its review comes first, then $3"; return 1; fi
-  if lacks_review "$1" "$2" && share_commit "$1" "$2"; then
+  if lacks_review "$1" "$2" && push_base_before_review "$1" "$2"; then
     echo "recheck $1 $2: $3"
     ask_review "$1" "$2" "beside its checks, on the same commit"
   else echo "recheck $1 $2: $3"; fi
