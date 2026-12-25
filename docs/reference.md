@@ -235,6 +235,7 @@ Every skill has at least one routing eval; `behavior` cases check what a skill d
 | `pr-feedback` | `review-comments` | 100% |
 | `pre-review` | `pre-review-for-sous`, `generic-pre-review` | 100% |
 | `prove-it` | `prove-my-change`, `test-not-prove` (must not fire, must still answer) | 100% |
+| `land` (on explicit ask only) | `land-on-ask` (fires when asked to review, fix and merge), `land-never-auto` (must not fire on a question), `land-a-pr` (a bare "land PR N" is `release`) | new cases not yet run |
 | `release` (on explicit ask only) | `release-on-ask` (fires when asked to merge), `release-never-auto` (must not fire on a status question), `green-then-merge` (must not fire) | new cases not yet run |
 | `review` | `review-my-diff`, `review-pr` | 100% (`review-pr` was 6 of 11 before 0.24.0's sharper trigger; 5 of 5 since) |
 | `sdlc` | `ticket-to-pr` | 100% |

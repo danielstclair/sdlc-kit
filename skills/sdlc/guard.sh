@@ -163,12 +163,12 @@ feeds_auto_triage() {
   calls=$(LC_ALL=C grep -E "${gh}issue$u(.*$u)?(create|new|transfer)$u|${gh}issue$u(.*$u)?edit$u.*$u--remove-label(=|$u)[^$u]*follow-up" <<<"$words")
   api=$(LC_ALL=C grep -E "${gh}api$u.*(repos/[^$u]+/issues([?][^$u]*)?$u|repos/[^$u]+/issues/[^/$u]+/labels)|createIssue|removeLabels" <<<"$words" \
     | LC_ALL=C grep -vE "$u(-X|--method)(=|$u)?GET$u" | LC_ALL=C grep -E "$u(-[XfF]|--method|--(raw-)?field|--input)|createIssue|removeLabels")
-  triaged=$(while read -r d; do origin_repo "$d"; done < "$triage")
+  triaged=$(while read -r d; do origin_repo "$d"; done < "$triage" | grep .) || return 1
   while IFS= read -r call; do
     [ -n "$call" ] || continue
     repo=$(LC_ALL=C sed -nE "s#.*$u(--repo|-R)(=|$u)?([^$u]+).*#\3#p" <<<"$call")
     [ -n "$repo" ] || ! LC_ALL=C grep -qE "${gh}api$u" <<<"$call" || repo=$(LC_ALL=C sed -nE "s#.*$u(https://api\.github\.com)?/?repos/([^/$u]+/[^/$u?]+).*#\2#p" <<<"$call")
-    case "$repo" in ''|*'{'*|:*|*/:*) repo=$(origin_repo "$dir") ;; *'$'*) return 0 ;; esac
+    case "$repo" in *'$'*) return 0 ;; ''|*'{'*|:*|*/:*) repo=$(origin_repo "$dir") ;; esac
     repo=${repo#*github.com/}
     named=$(tr "$u" '\n' <<<"$call" | LC_ALL=C sed -nE 's#^(https://github\.com/)?([^/[:space:]]+/[^/[:space:]]+)(/issues/[0-9]+)?$#\2#p')
     ! grep -qixF -- "$triaged" <<<"${repo%.git}"$'\n'"$named" || return 0

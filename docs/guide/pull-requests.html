@@ -44,7 +44,7 @@
         <p class="lede">Use the skill that matches the PR’s current stage.</p>
       </div>
       <p class="syntax">Examples use short commands. <a href="./#install">See how to invoke skills in your client.</a></p>
-      <nav class="jumps" aria-label="Skills on this page"><a href="#deliver">/deliver</a> <a href="#check-pr">/check-pr</a> <a href="#pr-feedback">/pr-feedback</a> <a href="#review">/review</a> <a href="#pre-review">/pre-review</a> <a href="#prove-it">/prove-it</a> <a href="#release">/release</a></nav>
+      <nav class="jumps" aria-label="Skills on this page"><a href="#deliver">/deliver</a> <a href="#check-pr">/check-pr</a> <a href="#pr-feedback">/pr-feedback</a> <a href="#review">/review</a> <a href="#pre-review">/pre-review</a> <a href="#prove-it">/prove-it</a> <a href="#land">/land</a> <a href="#release">/release</a></nav>
       <section aria-labelledby="deliver">
         <h2 id="deliver"><code>/deliver</code></h2>
         <p>Run local checks and review, then commit, push and open a PR with available proof.</p>
@@ -125,6 +125,20 @@
           </tbody>
         </table>
         <p class="source-link"><a href="https://github.com/danielstclair/sdlc-kit/blob/main/skills/prove-it/SKILL.md">Full prove-it reference ↗</a></p>
+      </section>
+      <section aria-labelledby="land">
+        <h2 id="land"><code>/land</code></h2>
+        <p>Review and fix PRs until nothing medium or higher is left, then merge them, without questions in between.</p>
+        <table data-skill="land">
+          <caption>/land interface</caption>
+          <thead><tr><th scope="col">Input</th><th scope="col">Behavior</th></tr></thead>
+          <tbody>
+            <tr><th scope="row"><code>/land [PR…]</code></th><td>Land one or more PRs of this repo, stacked ones in order. Defaults to the current branch PR.</td></tr>
+            <tr><th scope="row"><code>/land</code> again</th><td>Go on with an unfinished PR where it was, or start a stopped one over.</td></tr>
+          </tbody>
+        </table>
+        <p>A PR is left out, unmerged, when a problem is still there after two fixes or after five review rounds.</p>
+        <p class="source-link"><a href="https://github.com/danielstclair/sdlc-kit/blob/main/skills/land/SKILL.md">Full land reference ↗</a></p>
       </section>
       <section aria-labelledby="release">
         <h2 id="release"><code>/release</code></h2>
