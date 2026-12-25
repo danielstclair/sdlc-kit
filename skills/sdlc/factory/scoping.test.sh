@@ -110,7 +110,7 @@ echo OPEN > "$T/blocker"; f clear >/dev/null; f cancel GH-5 >/dev/null
 echo '{"permissions":{"deny":["Bash(gh issue edit * --body*)"]}}' > "$T/hub/.claude/settings.json"
 take GH-7 "x"; scope GH-7 "$ASK" >/dev/null
 check "also when the ticket cannot be written, and without a strike" 'settled GH-7 "Blocked by #9" >/dev/null; [ "$(stage GH-7)" = needs-you ] && grep -q "Blocked by #9" $H/runs/GH-7.json && ! striking GH-7 && [ "$(body 7)" = x ]'
-f resume GH-7 "go on" >/dev/null; f send GH-7 "9 is done" >/dev/null; f resume GH-7 >/dev/null; out=$(next GH-7)
+f resume GH-7 "go on" >/dev/null; jq '.at -= 400000' "$H"/scope/GH-7.*.json > "$T/v"; cp "$T/v" "$(ls "$H"/scope/GH-7.*.json)"; f send GH-7 "9 is done" >/dev/null; f resume GH-7 >/dev/null; out=$(next GH-7)
 check "sent on by the user, its cook gets the brief" '[ "$(cut -f1 <<<"$out")" = "resume opus" ] && brief=$(sed -n "s/^Brief: //p" "$(cut -f2 <<<"$out")") && grep -q "do it" "$brief"'
 drop GH-7; echo CLOSED > "$T/blocker"; take GH-14 "x"; scope GH-14 "$ASK" >/dev/null
 check "a blocker that is closed does not stop it" 'grep -q "good: cook" <<<"$(settled GH-14 "Blocked by #9")"'
@@ -126,8 +126,17 @@ check "attended it does" '[ "$(body 16)" = x ]'
 rm "$T/hub/.claude/settings.json"; drop GH-16
 take GH-17 "x"; scope GH-17 "$ASK" >/dev/null; settled GH-17 "Blocked by org/other#9" >/dev/null
 check "a blocker the order cannot read is left to the user" '[ "$(stage GH-17)" = needs-you ]'
-drop GH-17; f intake "PROJ-1@$T/hub" >/dev/null; f claim --factory >/dev/null; scope PROJ-1 "$ASK" >/dev/null; settled PROJ-1 "Blocked by PROJ-9" >/dev/null
-check "so is one on another tracker" '[ "$(stage PROJ-1)" = needs-you ] && ! striking PROJ-1 && grep -q "Blocked by PROJ-9" $H/runs/PROJ-1.json'
+drop GH-17; echo CLOSED > "$T/blocker"
+for line in "Blocked by https://github.com/org/other/issues/9" "Blocked by #9, org/other#10"; do
+  take GH-19 "x"; scope GH-19 "$ASK" >/dev/null; settled GH-19 "$line" >/dev/null
+  check "also: $line" '[ "$(stage GH-19)" = needs-you ]'
+  drop GH-19; f clear >/dev/null; rm -f "$H"/scope/GH-19.* "$H/history.jsonl"; touch "$H/history.jsonl"
+done
+take GH-19 "x"; scope GH-19 "$ASK" >/dev/null
+check "but not a line that says none" 'grep -q "good: cook" <<<"$(settled GH-19 "Blocked by: none")"'
+drop GH-19; echo OPEN > "$T/blocker"
+f intake "PROJ-1@$T/hub" >/dev/null; f claim --factory >/dev/null; scope PROJ-1 "$ASK" >/dev/null; settled PROJ-1 "Blocked by WEB2-9" >/dev/null
+check "so is one on another tracker" '[ "$(stage PROJ-1)" = needs-you ] && ! striking PROJ-1 && grep -q "Blocked by WEB2-9" $H/runs/PROJ-1.json'
 f retry PROJ-1 >/dev/null
 check "and a retry runs it" 'next PROJ-1 | grep -q "^cook opus	/"'
 drop PROJ-1
