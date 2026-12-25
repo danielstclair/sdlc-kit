@@ -60,8 +60,10 @@
       </section>
       <section aria-labelledby="repo-config">
         <h2 id="repo-config">Set a tracker for this repo</h2>
-        <p>Save <code>.claude/sdlc.json</code> in the target repo. For GitHub Issues:</p>
+        <p>Save <code>.sdlc/config.json</code> in the target repo. For GitHub Issues:</p>
         <pre><code>{ "tracker": "github" }</code></pre>
+        <p>The kit finds your test, lint, typecheck and build commands by itself. To pin them, add <code>commands</code>:</p>
+        <pre><code>{ "tracker": "github", "commands": { "test": "npm test", "lint": "npm run lint" } }</code></pre>
         <p>Preflight prints the chosen tracker and source. <a href="https://github.com/danielstclair/sdlc-kit/blob/main/docs/reference.md#trackers">See selection order</a> if it chooses the wrong one.</p>
         <p><a href="https://github.com/danielstclair/sdlc-kit/blob/main/docs/reference.md#optional-config">All config keys and env vars ↗</a> · <a href="https://github.com/danielstclair/sdlc-kit/blob/main/docs/reference.md#github-projects">GitHub Projects setup ↗</a></p>
       </section>

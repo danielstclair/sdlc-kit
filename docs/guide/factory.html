@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Run several tickets at once, or let Claude Code pick up a labelled backlog.">
+  <meta name="description" content="Run several tickets at once, or leave Claude Code working through your backlog.">
   <title>Factory &amp; dashboard · sdlc-kit</title>
   <link rel="stylesheet" href="guide.css">
 </head>
@@ -41,10 +41,10 @@
       <div class="intro">
         <p class="eyebrow">Documentation / Factory &amp; dashboard</p>
         <h1>Factory &amp; dashboard</h1>
-        <p class="lede">Run several tickets at once, or let Claude Code pick up a labelled backlog.</p>
+        <p class="lede">Run several tickets at once, or leave Claude Code working through your backlog.</p>
       </div>
       <p class="syntax">Examples use short commands. <a href="./#install">See how to invoke skills in your client.</a></p>
-      <nav class="jumps" aria-label="On this page"><a href="#batch">Batch</a> <a href="#background">Background factory</a> <a href="#messages">Messages</a> <a href="#controls">Commands</a> <a href="#dashboard">Dashboard</a></nav>
+      <nav class="jumps" aria-label="On this page"><a href="#batch">Batch</a> <a href="#background">Background factory</a> <a href="#decides">What it decides</a> <a href="#messages">Messages</a> <a href="#controls">Commands</a> <a href="#dashboard">Dashboard</a></nav>
       <section aria-labelledby="batch">
         <h2 id="batch">Run a batch now</h2>
         <pre><code>/sdlc MAX=2 PROJ-12 PROJ-13</code></pre>
@@ -63,6 +63,16 @@
           <li>Review the resulting PRs, then run <code>/sdlc off</code> when done.</li>
         </ol>
         <p>The factory polls about every 15 minutes and drains after three consecutive tickets need you. It merges only when you say so.</p>
+      </section>
+      <section aria-labelledby="decides">
+        <h2 id="decides">What it decides by itself</h2>
+        <ul>
+          <li><strong>Which tickets to run.</strong> Those labelled <code>factory-ready</code>. After <code>/sdlc triage on</code> in a GitHub repo, also issues you wrote that are clear, fit one small PR, and stay away from auth, payments, data migrations, deleting data and CI workflows. The others come back as questions; the label approves one anyway.</li>
+          <li><strong>What an unclear ticket means.</strong> A second, deeper check reads the history, docs and related tickets. When that settles it, the finished ticket is added below your text on GitHub and work starts. Otherwise you get only the questions you alone can answer.</li>
+          <li><strong>How to split a big one.</strong> A labelled GitHub ticket too big for one PR becomes up to eight sub-issues of about 300 changed lines each. They run in order on your approval of the original, which the factory closes once every part is done. Cancelling the original stops the parts that have not started.</li>
+          <li><strong>What goes first.</strong> A GitHub ticket waits while an issue it is blocked by is open, from GitHub's own links or a <code>Blocked by #N</code> line. With merging off, a chain waits for you to merge each PR.</li>
+          <li><strong>When a PR may merge.</strong> Only after <code>/sdlc merge on</code> or your word for that run. Where GitHub ran no checks, it merges in the latest base and runs the repo's own test, lint and typecheck commands on this machine first. Pin them in <a href="trackers.html"><code>.sdlc/config.json</code></a> if it cannot find them.</li>
+        </ul>
       </section>
       <section aria-labelledby="messages">
         <h2 id="messages">Talk to a run</h2>

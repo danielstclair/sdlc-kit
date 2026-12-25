@@ -39,7 +39,28 @@ In any git repo with a GitHub remote, with no config and no ticket account:
 3. `sdlc` imports the file as `LOCAL-<n>` under `.sdlc/tickets`, checks it against the template. A ticket that passes goes straight to the build: typing the command is your approval. One that fails gets a checklist of what is missing, then one preview to approve. That preview is the only gate, and a plain description (no file) goes through it too.
 4. It then branches a worktree, writes the failing test first, implements, reviews its own diff against your acceptance criteria, proves the change black-box with [`prove-it`](skills/prove-it/SKILL.md), opens the PR, and fixes CI and review feedback without asking.
 
-Merging stays yours: `/sdlc-kit:release` only runs when you ask for a release or merge. Want unreviewed merges refused too? `/sdlc-kit:guards on review`.
+Merging stays yours: `/sdlc-kit:release` and `/sdlc-kit:land` only run when you ask for them, and the factory merges only if you switch that on. Want unreviewed merges refused too? `/sdlc-kit:guards on review`.
+
+## Leave it running: the software factory
+
+In Claude Code, a switch turns your backlog into PRs while you do something else:
+
+```text
+/sdlc-kit:sdlc on            # watch this repo; two tickets at a time
+/sdlc-kit:sdlc triage on     # optional: also pick small, clear GitHub issues you wrote
+/sdlc-kit:sdlc merge on      # optional: merge its own PRs once they pass
+/sdlc-kit:sdlc status        # what runs, what waits, what needs you
+/sdlc-kit:sdlc off           # finish what is running, then stop
+```
+
+- **You choose the work.** It takes tickets you labelled `factory-ready`. With `triage on` it also picks GitHub issues itself, but only small, clear ones that stay away from auth, payments, data migrations, deleting data and CI workflows. The rest come back to you as questions.
+- **Unclear tickets get a second look** through the history, docs and related tickets before you are asked. What only you can decide comes back as a question in `status`; answer it with `/sdlc-kit:sdlc tell KEY "…"`.
+- **Big tickets are split** into up to eight GitHub sub-issues of about 300 changed lines each, one PR per part, run in order.
+- **Dependent tickets wait.** A GitHub ticket blocked by an open issue starts once that issue is closed.
+- **Nothing merges unchecked.** With `merge on`, a PR merges only when it passes GitHub's checks or, where there are none, your repo's own test, lint and typecheck commands, run on this machine with the latest base branch merged in.
+- **It stops itself** after three different tickets in a row need you.
+
+To have it start with tickets that are worth running, `/sdlc-kit:sdlc pick` checks your open ones against the code and labels those you choose. [How the switch works](skills/sdlc/factory.md#the-switch).
 
 ## Demo
 
@@ -51,7 +72,7 @@ Demo: coming soon. Until then, see what the black-box proof step produces in [`p
 |---|---|
 | a ticket, a description or an `@file`, and you want a PR | `/sdlc-kit:sdlc <KEY \| "description" \| @file>` |
 | several tickets, maybe across repos | `/sdlc-kit:sdlc KEY KEY…` (factory mode) |
-| a backlog to work through in the background | `/sdlc-kit:sdlc pick` to choose tickets, then `/sdlc-kit:sdlc on` to run them until `/sdlc-kit:sdlc off` (Claude Code only) |
+| a backlog to work through in the background | `/sdlc-kit:sdlc on` until `/sdlc-kit:sdlc off` ([the software factory](#leave-it-running-the-software-factory)); `/sdlc-kit:sdlc pick` to choose tickets for it |
 | a task in plain words, and you don't want to pick the skill | `/sdlc-kit:sdlc chain <task>` |
 | research, a spike, or work that needs no ticket or PR | `/sdlc-kit:sdlc <task>` hands it to `agent-team`, or call `/sdlc-kit:agent-team` directly |
 | a ticket to write up for someone else | `/sdlc-kit:create-ticket` |
@@ -95,8 +116,8 @@ The front door (`sdlc` and its modes) first, then parts you can call directly:
 |---|---|
 | `sdlc [KEY \| @file \| "description"]` | create/check ticket → implement in worktree → PR → CI + review fixes → ticket In Review; say pause to stop with a handoff note, and `/sdlc KEY` again resumes at the next stage |
 | `sdlc [--away] [MAX=n] KEY KEY[@path]…` / `status` / `retry` / `cancel` / `clear` / `resume` / `away off` / `tell KEY "…"` (factory mode) | one machine-wide queue of `ready-for-agent` tickets across repos, `sdlc` as N background cooks in your session, an expediter check per PR, live stage dashboard (ready and cancelled runs move to History after a day); `--away` runs it without waiting on you, `tell` answers or redirects a run from any session; a lone Jira epic key asks whether to run its open children this way. Typed only: the model never starts it on its own |
-| `sdlc on [MAX=n] [paths]` / `off` / `off now` / `merge on\|off` (the software factory) | a switch, per machine, for any repo and tracker, [GitHub Projects boards](docs/reference.md#github-projects) included: while on, a background session looks every 15 minutes for tickets you labelled `factory-ready` in the repos you turned it on in, runs two at a time to ready PRs, and drains itself after three in a row need you. `tell KEY\|chef "…"` reaches it from any session in seconds, "release it" included. `off` finishes what is running and leaves nothing armed. It merges only with `merge on` or when you tell it to. `triage on` lets it also take small, clear GitHub issues you wrote but did not label. Claude Code only ([details](skills/sdlc/factory.md#the-switch)) |
-| `sdlc pick [n\|KEY…\|follow-ups]` | fills the factory's queue: a read-only scoper (Opus) checks up to 5 open tickets against the base branch, sorts them into good to run, stale and needs detail, and writes the brief the cook works from; the ones you choose get `factory-ready` ([details](skills/sdlc/pick.md)) |
+| `sdlc on [MAX=n] [paths]` / `off` / `off now` / `merge on\|off` (the software factory) | a switch, per machine, for any repo and tracker, [GitHub Projects boards](docs/reference.md#github-projects) included: while on, a background session looks every 15 minutes for tickets you labelled `factory-ready` in the repos you turned it on in, runs two at a time to ready PRs, and drains itself after three in a row need you. It looks deeper into unclear tickets, splits big ones, and runs dependent ones in order. `tell KEY\|chef "…"` reaches it from any session in seconds, "release it" included. `off` finishes what is running and leaves nothing armed. It merges only with `merge on` or when you tell it to; `triage on` lets it pick small, clear GitHub issues itself. Claude Code only ([details](skills/sdlc/factory.md#the-switch)) |
+| `sdlc pick [n\|KEY…\|follow-ups]` | fills the factory's queue: a read-only scoper (Opus) checks up to 5 open tickets against the base branch, sorts them into good to run, stale and needs detail, and writes the brief the cook works from; the ones you choose get `factory-ready`; `follow-ups` turns old bundled review follow-up issues into one small ticket per item worth doing ([details](skills/sdlc/pick.md)) |
 | `create-ticket`, `fetch-ticket` | write / read agent-ready local file, Jira, Linear, GitHub issue or Sous tickets (file keys are `LOCAL-<n>`, GitHub keys are `GH-<n>`); readiness pre-checks (already built? rejected before? bug reproduces?) label each `ready-for-agent` or `ready-for-human`. The description follows [`template.md`](skills/create-ticket/template.md) |
 | `implement [KEY] [--worktree] [--no-prove]` | TDD implementation of a ticket, optionally in a fresh worktree with deps and env files set up: tests at seams agreed in the plan, then an evidence-backed Spec + Standards self-review pinned to the diff's patch-id, then a black-box `prove-it` run |
 | `deliver`, `check-pr`, `pr-feedback` | local checks → PR (with a Proof section from `prove-it`) → CI watchdog (any GitHub repo, stack, or CI provider; CI fixes climb Sonnet → Sonnet → Opus, skipping tiers for failure signatures already seen) → review-comment fixes |
