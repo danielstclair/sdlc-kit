@@ -184,10 +184,14 @@ mkdir -p "$T/hooks"
 pr 18; die_during_add 18
 check "a start that died is no stop, and has to be done again" '[ "$(state_of 18 .starting)" = true ] && ! grep -q "^#18 stopped" <<<"$(land report)" && grep -q "^stop: land.sh start" <<<"$(land gate 18)"'
 check "which sets it up as new" '[ "$(start 18 | jq -c "[.next, .new]")" = "[\"review\",true]" ] && [ "$(state_of 18 .made)" = true ]'
+start 18 >/dev/null; stop_it 18; app worktree remove "$(wt 18)"; die_during_add 18
+check "a stopped one that dies while it starts over is not reported as stopped" 'out=$(land report) && grep -q "^#18 not started" <<<"$out" && ! grep -q "^#18 stopped" <<<"$out" && ! grep -A3 "^#18" <<<"$out" | grep -q "to merge it anyway"'
+mkdir -p "$T/app/.claude/worktrees/b22"; pr 22
+check "an empty folder is no obstacle" '[ "$(start 22 | jq -r .next)" = review ]'
 pr 19; app branch -q b19 origin/b19; app worktree add -q "$T/t19" b19; echo wip > "$T/t19/wip"; git -C "$T/t19" add -A; git -C "$T/t19" commit -qm wip; app worktree remove "$T/t19"
 die_during_add 19
 check "it does not take the user's own unpushed commits for its own" 'grep -q "^stop: .*commits that are not on the PR" <<<"$(start 19)"'
-pr 20; start 20 >/dev/null; app worktree lock --reason initializing "$(wt 20)"; rm "$(wt 20)/f20"
+pr 20; start 20 >/dev/null; app worktree lock --reason initialisiere "$(wt 20)"; rm "$(wt 20)/f20"
 jq '.starting = true' "$SDLC_KIT_HOME/land/org_app_20.json" > "$T/s" && cp "$T/s" "$SDLC_KIT_HOME/land/org_app_20.json"
 check "a checkout cut off halfway is made again" '[ "$(start 20 | jq -r .next)" = review ] && [ -f "$(wt 20)/f20" ]'
 pr 21; printf '#!/bin/sh\nexit 1\n' > "$T/hooks/post-checkout"; app config core.hooksPath "$T/hooks"; start 21 > "$T/out"; app config --unset core.hooksPath

@@ -86,7 +86,7 @@ undo_half_start() {
   [ -f "$state" ] && [ -n "$(field starting)" ] || return 0
   local dir
   dir=$(field dir)
-  if grep -qx "locked initializing" <<<"$(registered)"; then git -C "$main" worktree remove --force --force "$dir" >&2; fi
+  if grep -q "^locked" <<<"$(registered)"; then git -C "$main" worktree remove --force --force "$dir" >&2; fi
 }
 
 make_checkout() {
@@ -98,6 +98,7 @@ make_checkout() {
   jq -n --argjson was "${before:-null}" --arg n "$n" --arg dir "$dir" --arg main "$main" --arg branch "$branch" \
     '{round: 0, findings: [], low: []} + $was + {pr: $n, dir: $dir, main: $main, branch: $branch, made: true, new: true, starting: true}' | save
   [ -d "$dir" ] || ! grep -qxF "branch refs/heads/$branch" <<<"$(registered)" || git -C "$main" worktree remove --force --force "$dir" >&2
+  rmdir "$dir" 2>/dev/null
   [ ! -d "$dir" ] || { restore; refuse "cannot check out $branch: $dir exists"; }
   git -C "$main" worktree add -q "$dir" "$branch" >&2 || { git -C "$main" worktree remove --force --force "$dir" >&2; restore; refuse "cannot check out $branch"; }
 }
@@ -250,7 +251,7 @@ report() {
   for f in "$STORE/${repo//\//_}_"*.json; do
     [ -f "$f" ] || continue
     ! jq -e '.merged != null and now - .merged > 86400' "$f" >/dev/null || { rm "$f"; continue; }
-    jq -r --arg asks "$ASKS" '"#\(.pr) \(if .merged then "merged" elif .starting then "in progress" elif .stop then "stopped: \(.stop)" elif .clean then "clean at \(.clean[0:7])" else "in progress" end) · round \(.round) · \(.dir)",
+    jq -r --arg asks "$ASKS" '"#\(.pr) \(if .merged then "merged" elif .starting then "not started: run land.sh start \(.pr) again" elif .stop then "stopped: \(.stop)" elif .clean then "clean at \(.clean[0:7])" else "in progress" end) · round \(.round) · \(.dir)",
       (.findings[] | "  \(if .open then "open" else "fixed" end) \(.severity) \(.file):\(.line) \(.issue)"),
       (.low[] | "  low \(.file):\(.line) \(.issue)"),
       (if .stop and .ask and (.starting | not) then "  to merge it anyway: bash \($asks) withdraw \(.ask) --dir \(.main) --evidence \"<your words>\"" else empty end)' "$f"
