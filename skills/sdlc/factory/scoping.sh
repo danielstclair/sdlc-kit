@@ -62,13 +62,13 @@ write_ticket() {
 
 sum_of() { sed -e 's/[[:space:]]*$//' | awk 'NF { for (; blank > 0; blank--) print ""; print; next } { blank++ }' | cksum | cut -d' ' -f1; }
 
-blocker_lines() { grep -iE '^[[:space:]>*-]*blocked by.*(#|[a-z0-9]-|/)[0-9]' <<<"$1"; }
+blocker_lines() { grep -iE '^[[:space:]>*-]*blocked by' <<<"$1" | grep -viE 'blocked by[:*[:space:]]*((none|nothing|n/a)([^[:alnum:]].*)?)?$'; }
 
 unread_blockers() {
   local lines
   lines=$(blocker_lines "$2") || return 1
-  [[ $1 != GH-* ]] || lines=$(sed -E 's/\([^)]*\)//g; s@(^|[^A-Za-z0-9_/])#[0-9]+@\1@g' <<<"$lines")
-  blocker_lines "$lines" >/dev/null
+  [[ $1 == GH-* ]] || return 0
+  grep -qviE 'blocked by[:*[:space:]]*#[0-9]+(([,;[:space:]]|and)+#[0-9]+)*[.[:space:]]*$' <<<"$lines"
 }
 
 settle_ticket() {

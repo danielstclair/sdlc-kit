@@ -127,13 +127,16 @@ rm "$T/hub/.claude/settings.json"; drop GH-16
 take GH-17 "x"; scope GH-17 "$ASK" >/dev/null; settled GH-17 "Blocked by org/other#9" >/dev/null
 check "a blocker the order cannot read is left to the user" '[ "$(stage GH-17)" = needs-you ]'
 drop GH-17; echo CLOSED > "$T/blocker"
-for line in "Blocked by https://github.com/org/other/issues/9" "Blocked by #9, org/other#10"; do
+for line in "Blocked by https://github.com/org/other/issues/9" "Blocked by #9, org/other#10" "Blocked by issue #9" "Blocked by [#9](https://github.com/org/hub/issues/9)" "Blocked by [login](https://github.com/org/other/issues/9)" "Blocked by the login work"; do
   take GH-19 "x"; scope GH-19 "$ASK" >/dev/null; settled GH-19 "$line" >/dev/null
   check "also: $line" '[ "$(stage GH-19)" = needs-you ]'
   drop GH-19; f clear >/dev/null; rm -f "$H"/scope/GH-19.* "$H/history.jsonl"; touch "$H/history.jsonl"
 done
 take GH-19 "x"; scope GH-19 "$ASK" >/dev/null
-check "but not a line that says none" 'grep -q "good: cook" <<<"$(settled GH-19 "Blocked by: none")"'
+check "but not a line that says none" 'grep -q "good: cook" <<<"$(settled GH-19 "Blocked by: none, see docs/2024-plan.md")"'
+drop GH-19; take GH-20 "x"; scope GH-20 "$ASK" >/dev/null
+check "nor several closed ones" 'grep -q "good: cook" <<<"$(settled GH-20 "- **Blocked by:** #9, #10 and #11")"'
+drop GH-20
 drop GH-19; echo OPEN > "$T/blocker"
 f intake "PROJ-1@$T/hub" >/dev/null; f claim --factory >/dev/null; scope PROJ-1 "$ASK" >/dev/null; settled PROJ-1 "Blocked by WEB2-9" >/dev/null
 check "so is one on another tracker" '[ "$(stage PROJ-1)" = needs-you ] && ! striking PROJ-1 && grep -q "Blocked by WEB2-9" $H/runs/PROJ-1.json'
