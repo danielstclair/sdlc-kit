@@ -71,7 +71,7 @@ unread_blockers() {
   local lines
   lines=$(blocker_lines "$2") || return 1
   [[ $1 == GH-* ]] || return 0
-  grep -qviE '^[[:space:]>*-]*blocked by[:*[:space:]]*#[0-9]+(([,;[:space:]]|and)+#[0-9]+)*[.[:space:]]*$' <<<"$lines"
+  grep -qviE '^[[:space:]>*-]*blocked by[:*[:space:]]*#[0-9]+(([,;[:space:]]|and[[:space:]])+#[0-9]+)*[.[:space:]]*$' <<<"$lines"
 }
 
 settle_ticket() {
