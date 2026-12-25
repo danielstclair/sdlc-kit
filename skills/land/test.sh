@@ -190,6 +190,12 @@ mkdir -p "$T/app/.claude/worktrees/b22"; pr 22
 check "an empty folder is no obstacle" '[ "$(start 22 | jq -r .next)" = review ]'
 start 22 >/dev/null; stop_it 22; rm -rf "$(wt 22)"; mkdir "$(wt 22)"; before=$(app rev-parse main)
 check "nor one git still knows as the checkout, and main stays where it was" '[ "$(start 22 | jq -r .next)" = review ] && [ "$(app rev-parse main)" = "$before" ] && [ "$(git -C "$(wt 22)" rev-parse --abbrev-ref HEAD)" = b22 ]'
+rm -rf "$(wt 22)"; mkdir "$(wt 22)"
+check "nor in the middle of a round" '[ "$(start 22 | jq -r .next)" = review ]'
+pr 24; app worktree add -q --detach "$T/app/.claude/worktrees/b24"; mv "$T/app/.claude/worktrees/b24" "$T/away"; start 24 >/dev/null 2>&1; mv "$T/away" "$T/app/.claude/worktrees/b24"
+check "a checkout of somebody else that is away for the moment stays known to git" 'git -C "$T/app/.claude/worktrees/b24" rev-parse HEAD >/dev/null'
+pr 25; git init -q -b main "$T/super"; git -C "$T/super" -c protocol.file.allow=always submodule add -q "$(app remote get-url origin)" sub; git -C "$T/super/sub" checkout -q b25
+check "a branch checked out in a submodule is used there" '[ "$(bash "$PLUGIN/skills/land/land.sh" start "$T/super/sub" 25 words | jq -r .dir)" = "$T/super/sub" ]'
 pr 23; start 23 >/dev/null; land report >/dev/null; f="$SDLC_KIT_HOME/land/org_app_23.json"; jq '.starting = true' "$f" > "$T/s" && cp "$T/s" "$f"
 echo wip > "$(wt 23)/wip"; app worktree lock --reason mine "$(wt 23)"; start 23 >/dev/null 2>&1
 check "a checkout the user locked is not taken away" '[ -f "$(wt 23)/wip" ]'

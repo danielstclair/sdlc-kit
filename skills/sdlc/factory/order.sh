@@ -8,9 +8,9 @@ BLOCKERS_QUERY='query($o: String!, $r: String!, $n: Int!) { repository(owner: $o
 
 body_blockers() {
   jq -r '.data.repository.issue.body // "" | split("\n")[]
-    | capture("^[\\s>*-]*blocked by[:*\\s]*(?<refs>#[0-9].*)"; "i").refs
-    | gsub("\\([^)]*\\)"; "") | sub("([.]\\s|\\b(unlike|not|but|see|relate[sd]?)\\b).*"; ""; "i")
-    | scan("(?:^|[^A-Za-z0-9_/])#([0-9]+)")[]' | sort -un
+    | capture("^[\\s>*-]*(\\[[ x]\\]\\s*|[0-9]+[.)]\\s+)?[*]*blocked by[:*\\s]*(?<refs>#[0-9].*)"; "i").refs
+    | gsub("\\([^)]*\\)"; "") | sub("[.]\\s.*"; "") | gsub("\\b(unlike|not|see|relate[sd]?)\\b[^#,;]*#[0-9]+"; ""; "i")
+    | scan("(?:^|[^A-Za-z0-9_])#([0-9]+)")[]' | sort -un
 }
 
 open_blockers() {

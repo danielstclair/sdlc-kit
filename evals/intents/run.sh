@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 #   Paid: runs every sentence in cases.jsonl through the chef's rules (skills/sdlc/factory/intents.md) and scores the intents.
-#   run.sh [--runs N] [--model M]   default 3 runs, opus. Each run is split into parallel calls of BATCH sentences.
+#   run.sh [--runs N] [--model M]   default 3 runs, fable at low effort as the chef runs. Each run is split into parallel calls of BATCH sentences.
 #   run.sh score ANSWERS.jsonl      scores saved answers, no model call. Exit 1 on any miss.
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 RULES="$HERE/../../skills/sdlc/factory/intents.md"
-BATCH=14 PARALLEL=6 runs=3 model=opus
+BATCH=14 PARALLEL=6 runs=3 model=fable
 
 score() {
   jq -rn --slurpfile cases "$HERE/cases.jsonl" --slurpfile answers "$1" '
