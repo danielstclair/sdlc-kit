@@ -81,7 +81,7 @@ comment() {
 
 top_items() {
   grep -E "$ITEM" | awk '{ match($0, /^[[:space:]]*/); if (NR == 1 || RLENGTH < least) least = RLENGTH; line[NR] = $0; depth[NR] = RLENGTH }
-    END { for (i = 1; i <= NR; i++) if (depth[i] == least) print line[i] }'
+    END { for (i = 1; i <= NR; i++) if (depth[i] < least + 2) print line[i] }'
 }
 
 counts() { say '"notes \(map(select(.call == "note")) | length), dropped \(map(select(.call == "drop")) | length)"'; }

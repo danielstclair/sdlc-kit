@@ -120,7 +120,7 @@ refuse_start() {
 start() {
   local words=$1 view branch base fork main made=false new=false known='' before='' key ask deps
   [ ! -f "$state" ] || before=$(cat "$state")
-  if [ -f "$state" ] && [ -z "$(field stop)$(field merged)$(field starting)" ] && [ -e "$(field dir)/.git" ]; then
+  if [ -f "$state" ] && [ -z "$(field stop)$(field merged)$(field starting)" ] && [ -d "$(field dir)" ]; then
     dir=$(field dir)
     look_again
     describe

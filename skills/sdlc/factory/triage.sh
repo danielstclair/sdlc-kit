@@ -167,7 +167,7 @@ ask_again() {
   for file in "$H/scope"/GH-*.json; do
     [ -f "$file" ] && jq -e --arg d "$1" '.dir == $d and .why_asked != null' "$file" >/dev/null || continue
     key=$(jq -r .key "$file")
-    { in_queue "$key" && [ "$(dir_of "$key")" != "$1" ]; } || ! seen "$key" "$1" || continue
+    ! ran_before "$key" "$1" && { ! in_queue "$key" || [ "$(dir_of "$key")" != "$1" ]; } || continue
     jq '.asked = true' "$file" > "$file.tmp" && mv "$file.tmp" "$file"
   done
 }
