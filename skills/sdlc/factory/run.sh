@@ -229,7 +229,7 @@ claim() {
     elif unclear "$key"; then next=$(deep_notes "$key"); merge_run "$key" '.continue = null'
     elif [ "$(run_field "$key" continue)" = true ]; then next=$(go_on "$key")
     elif needs_scoping "$key"; then next=$(scoped "$key"); fi
-    merge_run "$key" '(if .continue then {continue, cooked, files, pass, reviews, sent_back} else {} end) + {rounds, consulted, cutoffs} + (if $pr == "" then {} else {handoff: {pr: $pr}} end)
+    merge_run "$key" '(if .continue then {continue, cooked, files, pass, reviews, sent_back} else {} end) + {rounds, consulted, cutoffs} + (if $pr == "" then {} else {files, handoff: {pr: $pr}} end)
       + {started: now, owner: (if $o == "" then null else ($o | tonumber) end), session: (if $s == "" then null else $s end)}' \
       --arg o "$owner" --arg s "${CLAUDE_CODE_SESSION_ID:-}" --arg pr "$(pr_of "$key")"
     case "$next" in ""|cook*|resume*|continue*) start_cook "$key" ;; esac

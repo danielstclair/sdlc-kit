@@ -143,6 +143,9 @@ queue GH-4; echo "done" > "$H/stage/GH-3"; claim >/dev/null
 check "a brief with no list starts, and holds nobody" 'printf "# Brief: x\nSCOPE: {\"verdict\":\"good\",\"why\":\"w\"}\n" | f scope "GH-4@$T/hub" | grep -q "good: cook"'
 jq '.files = ["old.ts"]' "$H/runs/GH-4.json" > "$T/r"; cp "$T/r" "$H/runs/GH-4.json"; queue GH-5; claim >/dev/null
 check "until its diff shows its files" 'brief GH-5 "[\"old.ts\"]" | grep -q "waits for GH-4"'
+fresh; cooking GH-1 '["a"]'
+jq '.files = ["a", "b"] | .handoff = {pr: "https://github.com/org/hub/pull/5"} | .owner = 999999' "$H/runs/GH-1.json" > "$T/r"; cp "$T/r" "$H/runs/GH-1.json"
+check "a run started again after its session died still holds what its PR changes" 'claimed | grep -q GH-1 && queue GH-2 && claim >/dev/null; brief GH-2 "[\"b\"]" | grep -q "waits for GH-1: both change b"'
 fresh; cooking GH-1 '["a"]'; ready GH-1 5 >/dev/null; SDLC_FACTORY_CLEAR_AFTER=-1 f status >/dev/null
 queue GH-2; claim >/dev/null; brief GH-2 '["a"]' >/dev/null
 check "also once the run left the queue" '! cut -f1 $H/queue | grep -qx GH-1 && [ "$(stage GH-2)" = queued ] && [ "$(claimed)" = "" ] && [ "$(waiting GH-2)" = "waits for GH-1, which changes a too" ]'
