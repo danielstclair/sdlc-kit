@@ -42,7 +42,7 @@ Anything else a call prints:
 | `retry: …` | wait a minute, then the same call again; after a third one from `start`, leave the PR out and say so |
 | `merged: …` | `bash $LAND finish <N>` |
 | `review: …` | back to step 2 |
-| `checks: …` | fix the failure as `implement` review mode does, commit, push, back to step 2 |
+| `checks: …` | only `test` failed → `bash ${CLAUDE_PLUGIN_ROOT}/skills/deliver/retest.sh sort <dir> <base> <the log it names>`: every test `alone` → `gate` once more, not twice; a `both` test is not this PR's: file it as in [`deliver`](../deliver/SKILL.md#6-ship) step 6.7 and leave the PR out. Otherwise fix the failure as `implement` review mode does, commit, push, back to step 2 |
 | `ci: …` | `sdlc-kit:check-pr <N>` once, then step 2. No new commit from it → leave the PR out |
 
 After the last merge, the rest of `release` (steps 3b to 8) runs once for all of them.

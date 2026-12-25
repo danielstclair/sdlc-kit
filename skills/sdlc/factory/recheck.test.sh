@@ -22,13 +22,17 @@ for a in "$@"; do
   case "$a" in https://github.com/org/app/pull/*) n=${a##*/} ;; esac
   prev=$a
 done
+[[ ! ${3:-} =~ ^[0-9]+$ ]] || n=$3
 remote() { git --git-dir "$T/remotes/org/app.git" rev-parse "$1"; }
 case "$*" in
   "pr view "*"id,baseRefName"*) echo "PR main" ;;
-  "pr view"*) jq -n --arg b "LOCAL-$n" --arg h "$(remote "LOCAL-$n")" '{headRefName: $b, baseRefName: "main", headRefOid: $h, state: "OPEN", isDraft: false, mergeable: (env.MERGEABLE // "MERGEABLE"), reviewDecision: ""}' | jq -r "$filter" ;;
+  "pr view"*) jq -n --arg b "LOCAL-$n" --arg h "$(remote "LOCAL-$n")" '{headRefName: $b, baseRefName: "main", headRefOid: $h, state: "OPEN", isDraft: false, mergeable: (env.MERGEABLE // "MERGEABLE"), reviewDecision: "", closingIssuesReferences: []}' | jq -r "$filter" ;;
   "pr checks"*) [ ! -f "$T/down" ] || { echo "HTTP 502" >&2; exit 1; }; if [ -f "$T/ci" ]; then jq -r "$filter" "$T/ci"; else echo "no checks reported on the 'x' branch" >&2; exit 1; fi ;;
   "pr merge"*) echo "$*" >> "$T/merges" ;;
   "api graphql"*) ;;
+  "pr comment"*) cat >> "$T/comments" ;;
+  "issue list"*) if [ -f "$T/issues" ]; then cat "$T/issues"; else echo '[]'; fi ;;
+  "issue create"*) cat > "$T/issue"; echo "$*" >> "$T/created"; echo "https://github.com/org/app/issues/90" ;;
   "api repos/org/app/commits/main"*) remote main ;;
   "api repos/"*) echo squash ;;
 esac
@@ -117,6 +121,59 @@ check "left an unpushed merge" '[ "$(git -C "$(wt 11)" rev-parse HEAD)" != "$bef
 main_moves
 check "the next one goes on from it" 'grep -q "LOCAL-11 rechecked" <<<"$(f recheck LOCAL-11)" && grep -q "^merged LOCAL-11" <<<"$(f merge)"'
 slow '! test -f broken' normal
+
+echo "# failed tests are sorted before anyone is asked"
+cat > "$T/suite" <<'SUITE'
+#!/bin/sh
+fail=0
+for t in ${1:-t-*}; do
+  [ -e "$t" ] || { echo "no test $t"; exit 1; }
+  sh "$t" "$1" || { echo "FAIL $t"; fail=1; }
+done
+exit $fail
+SUITE
+config() { jq "$1" "$T/app/.claude/sdlc.json" > "$T/c" && cp "$T/c" "$T/app/.claude/sdlc.json"; app add -A; app commit -qm config; app push -q origin main; }
+test_on_branch() { echo "$3" > "$(wt "$1")/$2"; git -C "$(wt "$1")" add -A; git -C "$(wt "$1")" commit -qm test; git -C "$(wt "$1")" push -q origin "HEAD:LOCAL-$1"; }
+blocker() { jq -r '.blockers[0].blocker' "$H/runs/LOCAL-$1.json"; }
+config '.commands.test = "echo run >> \"$T/runs\"; sh \"$T/suite\"" | .commands.retest = "sh \"$T/suite\""'
+runs() { grep -c . "$T/runs"; }
+fresh; ready 30; test_on_branch 30 t-shaky 'n=$(cat "$T/n" 2>/dev/null || echo 0); echo $((n + 1)) > "$T/n"; [ "$n" != 0 ]'
+out=$(f recheck LOCAL-30)
+check "one that passes alone gets one more full run, and that clean run merges" '[ "$(runs)" = 2 ] && grep -q "second full run.*t-shaky" <<<"$out" && grep -q "^merged LOCAL-30" <<<"$(f merge)"'
+rm "$T/runs"; fresh; ready 31; test_on_branch 31 t-crowd '[ -n "$1" ]'
+f recheck LOCAL-31 >/dev/null
+check "one only: a second failure asks for you" '[ "$(runs)" = 2 ] && [ "$(stage LOCAL-31)" = needs-you ] && grep -q "two full runs failed.*t-crowd" <<<"$(blocker 31)" && ! grep -q "^merged" <<<"$(f merge)"'
+f cancel LOCAL-31 >/dev/null
+rm "$T/runs"; fresh; ready 32; test_on_branch 32 t-mine false; before=$(remote LOCAL-32)
+out=$(f recheck LOCAL-32)
+check "one that fails on the branch only goes back to the cook, unpushed, without another full run" '[ "$(stage LOCAL-32)" = queued ] && grep -q "goes on at the next claim" <<<"$out" && [ "$(runs)" = 1 ] && [ "$(remote LOCAL-32)" = "$before" ]'
+check "who is told which" 'f claim --factory >/dev/null; grep -q "t-mine" $H/resume/LOCAL-32.md'
+again() { echo ready > "$H/stage/LOCAL-32"; ! f recheck LOCAL-32 >/dev/null; }
+again
+check "twice at most" '[ "$(stage LOCAL-32)" = queued ] && again && [ "$(stage LOCAL-32)" = needs-you ] && grep -q "t-mine" <<<"$(blocker 32)"'
+f cancel LOCAL-32 >/dev/null
+echo false > "$T/app/t-old"; app add -A; app commit -qm old; app push -q origin main
+rm "$T/runs"; fresh; ready 33
+SDLC_TRACKER=github f recheck LOCAL-33 >/dev/null
+check "one that fails on the base too becomes a ticket, and nothing merges on it" '[ "$(stage LOCAL-33)" = needs-you ] && [ "$(runs)" = 1 ] && grep -q "t-old (filed https://github.com/org/app/issues/90)" <<<"$(blocker 33)" && grep -q "review-follow-up" $T/created && grep -q "T1 \[AC1" $T/issue'
+check "the checkout is back on its branch" '[ "$(git -C "$(wt 33)" symbolic-ref --short HEAD)" = LOCAL-33 ]'
+f cancel LOCAL-33 >/dev/null
+echo '[{"title":"Fix a test that fails on main too: t-old","url":"https://github.com/org/app/issues/90"}]' > "$T/issues"
+fresh; ready 34; test_on_branch 34 t-mine false
+SDLC_TRACKER=github f recheck LOCAL-34 >/dev/null
+check "filed once; with one of the branch's own the cook hears of both" '[ "$(grep -c . $T/created)" = 1 ] && [ "$(stage LOCAL-34)" = queued ] && grep -q "on main: t-mine. Leave alone: .*t-old (known: https" $H/messages.jsonl'
+f cancel LOCAL-34 >/dev/null
+fresh; ready 35; f recheck LOCAL-35 >/dev/null
+check "for another tracker the tickets are written down to create" 'file=$(sed -n "s/.*tickets to create: \([^)]*\)).*/\1/p" <<<"$(blocker 35)"); grep -q "^# Fix a test that fails on main too: t-old" "$file"'
+f cancel LOCAL-35 >/dev/null
+config 'del(.commands.retest)'
+fresh; ready 36; f recheck LOCAL-36 >/dev/null
+check "where tests cannot be run one by one it asks for you and says so" '[ "$(stage LOCAL-36)" = needs-you ] && grep -q "local checks fail.*not rerun on their own: .*commands.retest" <<<"$(blocker 36)"'
+app rm -q t-old; app commit -qm fixed; app push -q origin main
+config '.commands.test = "! test -f broken"'
+fresh; ready 37; git -C "$(wt 37)" checkout -q --detach origin/main
+check "a recheck that died on the base goes on from the branch" 'grep -q "LOCAL-37 rechecked" <<<"$(f recheck LOCAL-37)"'
+f cancel LOCAL-37 >/dev/null
 
 echo "# worktrees"
 fresh; ready 12; ready 13

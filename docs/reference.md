@@ -198,13 +198,13 @@ A worktree without one of the repo files reads the main checkout's.
   "github": { "project": "my-org/3", "ready": "To Do" },
   "sous": { "project": "WEB" },
   "skills": { "plan": "builtin", "tdd": "my-tdd-skill" },
-  "commands": { "test": "pnpm test", "lint": "pnpm lint", "typecheck": "pnpm tsc --noEmit", "build": "pnpm build" }
+  "commands": { "test": "pnpm test", "lint": "pnpm lint", "typecheck": "pnpm tsc --noEmit", "build": "pnpm build", "retest": "tools/retest.sh" }
 }
 ```
 
 - `tracker` is `file`, `jira`, `linear`, `github` or `sous` (see [Trackers](#trackers); a user-level `tracker` ranks below a repo's `Issue tracker:` line).
 - `skills` is the [skills map](#skills-map).
-- `commands` pins any of `test`, `lint`, `typecheck` and `build`. A pinned command skips discovery for that key; the others are still discovered by `skills/implement/detect-commands.sh` (see [`test-command.md`](../skills/implement/test-command.md)). Preflight rejects other keys and empty values.
+- `commands` pins any of `test`, `lint`, `typecheck`, `build` and `retest`. A pinned command skips discovery for that key; the others, except `retest`, are still discovered by `skills/implement/detect-commands.sh` (see [`test-command.md`](../skills/implement/test-command.md)). `retest` runs the one test it gets as its last argument, builds what that test needs, exits 0 when it passes, and otherwise prints the failure the way the full run does. The argument is the name `skills/deliver/retest.sh failed < <log>` reads from the full run's log, such as `e2e/a.spec.ts › Drag` or `core::it a::b`. With it the factory sorts a failed full run by itself instead of asking you; without it only `pytest`, `cargo test` and `go test ./...` work. Preflight rejects other keys and empty values.
 - The rest are `create-ticket` defaults. Repos without a config file can keep `Issue tracker: Linear`, `Jira project: PROJ`, `Jira components: a, b`, `Linear team: ENG` and `Sous project: WEB` lines in `AGENTS.md` or `CLAUDE.md`; the config wins when both exist.
 
 ### GitHub Projects

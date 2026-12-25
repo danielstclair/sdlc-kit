@@ -445,7 +445,7 @@ rm -f "$T/filecfg/.claude/sdlc.json"
 echo "# preflight.sh commands key and config locations"
 cmds_cfg() { mkdir -p $T/filecfg/.sdlc; echo "$1" > $T/filecfg/.sdlc/config.json; pf "$GB" github "$T/filecfg"; }
 export -f cmds_cfg
-check "valid commands → OK" 'out=$(cmds_cfg "{\"commands\":{\"test\":\"pnpm test\",\"lint\":\"pnpm lint\",\"typecheck\":\"tsc\",\"build\":\"pnpm build\"}}"); [ $? = 0 ] && grep -q "^OK    config .*\.sdlc/config.json" <<<"$out"'
+check "valid commands → OK" 'out=$(cmds_cfg "{\"commands\":{\"test\":\"pnpm test\",\"lint\":\"pnpm lint\",\"typecheck\":\"tsc\",\"build\":\"pnpm build\",\"retest\":\"pnpm test\"}}"); [ $? = 0 ] && grep -q "^OK    config .*\.sdlc/config.json" <<<"$out"'
 check "unknown commands key → FAIL naming commands" 'out=$(cmds_cfg "{\"commands\":{\"deploy\":\"x\"}}"); [ $? = 1 ] && grep -q "^FAIL  .*config.json is invalid.*commands" <<<"$out"'
 check "empty command → FAIL" 'out=$(cmds_cfg "{\"commands\":{\"test\":\"\"}}"); [ $? = 1 ]'
 check "commands as a string → FAIL" 'out=$(cmds_cfg "{\"commands\":\"pnpm test\"}"); [ $? = 1 ]'
