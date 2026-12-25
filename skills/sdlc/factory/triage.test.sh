@@ -207,6 +207,13 @@ f triage on "$T/hub" >/dev/null; only; issue 1; taken >/dev/null; scoped GH-1 '{
 check "its questions go too" '! asked GH-1'
 f triage on "$T/hub" >/dev/null
 check "and come back with it" 'asked GH-1'
+f triage off "$T/hub" >/dev/null; printf 'GH-1\t%s\tb1\n' "$T/other" > "$H/queue"; f triage on "$T/hub" >/dev/null
+check "also while another repo runs the same number" 'asked GH-1'
+: > "$H/queue"; issue 1 '{"labels":["factory-ready"]}'; f intake >/dev/null; f triage off "$T/hub" >/dev/null; f triage on "$T/hub" >/dev/null
+check "but not one the user approved" '! asked GH-1'
+only; issue 8 '{"card":false,"labels":["review-follow-up","factory-ready"]}'
+check "an approved follow-up is never taken as unapproved" '[ -z "$(taken)" ] && [ ! -f $H/auto/GH-8 ]'
+only; issue 1; taken >/dev/null; scoped GH-1 '{"verdict":"stale","why":"done"}' >/dev/null
 f triage off "$T/hub" >/dev/null
 f triage on "$T/hub" >/dev/null; only; issue 1; taken >/dev/null; scoped GH-1 >/dev/null; handoff '{"pr":"","blockers":[{"blocker":"which color","fix":"decide"}]}'
 f send GH-1 blue >/dev/null; f resume GH-1 >/dev/null; f triage off "$T/hub" >/dev/null
@@ -233,6 +240,8 @@ for cmd in 'gh issue create --repo "$REPO" --title x' 'gh issue create --repo "$
 done
 mv "$H/triage" "$T/triage"; echo /nonexistent > "$H/triage"
 check "a repo that is gone denies nothing" '! g "gh issue create --title x" "$T/third" s1'
+cat "$T/triage" > "$H/triage"; echo /nonexistent >> "$H/triage"
+check "nor allows more elsewhere" 'g "gh issue create --title x"'
 mv "$T/triage" "$H/triage"
 rm "$SDLC_GUARD_DIR"/{GH-3.unattended,factory-GH-3.run}
 check "denies it from another folder" 'g "gh issue create --repo org/hub --title x" "$T" s1'
