@@ -4,9 +4,13 @@
 #       left open (default 0; `-` reads them from stdin as [{"file","line","issue"}] and stores them, so the next
 #       review can recheck them), in $SDLC_KIT_HOME/reviewed/<owner>_<repo>_<N>. When <head-sha> is the PR's current head it
 #       also stores the patch-id of the PR's diff (whitespace counts), so a rebase that keeps the change keeps the review.
-#       A rebase is trusted when the PR's own hunks and their context come through unchanged.
+#       A rebase is trusted when the PR's own hunks and their context come through unchanged. It also stores the changed
+#       lines alone and where they sit, for a new head whose surroundings the base branch changed.
 #   reviewed.sh check <owner/repo> <N> <head-sha> [<base-sha>] [<patch-id>] → `<level> <date> <head> high:<n>` (exit 0) when
-#       the marker covers that head (and merge base), or a different head with the same patch-id; else none | stale: … (exit 1)
+#       the marker covers that head (and merge base), or a different head with the same patch-id, or, given <base-sha>, one
+#       whose added and removed lines, files, modes, renames and binary content are the reviewed ones, at the lines where the
+#       base branch's own changes put them; else none | stale: … (exit 1). Lines that moved in the file are stale, and so are
+#       lines the base branch inserted at the same spot or changed.
 #   reviewed.sh skip <owner/repo> <N> <head-sha> → records, in <marker file>.skip, that the user chose to merge exactly this
 #       head without a review. `check` then prints `skipped <date> <head> not reviewed, user's choice, high:0` (exit 0) unless a
 #       clean review covers the head; the closing high:0 is what the merge gate parses, not a finding. The marker and `since`
@@ -22,6 +26,61 @@ dir="${SDLC_KIT_HOME:-$HOME/.claude/sdlc-kit}/reviewed"
 [ $# -ge 3 ] || usage
 f="$dir/${2//\//_}_$3"
 pr_patch() { gh pr diff "$2" --repo "$1" 2>/dev/null | git patch-id --verbatim | cut -d' ' -f1; }
+range_diff() {
+  local range="repos/$1/compare/$2...$3" out
+  [ "$(gh api "$range" --jq '"\(.merge_base_commit.sha) \(.files | length < 300)"' 2>/dev/null)" = "$2 true" ] || return 1
+  out=$(gh api "$range" -H "Accept: application/vnd.github.diff" 2>/dev/null) || return 1
+  [ -z "$out" ] || [[ $out == "diff --git "* ]] || return 1
+  printf '%s\n' "$out"
+}
+changes() {
+  LC_ALL=C awk -v want="$1" '
+    function show() { if (want == "lines") print }
+    function run_ends() { if (at && want == "places" && file != "/dev/null") print file "\t" at "\t" gone "\t" added; at = 0 }
+    /^\\/ { if (touched) show(); next }
+    old > 0 || new > 0 {
+      touched = /^[-+]/
+      if (!touched) { run_ends(); old--; new--; line++; next }
+      if (!at) { at = line; gone = added = 0; if (want == "lines") print "@" }
+      if (/^-/) { old--; line++; gone++ } else { new--; added++ }
+      show(); next
+    }
+    { run_ends(); touched = 0 }
+    /^@@ / {
+      split($2, from, ","); split($3, to, ",")
+      old = from[2] == "" ? 1 : from[2]; new = to[2] == "" ? 1 : to[2]
+      line = -from[1] + (old == 0); next
+    }
+    /^(dis)?similarity index / { next }
+    /^index / { blobs = $0; next }
+    /^(GIT binary patch|Binary files )/ && want == "lines" { print blobs }
+    /^--- / { file = substr($0, 5); sub(/\t$/, "", file) }
+    { show() }
+    END { run_ends() }'
+}
+moved_by_base() {
+  LC_ALL=C awk -F'\t' '
+    base { n = ++runs[$1]; start[$1, n] = $2; end[$1, n] = $2 + $3; grew[$1, n] = $4 - $3; next }
+    {
+      at = $2
+      for (i = 1; i <= runs[$1]; i++) {
+        s = start[$1, i]; e = end[$1, i]
+        if (s == e && s == $2 && $3 == 0) at = "clash"
+        else if (e <= $2) { if (at != "clash") at += grew[$1, i] }
+        else if (s < $2 + $3) at = "clash"
+        if (at == "clash") break
+      }
+      print $1 "\t" at "\t" $3 "\t" $4
+    }' base=1 <(changes places <<<"$2") base=0 <(printf '%s' "$1")
+}
+same_lines() {
+  local repo=$1 head=$2 base=$3 from places now upstream=''
+  from=$(jq -r '.base' "$f") places=$(jq -r '.places // empty' "$f")
+  [ -n "$base" ] && jq -e '.lines' "$f" >/dev/null && now=$(range_diff "$repo" "$base" "$head") && [ -n "$now" ] || return 1
+  [ "$(changes lines <<<"$now" | git hash-object --stdin)" = "$(jq -r .lines "$f")" ] || return 1
+  [ "$from" = "$base" ] || upstream=$(range_diff "$repo" "$from" "$base") || return 1
+  [ "$(moved_by_base "$places" "$upstream")" = "$(changes places <<<"$now")" ]
+}
 case "$1" in
   patch)
     [ $# = 3 ] || usage
@@ -39,11 +98,17 @@ case "$1" in
     patch=""
     [ "$(head_now "$@")" = "$5" ] && patch="$(pr_patch "$2" "$3")"
     [ "$(head_now "$@")" = "$5" ] || patch=""
+    lines="" places=""
+    if whole=$(range_diff "$2" "$6" "$5") && [ -n "$whole" ]; then
+      lines=$(changes lines <<<"$whole" | git hash-object --stdin)
+      places=$(changes places <<<"$whole")
+    fi
     mkdir -p "$dir"
-    jq -cn --arg h "$5" --arg b "$6" --arg l "$4" --arg p "$patch" --argjson high "$high" --argjson highs "$highs" --arg at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
-      '{head:$h, base:$b, level:$l, patch:(if $p == "" then null else $p end), high:$high, highs:$highs, at:$at}' > "$f"
+    jq -cn --arg h "$5" --arg b "$6" --arg l "$4" --arg lines "$lines" --rawfile places <(printf '%s' "$places") --arg p "$patch" --argjson high "$high" --argjson highs "$highs" --arg at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+      '{head:$h, base:$b, level:$l, patch:(if $p == "" then null else $p end), high:$high, highs:$highs, at:$at}
+        + (if $lines == "" then {} else {lines: $lines, places: $places} end)' > "$f"
     rm -f "$f.skip"
-    cat "$f"
+    jq -c 'del(.places)' "$f"
     ;;
   skip)
     [ $# = 4 ] && [ -n "$4" ] || usage
@@ -62,6 +127,9 @@ case "$1" in
       elif $p != "" and .patch == $p then ok
       elif .head != $h then "stale: reviewed \(.head[0:7]) at \(.level), head is now \($h[0:7]) and the change differs"
       else "stale: reviewed from \(.base[0:7]), merge base is now \($b[0:7]) (review the whole range)" end' "$f") || exit 1
+    if [[ $out == stale:* ]] && [ "$(jq -r .head "$f")" != "$4" ] && same_lines "$2" "$4" "${5:-}"; then
+      out=$(jq -r '"\(.level) \(.at) \(.head) high:\(.high // 0)"' "$f")
+    fi
     [ -n "$skipped" ] && [[ $out == stale:* || $out != *high:0 ]] && out=$skipped
     echo "$out"
     [[ $out != stale:* ]]
