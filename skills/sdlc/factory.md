@@ -8,7 +8,7 @@ On Codex, follow the [Codex runtime notes](../codex.md); on Antigravity, follow 
 
 **Arguments:** the `/sdlc` arguments — one of:
 - `status` → `bash $RUN status`; print its output, then the **Status** extras.
-- `retry KEY` → `bash $RUN retry KEY`, then step 5 for it. `cancel KEY` → stop its `scope-KEY`, `cook-KEY` and `expo-KEY` workers, then run `bash $RUN cancel KEY` to disarm the guard. If a live worker is owned by another session, direct the user to cancel it from that session. `clear` → `bash $RUN clear`. `away off` → `bash $RUN away off`. Print the output.
+- `retry KEY` → `bash $RUN retry KEY`, then step 5 for it. `cancel KEY` → stop its `scope-KEY`, `scope-KEY-deep`, `cook-KEY` and `expo-KEY` workers, then run `bash $RUN cancel KEY` to disarm the guard. If a live worker is owned by another session, direct the user to cancel it from that session. `clear` → `bash $RUN clear`. `away off` → `bash $RUN away off`. Print the output.
 - Optional `--away` (see **Away mode**), optional `MAX=n` (`1`–`3`, machine-wide; asked for at step 4 when omitted), then any mix of ticket keys (Jira, Linear, Sous, file `LOCAL-<n>` or GitHub `GH-<n>`; the last two resolve in the cwd repo unless given `@path`), `KEY@/abs/repo/path`, and quoted descriptions.
 - `tell KEY|chef "text"` → **Messages**: `bash $RUN send KEY "text"` (the text exactly as the user gave it, on stdin when it has quotes or several lines), print its output. While this session has a live run of its own the guard denies `send` here, and you don't need it: you are the chef the user is talking to, so do what **Messages** says for that text yourself (to merge, use `/sdlc-kit:release`).
 - `release KEY` → **Messages**' explicit shortcut, only when the user typed exactly this: `bash $RUN release KEY --now`. It skips the wait, never a check. Print its output; after `merged`, move the ticket to done ([release step 7](../release/SKILL.md#7-ticket--done)). While this session has a live run of its own the guard denies it: use `/sdlc-kit:release` on the PR.
@@ -177,7 +177,7 @@ Then `bash $RUN away on` when the arguments had `--away`, else `bash $RUN away o
    `Agent(name: "cook-<KEY>", subagent_type: "sdlc-kit:cook", description: "cook <KEY>", prompt: "Factory run. Cook <KEY> in repo <dir>.")`. The agent definition carries the rest. A third column says what to do instead:
    - `resume <model>`, then a notes path → the same cook with that `model` and ` Go on from: <notes path>` after the prompt.
    - `continue <model>`, then a notes path → this session's own `cook-<KEY>` still has the context: `SendMessage(to: "cook-<KEY>")` with "Go on from: <notes path>". It can't be reached → treat the line as `resume`.
-   - `cook …` or `scope` → a factory ticket retried while the factory is off: as in [Tick](#tick) step 3.
+   - `cook …`, `scope` or `deep …` → a factory ticket retried or answered while the factory is off: as in [Tick](#tick) step 3.
 
 3. Nothing claimed while keys are still queued → every slot is busy (maybe in another session); say so and stop.
 

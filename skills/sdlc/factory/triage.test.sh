@@ -148,6 +148,20 @@ check "a cook that goes on is told too" 'grep -q "^Nobody read this ticket" "$(f
 f retry GH-1 >/dev/null
 check "a retry keeps the mark" '[ -f $H/auto/GH-1 ]'
 
+only; issue 1; taken >/dev/null; scoped GH-1 >/dev/null; f cancel GH-1 >/dev/null; f retry GH-1 >/dev/null
+issue 1 '{"comments":["stranger"]}'
+check "a comment by somebody else counts at every new start" '[ "$(taken)" = GH-1:scope ]'
+only; issue 1; taken >/dev/null; scoped GH-1 >/dev/null; f cancel GH-1 >/dev/null; f retry GH-1 >/dev/null
+issue 1 '{"labels":["factory-ready"]}'; f intake >/dev/null
+check "once labelled, its brief no longer says that nobody approved it" '! grep -q "Not approved" "$(f claim --factory | cut -f4)"'
+only; issue 1; taken >/dev/null; touch "$T/offline"
+check "GitHub not answering is no question" 'grep -q "not taken: GitHub did not answer" <<<"$(scoped GH-1 2>/dev/null)" && ! asked GH-1'
+rm "$T/offline"
+check "it is looked at again" '[ "$(taken)" = GH-1:scope ]'
+only; issue 8 '{"card":false,"labels":["review-follow-up"]}'; taken >/dev/null; scoped GH-8 "${GOOD/\[\]/[\"auth\"]}" >/dev/null
+issue 8 '{"card":false,"labels":["review-follow-up","factory-ready"]}'; sed -i.bak 's/and (.labels | index("factory-ready"))))/and .card and (.labels | index("factory-ready"))))/' "$T/bin/gh"; f intake >/dev/null
+check "labelling a question runs it even without a card" 'grep -q "^GH-8:cook" <<<"$(taken)" && [ ! -f $H/auto/GH-8 ]'
+
 echo "# switching it off"
 MAX=1 only; issue 1; issue 2; taken >/dev/null
 f triage off "$T/hub" >/dev/null
@@ -158,6 +172,11 @@ f triage off "$T/hub" >/dev/null
 check "one with a PR stays queued" 'queued GH-1 && [ -f $H/auto/GH-1 ]'
 issue 1 '{"labels":["factory-ready"]}'; f intake >/dev/null
 check "labelling a queued one approves it" 'queued GH-1 && [ ! -f $H/auto/GH-1 ]'
+f triage on "$T/hub" >/dev/null; only; issue 1; taken >/dev/null; scoped GH-1 '{"verdict":"stale","why":"done"}' >/dev/null; f triage off "$T/hub" >/dev/null
+check "its questions go too" '! asked GH-1'
+f triage on "$T/hub" >/dev/null; only; issue 1; taken >/dev/null; scoped GH-1 >/dev/null; handoff '{"pr":"","blockers":[{"blocker":"which color","fix":"decide"}]}'
+f send GH-1 blue >/dev/null; f resume GH-1 >/dev/null; f triage off "$T/hub" >/dev/null
+check "one the user already answered stays queued" 'queued GH-1'
 f triage on "$T/hub" >/dev/null; f unwatch "$T/hub" >/dev/null
 check "unwatching the repo ends it too" '[ ! -s "$H/triage" ]'
 
@@ -165,7 +184,9 @@ echo "# a run cannot feed it"
 echo "$T/hub" | tee "$H/triage" >> "$H/watch"
 touch "$SDLC_GUARD_DIR/GH-1.unattended"; printf '%s\n' "$T/hub/.git" > "$SDLC_GUARD_DIR/factory-GH-1.run"
 g() { jq -cn --arg c "$1" --arg d "${2:-$T/hub}" --arg s "${3:-}" '{tool_name:"Bash",tool_input:{command:$c},cwd:$d,session_id:$s}' | bash "$PLUGIN/skills/sdlc/guard.sh" | grep -q '"deny"'; }
-for cmd in "bash $RUN triage on" 'bash $RUN triage on' "gh issue create --title x --body y" "gh issue new -t x" 'gh api repos/$REPO/issues -f title=x' "gh issue edit 9 --remove-label follow-up-of-follow-up" "gh api -X DELETE repos/org/hub/issues/9/labels/review-follow-up"; do
+for cmd in "bash $RUN triage on" 'bash $RUN triage on' "gh issue create --title x --body y" "gh issue new -t x" 'gh api repos/$REPO/issues -f title=x' "gh issue edit 9 --remove-label follow-up-of-follow-up" "gh api -X DELETE repos/org/hub/issues/9/labels/review-follow-up" \
+  'gh issue create --title x --body "see https://github.com/cli/cli/issues/3 and repos/a/b"' 'gh issue create --repo "org/hub" --title x' "gh issue create -R github.com/org/hub -t x" \
+  "gh issue edit https://github.com/org/hub/issues/9 --remove-label review-follow-up && gh pr view 3 --repo a/b"; do
   check "denies: $cmd" 'g "$cmd"'
 done
 printf '%s\n' "$T/hub/.git" s1 > "$SDLC_GUARD_DIR/factory-GH-1.run"

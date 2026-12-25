@@ -8,7 +8,9 @@ SECTION_END='<!-- sdlc-factory: end -->'
 
 verdict_of() { jq -r --arg d "$(dir_of "$1")" 'select(.dir == $d) | .verdict' "$(scope_path "$1" "$(dir_of "$1")").json" 2>/dev/null; }
 
-unclear() { needs_scoping "$1" && [ -z "$(pr_of "$1")" ] && [ "$(verdict_of "$1")" = detail ]; }
+cooked() { jq -e '.uncooked != true and (.ended != null or .continue == true)' "$H/runs/$1.json" >/dev/null 2>&1; }
+
+unclear() { needs_scoping "$1" && [ -z "$(pr_of "$1")" ] && [ "$(verdict_of "$1")" = detail ] && ! cooked "$1"; }
 
 only_answers_missing() { unclear "$1" && jq -e '(.questions // []) != []' "$(scope_path "$1" "$(dir_of "$1")").json" >/dev/null; }
 
@@ -21,15 +23,17 @@ deep_notes() {
     conversation "$key"
   } > "$notes"
   answered "$key"
+  jq -n now > "$H/resume/$key.read"
   printf 'deep\t%s' "$notes"
 }
 
 repo_denies() {
-  local rule
+  local rule kinds='.permissions.deny'
+  [ "$(guard_profile)" = relaxed ] || kinds+=', .permissions.ask'
   while IFS= read -r rule; do
     rule=${rule#Bash(}
     ! rule_matches "${rule%)}" "$2" || return 0
-  done < <(jq -r '.permissions.deny // [] | .[] | select(startswith("Bash("))' "$1/.claude/settings.json" 2>/dev/null)
+  done < <(jq -r "($kinds)"' // [] | .[] | select(startswith("Bash("))' "$1/.claude/settings.json" 2>/dev/null)
   return 1
 }
 
@@ -44,13 +48,15 @@ without_section() {
 
 write_ticket() {
   local key=$1 dir=$2 text=$3 n repo body kept old="$H/resume/$1.section" sum
+  [[ $key == GH-* ]] || return 1
   n=${key#GH-} repo=$(origin_repo "$dir")
-  ! repo_denies "$dir" "gh issue edit $n" || { echo "$key: the repo's rules deny gh issue edit, so the ticket keeps its text" >&2; return 1; }
+  ! repo_denies "$dir" "gh issue edit $n --repo $repo --body-file -" || { echo "$key: the repo's rules deny gh issue edit, so the ticket keeps its text" >&2; return 1; }
   body=$(gh issue view "$n" --repo "$repo" --json body --jq .body) || { echo "$key: cannot read the issue, so it keeps its text" >&2; return 1; }
-  body=$(tr -d '\r' <<<"$body")
-  kept=$(without_section "$old" <<<"$body")
+  if ! body=$(tr -d '\r' <<<"$body") || ! kept=$(without_section "$old" <<<"$body") || { [[ $body == *[![:space:]]* ]] && [ -z "$kept" ] && [ ! -s "$old" ]; }; then
+    echo "$key: its own text could not be set apart, so the ticket keeps its text" >&2; return 1
+  fi
   sum=$(sed -n '1s/.*scoped \([0-9]*\) .*/\1/p' "$old")
-  [ -z "$sum" ] || [ "$sum" = "$(sed 1d "$old" | sum_of)" ] || kept+=$'\n\n'"$(sed 1d "$old")"
+  [ ! -s "$old" ] || [ "$sum" = "$(sed 1d "$old" | sum_of)" ] || kept+=$'\n\n'"$(sed 1d "$old")"
   {
     printf '%s\n\n%s %s -->\n%s\n%s\n' "$kept" "$SECTION" "$(sum_of <<<"$text")" "$text" "$SECTION_END"
   } | gh issue edit "$n" --repo "$repo" --body-file - >/dev/null || { echo "$key: the issue could not be edited, so it keeps its text" >&2; return 1; }
@@ -58,10 +64,22 @@ write_ticket() {
 
 sum_of() { sed -e 's/[[:space:]]*$//' | awk 'NF { for (; blank > 0; blank--) print ""; print; next } { blank++ }' | cksum | cut -d' ' -f1; }
 
+settle_ticket() {
+  local key=$1 line
+  if write_ticket "$@" && [ "$(batch_of "$key")" = "$FACTORY" ]; then
+    wait_for_blocker "$key" "$2" || return 1
+    echo "$key good, but it waits for $(jq -r '.waits_error // (.waits_for | join(", "))' "$H/runs/$key.json")"
+    return
+  fi
+  line=$(grep -iE -m1 '^[[:space:]>*-]*blocked by' <<<"$3") && claimed_from "$key" "$2" || return 1
+  merge_run "$key" '.no_strike = true'
+  echo "$key detail: it has to wait: $line"
+  finish "$key" <<<"SDLC-HANDOFF: $(jq -cn --arg k "$key" --arg l "$line" '{pr: "", ci: "none", ticket: {moved: true}, blockers: [{blocker: "it has to wait: \($l)", fix: "/sdlc retry \($k) once that is done"}]}')"
+}
+
 wait_for_blocker() {
-  [[ $1 == GH-* ]] || return 1
   record_blockers "$1"
-  waits "$1" || return 1
+  waits "$1" && claimed_from "$1" "$2" || return 1
   disarm "$1"
   echo queued > "$H/stage/$1"
   write_state
