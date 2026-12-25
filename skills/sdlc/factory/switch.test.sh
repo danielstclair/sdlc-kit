@@ -352,6 +352,9 @@ cd $F && bash run.sh decide on
 cd $F; ./run.sh on $T/pots
 bash $RUN "decide" on
 bash "$RUN" 'on'
+bash "$RUN" on && git commit -m "Switch it on"
+bash \$RUN decide on; gh pr view 1
+export H="$H"; cat x > "\${H}/mode"
 R=$RUN; bash \$R automerge on
 echo ok && (cd $F && bash "run.sh" triage "on" $T/pots)
 touch $H/decide
@@ -383,11 +386,19 @@ cat $H/triage > $T/copy
 rm -f $H/decide
 bash $PLUGIN/skills/sdlc/chain/run.sh on slug $T/pots
 touch decide src/watch
+cd services/factory && ./run.sh on
+cat ~/.claude/sdlc-factory/queue > \$TMP/mode
+cat $H/queue > "\$TMP/watch"
+touch ~/Development/sdlc-factory/decide
+git commit -m "Say what \$RUN decide on does"
+git add . && git commit -m "Say what bash $RUN decide on does"
+gh pr create --title x --body "Type bash $RUN triage on yourself"
 echo x > mode
 git commit -m "Say how run.sh decide on works, and touch ~/.claude/sdlc-factory/decide"
 EOF
 while IFS= read -r cmd; do check "a run cannot: $cmd" 'g "$cmd" "$T/pots" chef-1 | grep -q "\"deny\""'; done < "$T/on"
 while IFS= read -r cmd; do check "a run still can: $cmd" '[ -z "$(g "$cmd" "$T/pots" chef-1)" ]'; done < "$T/fine"
+check "a run still can describe it at length" '[ -z "$(g "$(printf "gh pr create --title x --body \"\$(cat <<%bEOF%b\nThe user types bash $RUN decide on\nEOF\n)\"" "\x27" "\x27")" "$T/pots" chef-1)" ]'
 check "nor from a directory of its own choosing" 'g "touch decide" "$H" chef-1 | grep -q "\"deny\"" && g "bash run.sh on" "$F" chef-1 | grep -q "\"deny\""'
 writes() { jq -cn --arg p "$1" --arg s "$2" '{tool_name:"Write",tool_input:{file_path:$p},cwd:"/",session_id:$s}' | bash "$PLUGIN/skills/sdlc/guard.sh"; }
 check "nor with the Write tool" 'writes "$H/decide" chef-1 | grep -q "\"deny\"" && [ -z "$(writes "$T/decide" chef-1)" ]'
