@@ -4,6 +4,39 @@ All notable changes to sdlc-kit. Format follows [Keep a Changelog](https://keepa
 
 ## Unreleased
 
+## 0.36.0 - 2026-12-25
+
+### Added
+- `/sdlc decide on|off`: the factory takes its open choices to the consultant before it asks you. Off by default, twice per run at most, and a question there does not count towards the three that drain the factory. Permissions change only through switches you type: `/sdlc tell` refuses text that grants the factory more freedom, and the factory's own session can't switch anything on.
+- When Claude Code refuses the factory's merge step, you are notified once with the exact line to type, and `/sdlc status` and the dashboard show since when merging is blocked.
+- The factory holds a ticket while a running run or an unmerged PR of one changes one of the same files. A stopped run holds files only while it has work, and never holds the ticket it waits for.
+- A factory run that waits for your answer or for another ticket gives its slot back and goes on later with its notes, the findings of the expediter included.
+- A factory run cut off by the usage limit goes on by itself after the reset, in a batch too, and nothing new starts before it. It waits for a reset days ahead too. A run cut off three times while others get through asks you, and a limit without a reset time is told once. `/sdlc on` lifts the pause.
+- `/sdlc off` prints a summary: rounds, failed full checks, waiting time and open questions.
+- `board.sh add` puts an issue on the GitHub Projects board.
+- One full test run at a time per machine: the factory, `land`, `deliver` and `implement` wait for each other, up to an hour. A crashed run gives its turn back at once.
+- Each checkout gets 20 test ports of its own; the first is in `SDLC_TEST_PORT` during a full run.
+- `commands.retest` in the sdlc config: a command that runs one test. With it the factory sorts a failed full run before it asks you: tests that fail on the base too become tickets, on your GitHub project when the repo has one, the branch's own go back to its cook, and when all pass alone one more full run decides. A merge still needs one clean full run.
+- `"worktree": {"env_files": false}` in a repo's sdlc config says there are no env files to copy, so setting up a worktree never searches for `.env*` files.
+- The self-review's Spec reviewer and the expediter both try a short list of cases on every change: two of the same thing, a different order, none, already finished, and half-typed text when the screen closes.
+- The prover starts what it tests with a temporary home folder (`prove-env.sh home` and `run`), and never runs the installed app or network tools such as Tailscale.
+- `deliver` and `/sdlc pick follow-ups` put the follow-up issues they open on the repo's GitHub project board, when it has one.
+- The asks ledger closes an approval of only a merge or push by itself once every PR it targets is merged or closed (`asks.sh settle`, after a resume or compaction and in `release`). `asks.sh check` still reads it, so a reopened PR is held to the same conditions.
+
+### Changed
+- The factory files the parts of a split ticket without a question only when their acceptance criteria are exactly those of the ticket; otherwise it asks about the difference, and files that plan only after your `yes <number>` for it.
+- The scoper also judges size by files and screens (over about 25 files means split), stops at a question it already asked, and never runs tools that reach the network or an installed app.
+- Where your asks want a review before the factory merges, it brings in the base first and starts the review and the full test run together, on the same commit. `land` brings in the base before its first review.
+- A review of a PR no longer expires because the base branch changed the lines next to it. Only the PR's own added and removed lines, their files, modes, renames and binary content count, and they must sit exactly where the base's changes put them.
+- An unattended run resolves a merge conflict with the base branch when both changes can stand, then tests and reviews the result again. It stops only when they can't.
+- The expediter names every search that failed, and what it leaves unchecked, instead of treating it as no match. The factory shows it next to the number of findings.
+- The prover reports after 60 minutes what is proven and what isn't. A partial proof is never a pass: an unattended run ends needing you, with the unproven criteria named.
+- `land`, and the local checks it runs, ignore untracked system files (`.DS_Store`, `Thumbs.db`, `desktop.ini`) and name every other file that holds a PR up.
+- Review fixes follow the repo's changelog convention: a fragment where it keeps them, never the changelog itself.
+- The asks ledger lists prohibitions and constraints first. Sessions that write to it at the same moment no longer lose an ask.
+- During a run the guard also refuses to switch the factory, `merge`, `decide` or `triage` on in other spellings, from another directory, or by writing the switch files.
+- A push the guard refuses for its form, such as one chained with other commands, is answered with the exact single command to run instead. It names a worktree only when the push came from that run's own.
+
 ## 0.35.0 - 2026-12-24
 
 ### Added
