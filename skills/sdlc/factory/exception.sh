@@ -55,9 +55,25 @@ being_reviewed() {
     && [ "$(mtime "${SDLC_KIT_HOME:-$HOME/.claude/sdlc-kit}/reviewed/${BASH_REMATCH[1]}_${BASH_REMATCH[2]}_${BASH_REMATCH[3]}")" -lt "$asked" ]
 }
 
+only_the_exception() { grep -qE "^  prohibited, also for factory run $1: " <<<"$2" && ! grep -qE '^  (prohibited$|unmet)' <<<"$2"; }
+
+lacks_review() {
+  local key=$1 repo n head base asks
+  [[ $2 =~ github\.com/([^/]+/[^/]+)/pull/([0-9]+) ]] || return 1
+  repo=${BASH_REMATCH[1]} n=${BASH_REMATCH[2]}
+  read -r head base < <(gh pr view "$2" --json baseRefName,headRefOid --jq '"\(.headRefOid) \(.baseRefName)"' 2>/dev/null)
+  asks=$(bash "$PLUGIN_ROOT/skills/sdlc/asks.sh" check merge "$repo#$n" --sha "$head" --factory "$key")
+  only_the_exception "$key" "$asks" || return 1
+  reviewed_by_factory "$key" "$repo" "$n" "$head" "$base" >/dev/null
+  [ $? = 3 ]
+}
+
 ask_recheck() {
   if being_reviewed "$1" "$2"; then echo "waiting $1 $2: its review comes first, then $3"; return 1; fi
-  echo "recheck $1 $2: $3"
+  if lacks_review "$1" "$2" && push_base_before_review "$1" "$2"; then
+    echo "recheck $1 $2: $3"
+    ask_review "$1" "$2" "beside its checks, on the same commit"
+  else echo "recheck $1 $2: $3"; fi
 }
 
 ask_review() {

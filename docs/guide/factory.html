@@ -69,8 +69,9 @@
         <ul>
           <li><strong>Which tickets to run.</strong> Those labelled <code>factory-ready</code>. After <code>/sdlc triage on</code> in a GitHub repo, also issues you wrote, and nobody else commented on, that are clear, fit one small PR, and stay away from auth, payments, data migrations, deleting data and CI workflows. Those it finds unclear, outdated, big or risky come back as questions in <code>/sdlc status</code>. Answer in the issue, or add the label: an unclear one is then checked again, the others run.</li>
           <li><strong>What an unclear ticket means.</strong> A second, deeper check reads the history, docs and related tickets. When that settles it, the finished ticket is added below your text on GitHub and work starts. Otherwise you get only the questions you alone can answer; reply with <code>/sdlc tell KEY "…"</code>.</li>
-          <li><strong>How to split a big one.</strong> A labelled GitHub ticket too big for one PR becomes up to eight sub-issues of about 300 changed lines each. They run in order on your approval of the original, which the factory closes once every part is done. Cancelling the original stops the parts that have not started.</li>
-          <li><strong>What goes first.</strong> A GitHub ticket waits while an issue it is blocked by is open, from GitHub's own links or a <code>Blocked by #N</code> line. With merging off, a chain waits for you to merge each PR.</li>
+          <li><strong>How to split a big one.</strong> A labelled GitHub ticket too big for one PR becomes up to eight sub-issues of about 300 changed lines each. They run in order on your approval of the original, which the factory closes once every part is done. If the parts would drop, add or change an acceptance criterion, it asks you first. Cancelling the original stops the parts that have not started.</li>
+          <li><strong>What goes first.</strong> A GitHub ticket waits while an issue it is blocked by is open, from GitHub's own links or a <code>Blocked by #N</code> line. With merging off, a chain waits for you to merge each PR. A ticket that changes the same files as a running or unmerged one waits for it too.</li>
+          <li><strong>Its open choices.</strong> After <code>/sdlc decide on</code> it asks a consultant agent first. What to build, scope, security and anything hard to undo still come to you.</li>
           <li><strong>When a PR may merge.</strong> Only after <code>/sdlc merge on</code> or your word for that run. Where GitHub ran no checks, it merges in the latest base and runs the repo's own test, lint and typecheck commands on this machine first. Pin them in <a href="trackers.html"><code>.sdlc/config.json</code></a> if it cannot find them.</li>
         </ul>
       </section>
@@ -82,6 +83,7 @@
         <ul>
           <li>Use any session, or run <code>skills/sdlc/factory/run.sh send GH-136 "…"</code> from any client or terminal. The background factory wakes within seconds.</li>
           <li>A blocked or finished run goes on with its worktree, PR and the conversation, even when its agent is gone.</li>
+          <li>A message never gives the factory more freedom; text that tries is refused. Type a switch such as <code>/sdlc decide on</code> instead.</li>
           <li>Replies and questions show in <code>/sdlc status</code> and on the dashboard.</li>
           <li>Ask for a release in your own words. The factory says when it will merge, waits two minutes for you to say stop, and merges if checks and guards pass. It does not cut a version.</li>
           <li>Your newest word wins: “wait” or “not yet” ends a release. A run that stops with a question needs the release said again.</li>
@@ -95,7 +97,7 @@
           <tbody>
             <tr><th scope="row"><code>pick [n | KEY…]</code></th><td>Scope candidates and label the ones you choose.</td></tr>
             <tr><th scope="row"><code>pick follow-ups</code></th><td>Turn old GitHub issues that bundle review follow-ups into one small ticket per item worth doing, and close the old ones. Asks nothing first.</td></tr>
-            <tr><th scope="row"><code>status</code></th><td>Show queue state, watched repos and blockers.</td></tr>
+            <tr><th scope="row"><code>status</code></th><td>Show queue state, watched repos and blockers, and since when merging is blocked.</td></tr>
             <tr><th scope="row"><code>tell KEY "…" | tell chef "…"</code></th><td>Answer, redirect or release a run, or talk to the factory.</td></tr>
             <tr><th scope="row"><code>release KEY</code></th><td>Merge a finished run's PR now, without the two-minute wait. Checks and guards still apply.</td></tr>
             <tr><th scope="row"><code>retry KEY</code></th><td>Start one ticket over after resolving its blocker.</td></tr>
@@ -104,10 +106,11 @@
             <tr><th scope="row"><code>clear</code></th><td>Archive finished runs.</td></tr>
             <tr><th scope="row"><code>away off</code></th><td>Restore interactive approvals in the batch.</td></tr>
             <tr><th scope="row"><code>on [MAX=n] [repo paths]</code></th><td>Start or extend the background watch. Two workers by default; choose 1–3.</td></tr>
-            <tr><th scope="row"><code>off | off now</code></th><td>Drain active work, or stop immediately and keep work queued.</td></tr>
+            <tr><th scope="row"><code>off | off now</code></th><td>Drain active work, or stop immediately and keep work queued. Prints a summary: rounds, failed checks, waiting time and open questions.</td></tr>
             <tr><th scope="row"><code>unwatch [repo path]</code></th><td>Stop polling one repo.</td></tr>
             <tr><th scope="row"><code>triage on | triage off</code></th><td>Also take small, clear GitHub issues you wrote but did not label, or stop doing so. Unclear or risky ones come back to you as questions in <code>status</code>.</td></tr>
             <tr><th scope="row"><code>merge on | merge off</code></th><td>Enable or disable merging eligible factory PRs, in every watched repo. Does not cut versions.</td></tr>
+            <tr><th scope="row"><code>decide on | decide off</code></th><td>Have open choices settled by a consultant agent before you are asked, or not. Off by default.</td></tr>
           </tbody>
         </table>
       </section>

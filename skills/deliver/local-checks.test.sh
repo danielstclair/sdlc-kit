@@ -37,10 +37,21 @@ rm "$T/app/left-behind"
 commands '{"test":"true"}'
 echo c > "$T/app/forgotten"
 check "uncommitted files are refused by name" 'out=$(run 2>&1); [ $? = 2 ] && grep -q forgotten <<<"$out"'
-rm "$T/app/forgotten"; run >/dev/null
+rm "$T/app/forgotten"; touch "$T/app/.DS_Store"
+check "an untracked .DS_Store is not one of them" 'run >/dev/null && [ "$(status)" = pass ]'
+rm "$T/app/.DS_Store"
 g checkout -q main; g commit -q --allow-empty -m moved; g push -q origin main; g checkout -q work
 check "a newer base needs a new run" 'grep -q "before the latest commit on the base" <<<"$(status)"'
+bash "$(dirname "$LC")/full-run.sh" run "$T/app" 'touch "$T/held"; while [ ! -e "$T/go" ]; do sleep 0.1; done' &
+for _ in $(seq 100); do [ ! -e "$T/held" ] || break; sleep 0.1; done
+check "while another full run has the machine nothing runs or is recorded" 'out=$(SDLC_FULL_RUN_WAIT=0 run 2>/dev/null); [ $? = 75 ] && grep -q "another full test run" <<<"$out" && grep -q "before the latest commit" <<<"$(status)"'
+touch "$T/go"; wait
 check "one with the base merged in passes again" 'g merge -q --no-edit origin/main >/dev/null; run >/dev/null && [ "$(status)" = pass ]'
+
+commands '{"test":"sleep 60 >/dev/null 2>&1 & echo $! > \"$T/left\""}'
+run >/dev/null
+check "a server the tests leave running does not keep the turn" 'kill -0 $(cat "$T/left") && SDLC_FULL_RUN_WAIT=0 bash "$(dirname "$LC")/full-run.sh" run "$T/app" true 2>/dev/null'
+kill "$(cat "$T/left")"
 
 echo
 [ "$fails" -eq 0 ] && echo "all passed" || echo "$fails failed"

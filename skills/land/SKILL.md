@@ -21,7 +21,7 @@ Per PR: `bash $LAND start . <N> "<the user's words>"`. It prints `dir`, the chec
 
 ### 2. Review until clean
 
-One PR at a time.
+One PR at a time. Before round 1 bring in the base, `bash $LAND sync <N>` and the push after it, so the clean review covers the commit the checks run on.
 1. Load `sdlc-kit:review` with `standard <owner/repo#N>`, without `--fix`: a full review in round 1 whatever was reviewed before, only the new commits after that. Hand it every finding `round` left open, to check again.
 2. `bash $LAND round <N> <<'EOF'` with `{"earlier": [{"id", "verdict", "evidence"}], "findings": [{"file", "line", "severity", "issue", "fix"}]}`, then `EOF`. `earlier` has a verdict (`resolved` or `open`) with its evidence for every finding that was open; `findings` has every new one with the severity the review gave it.
 3. `clean` → next PR. `fix` → load `sdlc-kit:implement` in review mode for `dir` with exactly the findings it printed, then `git -C <dir> push origin HEAD:<branch>` as its own Bash call, and back to 1.
@@ -42,7 +42,7 @@ Anything else a call prints:
 | `retry: …` | wait a minute, then the same call again; after a third one from `start`, leave the PR out and say so |
 | `merged: …` | `bash $LAND finish <N>` |
 | `review: …` | back to step 2 |
-| `checks: …` | fix the failure as `implement` review mode does, commit, push, back to step 2 |
+| `checks: …` | only `test` failed → `bash ${CLAUDE_PLUGIN_ROOT}/skills/deliver/retest.sh sort <dir> <base> <the log it names>`: every test `alone` → `gate` once more, not twice; a `both` test is not this PR's: file it as in [`deliver`](../deliver/SKILL.md#6-ship) step 6.7 and leave the PR out. Otherwise fix the failure as `implement` review mode does, commit, push, back to step 2 |
 | `ci: …` | `sdlc-kit:check-pr <N>` once, then step 2. No new commit from it → leave the PR out |
 
 After the last merge, the rest of `release` (steps 3b to 8) runs once for all of them.

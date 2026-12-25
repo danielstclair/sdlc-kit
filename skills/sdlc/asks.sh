@@ -9,7 +9,7 @@
 #        "actions":["merge"],"targets":["owner/repo#15"],"conditions":["review fixed","CI green"],"source":"<the question, if any>"}
 #       actions: merge|push|release|publish|destroy (* = every action; empty = gates nothing, kept for context)
 #       targets: empty = the ask's own repo; * = the ask's own repo, or every repo when recorded outside one
-#   asks.sh list [--ledger L] [--dir D] [--all] [--json] → the ledger's open asks (--all: every status)
+#   asks.sh list [--ledger L] [--dir D] [--all] [--json] → the ledger's open asks, prohibitions and constraints first (--all: every status)
 #   asks.sh open [--dir D]                              → open asks of every ledger for this repo (resume, after compaction)
 #   asks.sh meet <id> <n|condition text> <target> --evidence E [--sha S] [--ledger L] → one condition met for one target
 #   asks.sh unmeet <id> <condition text> <target> [--ledger L] → that condition no longer holds there
@@ -19,12 +19,14 @@
 #   asks.sh except-factory <id> [off] --evidence "<the user's words>" [--ledger L] → factory runs may push their own branch
 #       and have their PR merged although this prohibition stands. Only `check … --factory KEY` sees it, and it asks the factory whether KEY is such a run
 #   asks.sh satisfy|withdraw <id> --evidence E [--ledger L] → close an ask (withdraw: evidence is the user's words)
+#   asks.sh settle [--dir D]                            → marks `settled` each open merge or push approval of this repo whose PRs
+#       are all merged or closed; lists leave it out, `check` and `limits` still read it
 #   asks.sh check <action> <target> [--sha S] [--factory KEY] → every open ask, in any ledger, that names the action and covers the target;
 #       exit 1 when a prohibition matches that no `allow` covers or a condition is unmet for that target (or was met at another sha than S); none = nothing governs
 #   asks.sh limits <owner/repo> → ids of the open asks, in any ledger, that limit pushing, publishing or merging anywhere in it (exit 0), else none (exit 1)
 #   asks.sh hook                                        → SessionStart hook (resume, compact): open asks for the session's repo as context
 set -uo pipefail
-usage() { echo "usage: asks.sh add|list|open|meet|unmeet|allow|except-factory|satisfy|withdraw|check|limits|hook … (see the header of $0)" >&2; exit 2; }
+usage() { echo "usage: asks.sh add|list|open|meet|unmeet|allow|except-factory|satisfy|withdraw|settle|check|limits|hook … (see the header of $0)" >&2; exit 2; }
 home="${SDLC_KIT_HOME:-$HOME/.claude/sdlc-kit}/asks"
 now() { date -u +%Y-%m-%dT%H:%M:%SZ; }
 
@@ -53,12 +55,18 @@ ledger=$(printf '%s' "${ledger:-default}" | tr -c 'A-Za-z0-9._-' '-')
 file="$home/$ledger.json"
 
 save() { local tmp; tmp=$(mktemp "$home/.tmp.XXXXXX") && cat > "$tmp" && mv "$tmp" "$file"; }
+lock() {
+  { exec 9>>"$file.lock"; } 2>/dev/null || return 1
+  perl -MFcntl=:flock -e '$SIG{ALRM} = sub { exit 1 }; alarm shift; open(my $lock, ">&=", 9) or exit 1; exit !flock($lock, LOCK_EX)' "$1" 2>/dev/null
+}
 load() { [ -f "$file" ] && cat "$file" || jq -n --arg l "$ledger" --arg r "$repo" '{ledger:$l, repo:(if $r == "" then null else $r end), asks:[]}'; }
 need_open() {
-  jq -e --arg id "$1" '.asks[] | select(.id == $id and .status == "open")' "$file" >/dev/null 2>&1 \
+  lock 10
+  jq -e --arg id "$1" '.asks[] | select(.id == $id and (.status | IN("open", "settled")))' "$file" >/dev/null 2>&1 \
     || { echo "asks.sh: no open ask $1 in ledger $ledger" >&2; exit 1; }
 }
 
+RULES_FIRST='def rules_first: sort_by(.kind | IN("prohibition", "constraint") | not);'
 # shellcheck disable=SC2016
 FMT='def fmt: "\(.id) \(.kind) [\(.ledger)]: \(.words | tojson)"
     + (if (.actions | length) > 0 or (.targets | length) > 0 then "\n  scope: \((.actions | join(",")) // "") \(.targets | join(" "))" else "" end)
@@ -73,6 +81,7 @@ case "$cmd" in
       and (.kind | IN("goal", "constraint", "approval", "prohibition", "preference")))' 2>/dev/null) \
       || { echo "asks.sh add: stdin must be a JSON object with words and kind (goal|constraint|approval|prohibition|preference)" >&2; exit 2; }
     mkdir -p "$home"
+    lock 10
     out=$(load | jq --argjson a "$ask" --arg at "$(now)" --arg r "$repo" '
       (.asks | map(.id | ltrimstr("A") | tonumber) | max // 0) as $n
       | .asks += [{id: "A\($n + 1)", words: $a.words, kind: $a.kind, source: ($a.source // null),
@@ -84,23 +93,23 @@ case "$cmd" in
   list)
     [ -f "$file" ] || { [ -n "$json" ] && echo '[]' || echo none; exit 0; }
     if [ -n "$json" ]; then
-      jq --arg all "$all" '[.ledger as $l | .asks[] | select($all != "" or .status == "open") | . + {ledger: $l}]' "$file"
+      jq --arg all "$all" "$RULES_FIRST"'[.ledger as $l | .asks[] | select($all != "" or .status == "open") | . + {ledger: $l}] | rules_first' "$file"
     else
-      jq -r --arg all "$all" "$FMT"'[.ledger as $l | .asks[] | select($all != "" or .status == "open") | . + {ledger: $l} | fmt]
+      jq -r --arg all "$all" "$RULES_FIRST$FMT"'[.ledger as $l | .asks[] | select($all != "" or .status == "open") | . + {ledger: $l}] | rules_first | map(fmt)
         | if length == 0 then "none" else join("\n") end' "$file"
     fi
     ;;
   open)
     files=$(ls "$home"/*.json 2>/dev/null) || { echo none; exit 0; }
     # shellcheck disable=SC2086
-    jq -rs --arg r "$repo" "$FMT"'[.[] | .ledger as $l | .asks[] | select(.status == "open" and ($r == "" or .repo == null or .repo == $r))
-      | . + {ledger: $l} | fmt] | if length == 0 then "none" else join("\n") end' $files
+    jq -rs --arg r "$repo" "$RULES_FIRST$FMT"'[.[] | .ledger as $l | .asks[] | select(.status == "open" and ($r == "" or .repo == null or .repo == $r))
+      | . + {ledger: $l}] | rules_first | map(fmt) | if length == 0 then "none" else join("\n") end' $files
     ;;
   unmeet)
     [ ${#pos[@]} = 3 ] || usage
     need_open "${pos[0]}"
     out=$(jq --arg id "${pos[0]}" --arg c "${pos[1]}" --arg t "${pos[2]}" --arg at "$(now)" '
-      .asks |= map(if .id == $id then .conditions |= map(if .text == $c then del(.met[$t]) else . end) | .updated_at = $at else . end)' "$file") || exit 1
+      .asks |= map(if .id == $id then .conditions |= map(if .text == $c then del(.met[$t]) else . end) | .status = "open" | .evidence = null | .updated_at = $at else . end)' "$file") || exit 1
     save <<<"$out" && echo "${pos[0]}: not met for ${pos[2]}"
     ;;
   meet)
@@ -110,7 +119,7 @@ case "$cmd" in
       .asks |= map(if .id != $id then . else
         (if ($c | test("^[0-9]+$")) then ($c | tonumber) - 1 else ([.conditions[].text] | index($c)) end) as $i
         | if $i == null or $i < 0 or $i >= (.conditions | length) then error("no condition \($c) on \($id)") else . end
-        | .conditions[$i].met[$t] = {evidence: $e, sha: (if $s == "" then null else $s end), at: $at} | .updated_at = $at end)' "$file") \
+        | .conditions[$i].met[$t] = {evidence: $e, sha: (if $s == "" then null else $s end), at: $at} | .status = "open" | .evidence = null | .updated_at = $at end)' "$file") \
       || { echo "asks.sh meet: no condition ${pos[1]} on ${pos[0]}" >&2; exit 1; }
     save <<<"$out" && echo "${pos[0]}: met"
     ;;
@@ -142,6 +151,28 @@ case "$cmd" in
       .asks |= map(if .id == $id then .status = $s | .evidence = $e | .updated_at = $at else . end)' "$file") || exit 1
     save <<<"$out" && echo "${pos[0]}: $status"
     ;;
+  settle)
+    [ ${#pos[@]} = 0 ] || usage
+    # shellcheck disable=SC2016
+    approvals='def on_prs: .status == "open" and .kind == "approval" and ($r == "" or .repo == null or .repo == $r)
+      and .actions != [] and all(.actions[]; IN("merge", "push"))
+      and .targets != [] and all(.targets[]; test("^[^/#@*\\s]+/[^/#@*\\s]+#[0-9]+$"));'
+    ended='{}' at=$(now)
+    while IFS= read -r pr; do
+      state=$(gh pr view "${pr#*#}" --repo "${pr%#*}" --json state --jq .state 2>/dev/null </dev/null) || continue
+      case "$state" in MERGED|CLOSED) ended=$(jq -c --arg pr "$pr" --arg s "$state" '. + {($pr): ($s | ascii_downcase)}' <<<"$ended") ;; esac
+    done < <(for file in "$home"/*.json; do [ ! -f "$file" ] || jq -r --arg r "$repo" "$approvals"'.asks[] | select(on_prs) | .targets[]' "$file" 2>/dev/null; done | sort -u)
+    for file in "$home"/*.json; do
+      [ -f "$file" ] && lock 2 || continue
+      seen=$(cat "$file")
+      out=$(jq --arg r "$repo" --argjson ended "$ended" --arg at "$at" "$approvals"'
+        def over: on_prs and all(.targets[]; $ended[.] != null);
+        if any(.asks[]; over) then .asks |= map(if over then .status = "settled" | .updated_at = $at
+          | .evidence = (.targets | map("\(.) \($ended[.])") | join(", ")) else . end) else empty end' <<<"$seen" 2>/dev/null)
+      [ -z "$out" ] || [ "$(cat "$file")" != "$seen" ] || { save <<<"$out" && jq -r --arg at "$at" '.ledger as $l | .asks[] | select(.status == "settled" and .updated_at == $at) | "\(.id) settled [\($l)]: \(.evidence)"' <<<"$out"; }
+      exec 9>&-
+    done
+    ;;
   check)
     [ ${#pos[@]} = 2 ] || usage
     files=$(ls "$home"/*.json 2>/dev/null) || { echo none; exit 0; }
@@ -167,13 +198,13 @@ case "$cmd" in
       | def own_repo: .repo != null and (.repo | ascii_downcase) == $target_repo;
         def scoped: if (.targets | length) == 0 then own_repo
           else (.repo == null or own_repo) as $star | any(.targets[]; if . == "*" then $star else covers($t) end) end;
-      [.[] | .ledger as $l | .asks[] | select(.status == "open")
+      [.[] | .ledger as $l | .asks[] | select(.status | IN("open", "settled"))
         | select((.actions | index("*")) or (.actions | index($a)))
         | select(scoped)
         | . + {ledger: $l}
         | .states = ([.conditions[] | state] + (if .kind == "prohibition" then [permitted] else [] end))]
       | if length == 0 then "none" else
-          (map("\(.id) \(.kind) [\(.ledger)]: \(.words | tojson)" + (if .factory then " (with a factory exception)" else "" end) + ([.states[] | "\n  \(.line)"] | join(""))) | join("\n"))
+          (map("\(.id) \(.kind) [\(.ledger)]: \(.words | tojson)" + (if .factory then " (with a factory exception)" else "" end) + (if .status == "settled" then " (settled: \(.evidence))" else "" end) + ([.states[] | "\n  \(.line)"] | join(""))) | join("\n"))
           + "\n" + (if any(.[].states[]; .ok | not) then "UNMET" else "OK" end)
         end' $files) || exit 2
     echo "$out"
@@ -185,7 +216,7 @@ case "$cmd" in
     # shellcheck disable=SC2086,SC2016
     out=$(jq -rs --arg t "${pos[0]}" '
       ($t | ascii_downcase) as $t
-      | [.[].asks[] | select(.status == "open" and (.kind == "prohibition" or (.conditions | length) > 0))
+      | [.[].asks[] | select((.status | IN("open", "settled")) and (.kind == "prohibition" or (.conditions | length) > 0))
         | select(any(.actions[]; IN("*", "push", "publish", "merge")))
         | (.repo != null and (.repo | ascii_downcase) == $t) as $own
         | select(if (.targets | length) == 0 then $own else any(.targets[]; ascii_downcase | sub("[#@].*$"; "")

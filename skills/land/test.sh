@@ -67,6 +67,15 @@ done
 pr 3; rule=$(jq -cn '{words: "never push b3", kind: "prohibition", actions: ["push"], targets: ["org/app@b3"]}' | asks add --dir "$T/app")
 check "it refuses a branch the asks forbid pushing" 'grep -q "do not allow a push" <<<"$(start 3)"'
 
+pr 30; app branch -q b30 origin/b30; app checkout -q b30
+mkdir -p "$T/app/a dir"; touch "$T/app/.DS_Store" "$T/app/a dir/.DS_Store" "$T/app/Thumbs.db"
+check "untracked system files do not hold it up, nor make it dirty" '[ "$(start 30 | jq -c "[.dirty, .next]")" = "[false,\"review\"]" ]'
+echo x > "$T/app/a dir/notes.txt"; echo y >> "$T/app/shared"; rm "$SDLC_KIT_HOME/land/org_app_30.json"
+check "any other file does, by name, and only that" 'grep -qx "stop: uncommitted files in $T/app: shared, \"a dir/notes.txt\"" <<<"$(start 30)"'
+rm -r "$T/app/a dir"; app checkout -q shared; git -C "$T/app" add -f .DS_Store
+check "a system file that git tracks still counts" 'grep -q "^stop: uncommitted files in .*: .DS_Store$" <<<"$(start 30)"'
+app rm -q --cached .DS_Store; rm "$T/app/.DS_Store" "$T/app/Thumbs.db"; app checkout -q main
+
 echo "# rounds"
 round() { land round "$1"; }
 check "a round without a recorded review is refused" 'found </dev/null | round 1; [ $? = 2 ]'
@@ -115,6 +124,9 @@ pr 10; start 10 >/dev/null; asks withdraw "$(jq -r .ask $SDLC_KIT_HOME/land/org_
 check "an ask the user took back stops it" 'grep -q "^stop: the ask to merge it was withdrawn" <<<"$(land gate 10)"'
 rm -rf "$(wt 10)"
 check "a checkout deleted by hand is made again" '[ "$(start 10 | jq .new)" = true ]'
+pr 31; start 31 >/dev/null; asked=$(jq -r .ask "$SDLC_KIT_HOME/land/org_app_31.json"); ledger="$SDLC_KIT_HOME/asks/default.json"
+jq --arg id "$asked" '.asks |= map(if .id == $id then .status = "settled" else . end)' "$ledger" > "$T/settled" && cp "$T/settled" "$ledger"
+check "an ask settled while the PR was closed is taken up again, not doubled" 'start 31 >/dev/null; start 31 >/dev/null; [ "$(jq -r .ask $SDLC_KIT_HOME/land/org_app_31.json)" = "$asked" ] && [ "$(jq -r --arg id "$asked" ".asks[] | select(.id == \$id).status" $ledger)" = open ]'
 pr 11; app branch -q b11 origin/b11; app checkout -q b11; app commit -q --allow-empty -m ahead; app checkout -q main
 check "a refused start leaves no checkout behind" 'grep -q "^stop: .*not on the PR" <<<"$(start 11)" && [ ! -d "$(wt 11)" ]'
 
@@ -144,8 +156,16 @@ fix 1
 check "any other commit needs a new round" 'grep -q "^review: " <<<"$(land gate 1)" && ! asks check merge org/app#1 --sha "$(git -C $(wt 1) rev-parse HEAD)" --dir $T/app >/dev/null'
 reviewed 1; found </dev/null | round 1 >/dev/null
 main_moves broken; land sync 1 >/dev/null; git -C "$(wt 1)" push -q origin HEAD:b1
+bash "$PLUGIN/skills/deliver/full-run.sh" run "$T/app" 'touch "$T/held"; while [ ! -e "$T/free" ]; do sleep 0.1; done' &
+for _ in $(seq 100); do [ ! -e "$T/held" ] || break; sleep 0.1; done
+check "another full test run on this machine is waited for, not a failure" 'grep -q "^retry: .*another full test run" <<<"$(SDLC_FULL_RUN_WAIT=0 land gate 1)"'
+touch "$T/free"; wait
 check "failing checks send it back" 'grep -q "^checks: .*test" <<<"$(land gate 1)"'
 app rm -q broken; app commit -qm unbreak; app push -q origin main
+pr 40; start 40 >/dev/null; reviewed 40; found </dev/null | round 40 >/dev/null; land sync 40 >/dev/null; git -C "$(wt 40)" push -q origin HEAD:b40
+git -C "$(wt 40)" update-ref refs/sdlc-deps/b40 "$(git -C "$(wt 40)" rev-parse origin/main)"; git -C "$(wt 40)" checkout -q --detach origin/main
+check "a sorting of failed tests that died on the base has to be cleaned up first" 'grep -q "^sync: the dependencies" <<<"$(land gate 40)" && [ "$(git -C "$(wt 40)" symbolic-ref --short HEAD)" = b40 ]'
+check "which sync does" 'land sync 40 >/dev/null && ! git -C "$(wt 40)" rev-parse -q --verify refs/sdlc-deps/b40 >/dev/null && grep -q "^ready " <<<"$(land gate 40)"'
 pr 6; start 6 >/dev/null; reviewed 6; found </dev/null | round 6 >/dev/null
 echo theirs > "$T/app/f6"; app add -A; app commit -qm clash; app push -q origin main
 check "a conflict names the files and stays open to be resolved" 'grep -q "^conflict: f6" <<<"$(land sync 6)" && grep -q "^conflict: f6" <<<"$(land sync 6)" && [ "$(start 6 | jq -r .next)" = conflict ]'

@@ -205,6 +205,99 @@ check "no targets from a repo-less ledger gates nothing" 'add --ledger loose2 --
 check "repo match ignores case" '! bash $ASKS check push Example-Org/Demo-App@main >/dev/null'
 check "explicit target in another repo still gates there" 'add <<<"{\"words\":\"never push other main\",\"kind\":\"prohibition\",\"actions\":[\"push\"],\"targets\":[\"org/other@main\"]}" >/dev/null; ! bash $ASKS check push org/other@main >/dev/null'
 
+echo "# asks.sh settle and the order of the list"
+export main_kit="$SDLC_KIT_HOME" SDLC_KIT_HOME="$T/settlekit"
+export LEDGER="$SDLC_KIT_HOME/asks/repo-example-org_demo-app.json" R1=example-org/demo-app
+mkdir -p "$T/settle"
+cat > "$T/settle/gh" <<'EOF'
+#!/usr/bin/env bash
+echo "$*" >> "$T/settle/log"
+[ -f "$T/settle/$3" ] && cat "$T/settle/$3"
+EOF
+chmod +x "$T/settle/gh"
+ask_for() { jq -cn --arg k "$1" --argjson t "$2" --argjson c "${3:-[]}" '{words: "\($k) \($t)", kind: $k, actions: ["merge"], targets: $t, conditions: $c}' | bash "$ASKS" add >/dev/null; }
+settle() { PATH="$T/settle:$PATH" bash "$ASKS" settle; }
+st() { local id; for id in "$@"; do jq -r --arg id "$id" '.asks[] | select(.id == $id).status' "$LEDGER"; done | sort -u; }
+ids() { grep -oE '^A[0-9]+' | tr '\n' ' '; }
+ask_for approval "[\"$R1#1\",\"$R1#2\"]" '["reviewed"]'
+ask_for approval "[\"$R1#1\",\"$R1#3\"]"
+ask_for approval "[\"$R1#4\"]"
+ask_for approval "[]"
+ask_for approval "[\"$R1\"]"
+ask_for approval "[\"$R1#1\",\"$R1@build\"]"
+ask_for constraint "[\"$R1#1\"]"
+ask_for prohibition "[\"$R1#1\"]"
+ask_for goal "[\"$R1#1\"]"
+order="A7 A8 A1 A2 A3 A4 A5 A6 A9 "
+check "prohibitions and constraints are listed first, in text, JSON and open" '[ "$(bash $ASKS list | ids)" = "$order" ] && [ "$(bash $ASKS list --json | jq -r ".[].id" | ids)" = "$order" ] && [ "$(bash $ASKS open | ids)" = "$order" ]'
+before=$(bash "$ASKS" check merge "$R1#2"); before_code=$?
+limits=$(bash "$ASKS" limits "$R1")
+check "when no PR can be read nothing is settled" '[ -z "$(settle)" ] && [ "$(st A1)" = open ] && [ -s $T/settle/log ]'
+echo MERGED > "$T/settle/1"; echo CLOSED > "$T/settle/2"; echo OPEN > "$T/settle/3"
+out=$(settle)
+check "an approval whose PRs are all merged or closed is settled, and says so" '[ "$out" = "A1 settled [repo-example-org_demo-app]: $R1#1 merged, $R1#2 closed" ] && [ "$(st A1)" = settled ]'
+check "an open PR, one that cannot be read, no target, a repo or a branch keep it open" '[ "$(st A2 A3 A4 A5 A6)" = open ]'
+check "prohibitions, constraints and goals are never settled" '[ "$(st A7 A8 A9)" = open ]'
+check "it leaves the lists" '! bash $ASKS open | grep -q "^A1 " && bash $ASKS list --all | grep -q "  settled: $R1#1 merged"'
+: > "$T/settle/log"
+after=$(PATH="$T/settle:$PATH" bash "$ASKS" check merge "$R1#2"); after_code=$?
+check "settling turns no refusal into a pass" '[ $before_code = 1 ] && [ $after_code = 1 ] && grep -q "unmet: reviewed" <<<"$after" && [ "$(bash $ASKS limits $R1)" = "$limits" ]'
+check "check asks nobody" '[ ! -s $T/settle/log ]'
+cp "$LEDGER" "$T/same"
+check "settling again changes nothing" '[ -z "$(settle)" ] && cmp -s $T/same $LEDGER'
+check "a reopened PR takes evidence again, which opens the ask" 'bash $ASKS meet A1 1 $R1#2 --evidence reviewed >/dev/null && [ "$(st A1)" = open ] && bash $ASKS check merge $R1#2 >/dev/null'
+settle >/dev/null
+check "the user can still withdraw a settled one" '[ "$(st A1)" = settled ] && bash $ASKS withdraw A1 --evidence "drop it" >/dev/null && [ "$(st A1)" = withdrawn ]'
+acting() { jq -cn --argjson a "$1" --arg t "$R1#1" '{words: "Merge #1 and then \($a)", kind: "approval", actions: $a, targets: [$t]}' | bash "$ASKS" add; }
+more=$(acting '["merge","release"]') any=$(acting '["*"]') none=$(acting '[]') pushes=$(acting '["push","merge"]')
+settle >/dev/null
+check "an approval of anything beyond the merge or push outlives its PR" '[ "$(st $more $any $none)" = open ] && [ "$(st $pushes)" = settled ]'
+
+echo "# asks.sh when two write at once"
+mkdir -p "$T/racing"
+cat > "$T/racing/jq" <<'EOF'
+#!/usr/bin/env bash
+PATH=${PATH#"$T/racing:"}
+jq "$@"; code=$?
+case "$*" in *"def over:"*) echo '{"words":"never lose this","kind":"prohibition"}' | bash "$ASKS" add >"$T/racing/id" ;; esac
+exit $code
+EOF
+chmod +x "$T/racing/jq"
+export ASKS
+late=$(acting '["merge"]')
+PATH="$T/racing:$T/settle:$PATH" bash "$ASKS" settle >/dev/null
+check "an ask added while settle works is kept" '[ -s $T/racing/id ] && [ "$(st "$(cat $T/racing/id)")" = open ]'
+check "and the next settle catches up" 'settle | grep -q "^$late settled"'
+count=$(jq '.asks | length' "$LEDGER") writers=()
+for n in 1 2 3 4 5 6 7 8; do ask_for goal "[\"$R1#$n\"]" & writers+=($!); done
+wait "${writers[@]}"
+check "asks added side by side are all kept" '[ "$(jq ".asks | length" $LEDGER)" = $((count + 8)) ]'
+mkdir -p "$T/slow"
+cat > "$T/slow/jq" <<'EOF'
+#!/usr/bin/env bash
+PATH=${PATH#"$T/slow:"}
+case "$*" in *"asks +="*) touch "$T/slow/on"; sleep 2 ;; esac
+exec jq "$@"
+EOF
+chmod +x "$T/slow/jq"
+count=$(jq '.asks | length' "$LEDGER") writers=()
+echo '{"words":"cut off","kind":"goal"}' > "$T/slow/ask"
+(PATH="$T/slow:$PATH"; exec bash "$ASKS" add < "$T/slow/ask" >/dev/null 2>&1) & crashed=$!
+until [ -e "$T/slow/on" ]; do sleep 0.1; done
+disown "$crashed"; kill -9 "$crashed"
+for n in $(seq 30); do ask_for prohibition "[\"$R1#$n\"]" & writers+=($!); done
+wait "${writers[@]}"
+check "thirty asks at once after a writer crashed are all kept" '[ "$(jq ".asks | length" $LEDGER)" = $((count + 30)) ] && [ "$(jq "[.asks[].id] | unique | length" $LEDGER)" = $((count + 30)) ]'
+late=$(acting '["merge"]')
+perl -MFcntl=:flock -e 'open(my $lock, ">>", shift); flock($lock, LOCK_EX); $| = 1; print "held\n"; sleep 120' "$LEDGER.lock" > "$T/holder" & holder=$!
+until [ -s "$T/holder" ]; do sleep 0.1; done; SECONDS=0
+check "settle leaves a ledger someone else is writing" '[ -z "$(settle)" ] && [ "$(st $late)" = open ]'
+check "but a user's ask goes in all the same, and soon" 'held=$(acting "[\"merge\"]") && [ "$(st $held)" = open ] && [ $SECONDS -lt 20 ]'
+disown "$holder"; kill -9 "$holder"
+check "and the turn is free once its holder is killed" 'settle | grep -q "^$late settled"'
+check "Claude Code settles in the background, beside the asks hook" 'jq -e ".hooks.SessionStart[0].hooks | any(.[]; .async == true and (.command | test(\"asks.sh.* settle\")))" $PLUGIN/hooks/hooks.json >/dev/null'
+export SDLC_KIT_HOME="$main_kit"
+
 echo "# merge-gate.sh"
 GATE="$PLUGIN/skills/sdlc/merge-gate.sh" MARK="$PLUGIN/skills/review/reviewed.sh"
 mkdir -p "$T/gatebin"
@@ -445,10 +538,15 @@ rm -f "$T/filecfg/.claude/sdlc.json"
 echo "# preflight.sh commands key and config locations"
 cmds_cfg() { mkdir -p $T/filecfg/.sdlc; echo "$1" > $T/filecfg/.sdlc/config.json; pf "$GB" github "$T/filecfg"; }
 export -f cmds_cfg
-check "valid commands → OK" 'out=$(cmds_cfg "{\"commands\":{\"test\":\"pnpm test\",\"lint\":\"pnpm lint\",\"typecheck\":\"tsc\",\"build\":\"pnpm build\"}}"); [ $? = 0 ] && grep -q "^OK    config .*\.sdlc/config.json" <<<"$out"'
+check "valid commands → OK" 'out=$(cmds_cfg "{\"commands\":{\"test\":\"pnpm test\",\"lint\":\"pnpm lint\",\"typecheck\":\"tsc\",\"build\":\"pnpm build\",\"retest\":\"pnpm test\"}}"); [ $? = 0 ] && grep -q "^OK    config .*\.sdlc/config.json" <<<"$out"'
 check "unknown commands key → FAIL naming commands" 'out=$(cmds_cfg "{\"commands\":{\"deploy\":\"x\"}}"); [ $? = 1 ] && grep -q "^FAIL  .*config.json is invalid.*commands" <<<"$out"'
 check "empty command → FAIL" 'out=$(cmds_cfg "{\"commands\":{\"test\":\"\"}}"); [ $? = 1 ]'
 check "commands as a string → FAIL" 'out=$(cmds_cfg "{\"commands\":\"pnpm test\"}"); [ $? = 1 ]'
+check "worktree.env_files false → OK" 'out=$(cmds_cfg "{\"worktree\":{\"env_files\":false}}"); [ $? = 0 ]'
+check "and prints false, which is what skips the search" '[ "$(bash $CF "$T/filecfg" --repo .worktree.env_files)" = false ] && grep -qF -- "--repo .worktree.env_files\` prints \`false\`" $PLUGIN/skills/implement/modes/worktree.md'
+for bad in "{\"worktree\":false}" "{\"worktree\":{\"env_files\":\"no\"}}" "{\"worktree\":{\"envfiles\":false}}"; do
+  check "$bad → FAIL naming worktree" 'out=$(cmds_cfg "$bad"); [ $? = 1 ] && grep -q "^FAIL  .*worktree only env_files" <<<"$out"'
+done
 check "null config → FAIL" 'out=$(cmds_cfg "null"); [ $? = 1 ] && grep -q "^FAIL  .*config.json is invalid" <<<"$out"'
 check "tracker false → FAIL" 'out=$(cmds_cfg "{\"tracker\":false}"); [ $? = 1 ] && grep -q "^FAIL  .*config.json is invalid" <<<"$out"'
 check "skills false → FAIL" 'out=$(cmds_cfg "{\"skills\":false}"); [ $? = 1 ] && grep -q "^FAIL  .*config.json is invalid" <<<"$out"'
@@ -679,6 +777,7 @@ without `origin/`
 No plan gate
 Step 8 per item
 `deliver` step 3's local checks (test + lint + typecheck)
+add to this branch's own fragment and never edit the changelog itself
 `[KEY] address PR review feedback`
 patch-id.sh <DIR> <base> refresh <KEY>
 Skip the `/deliver` offer; return to the caller
@@ -711,6 +810,7 @@ W2. Create the worktree
 W3. App setup
 skills/implement/setup-deps.sh
 `.worktreeinclude`
+A refused search or copy is a hard stop, never tried another way
 **Sample files**
 docker-compose services: leave them
 Done when every step exits 0.
@@ -745,6 +845,15 @@ check "chain-never-auto keeps the engages grader" '[ -f $EV/chain-never-auto/gra
 check "chain-never-auto asserts no Read of skills/sdlc/chain.md" 'grep -l "tool: Read" $EV/chain-never-auto/graders/*.md | xargs grep -l "skills/sdlc/chain" | xargs grep -qE "^max: 0$"'
 check "chain-never-auto asserts no Skill sdlc-kit:stc-mode" 'grep -l "tool: Skill" $EV/chain-never-auto/graders/*.md | xargs grep -q "sdlc-kit:stc-mode"'
 check "chain-never-auto no longer greps the old stc-mode.md path" '! grep -rqE "skills/stc-mode" $EV/chain-never-auto'
+
+echo "# conflicts with the base branch"
+check "deliver resolves what can stand and stops on what can't" 'sed -n "/^## Unattended/,\$p" $PLUGIN/skills/deliver/SKILL.md | grep "^- Step 2:" | grep -F "then test and review the result" | grep -qF "can'"'"'t both hold"'
+check "check-pr tests and reviews a resolved conflict before the push" 'grep -F "Conflicts → resolve" $PLUGIN/skills/check-pr/SKILL.md | grep -qF "before the push run \`deliver\` steps 3 to 4c"'
+
+echo "# cases to try"
+check "the Spec reviewer and the expediter try the same list" '[ -z "$(cd $PLUGIN && grep -LF "\${CLAUDE_PLUGIN_ROOT}/skills/review/cases.md" skills/implement/SKILL.md agents/expo.md .claude-plugin/agents/expo.md)" ]'
+printf '%s\n' "**Two of the same:**" "**A different order:**" "**None:**" "**Already finished:**" "**Half-typed text:**" > "$T/fx.cases"
+check "it names the five cases" 'phrases_in $PLUGIN/skills/review/cases.md $T/fx.cases'
 
 echo "# markdown links and dispatch order"
 LK="$PLUGIN/skills/sdlc/links.py"

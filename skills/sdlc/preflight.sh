@@ -26,9 +26,10 @@ while IFS= read -r config; do
   jq -e 'type == "object"
     and (.tracker == null or (.tracker | type == "string" and (ascii_downcase | IN("jira","linear","github","sous","file"))))
     and ((.github.project // "o/1") | type == "string" and test("^[^/]+/[0-9]+$"))
+    and (.worktree == null or (.worktree | type == "object" and all(to_entries[]; .key == "env_files" and (.value | type == "boolean"))))
     and (.skills == null or (.skills | type == "object" and all(to_entries[]; (.key | IN("plan","tdd","pr","review")) and (.value | type == "string" and length > 0))))
-    and (.commands == null or (.commands | type == "object" and all(to_entries[]; (.key | IN("test","lint","typecheck","build")) and (.value | type == "string" and length > 0))))' "$config" >/dev/null 2>&1 \
-    && ok "config $config" || die "$config is invalid" "valid JSON with tracker one of jira, linear, github, sous, file; github.project as owner/number; skills only plan, tdd, pr, review, each a non-empty skill name or builtin; commands only test, lint, typecheck, build, each a non-empty command"
+    and (.commands == null or (.commands | type == "object" and all(to_entries[]; (.key | IN("test","lint","typecheck","build","retest")) and (.value | type == "string" and length > 0))))' "$config" >/dev/null 2>&1 \
+    && ok "config $config" || die "$config is invalid" "valid JSON with tracker one of jira, linear, github, sous, file; github.project as owner/number; worktree only env_files, true or false; skills only plan, tdd, pr, review, each a non-empty skill name or builtin; commands only test, lint, typecheck, build, retest, each a non-empty command"
 done < <(bash "$(dirname "$0")/config.sh" files "${top:-$dir}")
 read -r tracker tracker_source < <(bash "$(dirname "$0")/tracker.sh" --source "$dir" "${2:-}")
 info "tracker: $tracker ($tracker_source)"

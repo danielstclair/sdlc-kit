@@ -23,8 +23,44 @@ look_again_instead() {
   jq '.verdict = "detail" | .why = "the look before this one wanted to split it"' "$path" > "$path.tmp" && mv "$path.tmp" "$path"
 }
 
+criteria() {
+  tr -d '\r' | awk '
+    /^[[:space:]]*```/ { fenced = !fenced }
+    !fenced && /^#+ / { level = index($0, " ") - 1; if (inside && level <= own) inside = 0 }
+    !inside && !fenced && tolower($0) ~ /^[#* ]*acceptance criteria[:* ]*$/ { inside = 1; own = ($0 ~ /^#/) ? level : 7; next }
+    inside { print }' | sed -E 's/\*\*//g; s/^[[:space:]#>*+-]*//; s/^[0-9]+[.)][[:space:]]+//; s/^\[[ xX]\][[:space:]]*//; s/^AC-?[0-9]+[^[:alnum:]]*//; s/[[:space:]]+/ /g; s/[ .]+$//' \
+    | tr '[:upper:]' '[:lower:]' | grep . | sort -u
+}
+
+short_list() { head -5 | cut -c1-160 | paste -sd';' - | sed 's/;/; /g'; }
+
+changed_criteria() {
+  local before after lost added part
+  before=$(without_section /dev/null | criteria)
+  after=$(for part in "$1"/*.md; do criteria < "$part"; done | sort -u)
+  [ -n "$before" ] || { echo "The ticket has no Acceptance criteria section to compare the parts with. The parts ask for: $(short_list <<<"$after")"; return; }
+  lost=$(comm -23 <(echo "$before") <(echo "$after")) added=$(comm -13 <(echo "$before") <(echo "$after"))
+  [ -z "$lost" ] || echo "Left out or reworded: $(short_list <<<"$lost")."
+  [ -z "$added" ] || echo "New: $(short_list <<<"$added")."
+}
+
+plan_approved() {
+  local path sum
+  path="$(scope_path "$1" "$(dir_of "$1")").json"
+  [ "$(verdict_of "$1")" = detail ] && sum=$(jq -er '.asked_split // empty' "$path") || return 1
+  jq -es --arg k "$1" --arg d "$(dir_of "$1")" --arg sum "$sum" --argjson at "$(jq .at "$path")" \
+    'map(select(.key == $k and .dir == $d and .from == "user" and .at > $at)) | last.text // "" | test("^\\s*yes[\\s,:]+\($sum)[\\s.!]*$"; "i")' "$H/messages.jsonl" >/dev/null
+}
+
+file_as_planned() {
+  local path
+  path="$(scope_path "$1" "$(dir_of "$1")").json"
+  jq '.verdict = "split" | .at = now | .asked_split = null' "$path" > "$path.tmp" && mv "$path.tmp" "$path"
+  answered "$1"
+}
+
 plan_split() {
-  local key=$1 dir=$2 deep=$3 verdict=$4 parts why='' count body n titles=''
+  local key=$1 dir=$2 deep=$3 verdict=$4 parts why='' count body n titles='' change='' sum=''
   parts=$(parts_dir "$key" "$dir")
   rm -rf "${parts:?}"
   mkdir -p "$parts"
@@ -34,9 +70,15 @@ plan_split() {
   elif [[ $key != GH-* ]]; then why="only GitHub tickets are split by the factory"
   elif [ "$count" -lt 2 ] || [ "$count" -gt $PARTS_MAX ]; then why="it would take $count parts, and the factory files 2 to $PARTS_MAX"
   elif ! body=$(gh issue view "${key#GH-}" --repo "$(origin_repo "$dir")" --json body --jq .body 2>/dev/null); then why="the issue could not be read"
-  elif grep -qF "$PART" <<<"$body"; then why="it is itself a part of a bigger ticket"; fi
+  elif grep -qF "$PART" <<<"$body"; then why="it is itself a part of a bigger ticket"
+  else
+    change=$(changed_criteria "$parts" <<<"$body" | paste -sd' ' -)
+    sum=$({ echo "$change"; cat "$parts"/*.md; } | cksum | cut -d' ' -f1)
+    [ -z "$change" ] || why="the parts do not ask for exactly what the ticket does"
+  fi
   for ((n = 1; n <= count; n++)); do titles+=" $n. $(head -1 "$parts/$n.md")"; done
-  jq -c --arg why "$why" --arg titles "$titles" '.questions = ["Too big for one PR." + (if $titles == "" then " How should it be split?" else " Proposed parts:" + $titles end)]
+  jq -c --arg why "$why" --arg titles "$titles" --arg change "$change" --arg sum "$sum" '.questions = ["Too big for one PR." + (if $titles == "" then " How should it be split?" else " Proposed parts:" + $titles end) + (if $change == "" then "" else " " + $change + " Is that right? To have exactly these parts filed, answer \"yes " + $sum + "\"; any other answer has it planned again." end)]
+      | (if $change == "" then . else .asked_split = $sum end)
       | if $why == "" then . else .verdict = "detail" | .why = "too big for one PR, and not split: " + $why end' <<<"$verdict"
 }
 

@@ -3,12 +3,14 @@
 #                                                        column, by the board's Priority, then oldest; draft cards there go to stderr
 #                                                        (`unlabelled`: the ones without <label>, no drafts)
 #   board.sh <repo dir> move <GH-n> start|review|done  → moves the issue's card, only ever forward, and prints where it is
+#   board.sh <repo dir> add <issue url|GH-n|n>         → puts this repo's issue on the board, in Backlog or else the ready column when
+#                                                        the board gives it no column itself; a card already there stays where it is
 #   The board is `github.project` ("owner/number") in the repo's sdlc config (config.sh); the ready column is `github.ready`
 #   (a name, or a list of names), else Todo, To Do or Ready. No board configured: prints "no board", exit 0.
 set -uo pipefail
 . "$(dirname "$0")/lib.sh"
 
-usage() { echo "usage: board.sh <repo dir> ready <label> [unlabelled] | move <GH-n> start|review|done" >&2; exit 2; }
+usage() { echo "usage: board.sh <repo dir> ready <label> [unlabelled] | move <GH-n> start|review|done | add <issue url|GH-n|n>" >&2; exit 2; }
 fail() { echo "board.sh: $1" >&2; exit 1; }
 
 [ $# -ge 3 ] || usage
@@ -37,10 +39,33 @@ items() {
   echo "$out"
 }
 
+card_of() {
+  local card
+  # shellcheck disable=SC2016
+  card=$(gh api graphql -f o="${repo%/*}" -f r="${repo#*/}" -F n="$1" \
+    -f query='query($o:String!,$r:String!,$n:Int!){repository(owner:$o,name:$r){issue(number:$n){projectItems(first:50){nodes{project{number owner{... on User{login} ... on Organization{login}}} status:fieldValueByName(name:"Status"){... on ProjectV2ItemFieldSingleSelectValue{name}}}}}}}' 2>&1) \
+    && jq -e .data.repository.issue >/dev/null 2>&1 <<<"$card" || fail "cannot read $repo#$1: $card"
+  jq -c --arg o "$owner" --argjson b "$board" 'first(.data.repository.issue.projectItems.nodes[]
+    | select(.project.number == $b and (.project.owner.login | ascii_downcase) == ($o | ascii_downcase))) // empty' <<<"$card"
+}
+
+place() {
+  local out
+  out=$(gh project item-edit "$board" --owner "$owner" --url "https://github.com/$repo/issues/$1" --field Status --value "$2" 2>&1) \
+    || fail "cannot move GH-$1 to $2: $out"
+  echo "GH-$1 is in $2"
+}
+
+ready_columns() {
+  local ready
+  ready=$(setting '[.github.ready // empty] | flatten | map(select(. != "") | ascii_downcase)')
+  [ "$ready" != "[]" ] || ready=$(jq -nc --arg c "$(column 'IN("todo", "ready")')" '[$c | select(. != "") | ascii_downcase]')
+  echo "$ready"
+}
+
 case "$action" in
   ready)
-    ready=$(setting '[.github.ready // empty] | flatten | map(select(. != "") | ascii_downcase)')
-    [ "$ready" != "[]" ] || ready=$(jq -nc --arg c "$(column 'IN("todo", "ready")')" '[$c | select(. != "") | ascii_downcase]')
+    ready=$(ready_columns)
     [ "$ready" != "[]" ] || fail "project $project has no Todo or Ready column; name it in github.ready"
     without=
     [ "${4:-}" != unlabelled ] || without=-
@@ -64,12 +89,7 @@ case "$action" in
       done) target=$(column 'IN("done", "completed", "complete", "closed")') ;;
       *) usage ;;
     esac
-    # shellcheck disable=SC2016
-    card=$(gh api graphql -f o="${repo%/*}" -f r="${repo#*/}" -F n="$n" \
-      -f query='query($o:String!,$r:String!,$n:Int!){repository(owner:$o,name:$r){issue(number:$n){projectItems(first:50){nodes{project{number owner{... on User{login} ... on Organization{login}}} status:fieldValueByName(name:"Status"){... on ProjectV2ItemFieldSingleSelectValue{name}}}}}}}' 2>&1) \
-      && jq -e .data.repository.issue >/dev/null 2>&1 <<<"$card" || fail "cannot read $repo#$n: $card"
-    card=$(jq -c --arg o "$owner" --argjson b "$board" 'first(.data.repository.issue.projectItems.nodes[]
-      | select(.project.number == $b and (.project.owner.login | ascii_downcase) == ($o | ascii_downcase))) // empty' <<<"$card")
+    card=$(card_of "$n") || exit 1
     [ -n "$card" ] || { echo "$3 is not on project $project"; exit 0; }
     now=$(jq -r '.status.name // empty' <<<"$card")
     [ -n "$target" ] || { echo "$3 stays in ${now:-no column}: no column for $4"; exit 0; }
@@ -77,9 +97,24 @@ case "$action" in
       echo "$3 is in $now"
       exit 0
     fi
-    out=$(gh project item-edit "$board" --owner "$owner" --url "https://github.com/$repo/issues/$n" --field Status --value "$target" 2>&1) \
-      || fail "cannot move $3 to $target: $out"
-    echo "$3 is in $target"
+    place "$n" "$target"
+    ;;
+  add)
+    url="https://github.com/$repo/issues/"
+    n=${3#GH-} n=${n#\#}
+    [[ $n != http* ]] || { grep -qiE "^${url//./[.]}[0-9]+/?(#.*)?$" <<<"$n" || fail "$3 is not an issue of $repo"; n=${n%%#*} n=${n%/} n=${n##*/}; }
+    [[ $n =~ ^[0-9]+$ ]] || usage
+    card=$(card_of "$n") || exit 1
+    if [ -z "$card" ]; then
+      out=$(gh project item-add "$board" --owner "$owner" --url "$url$n" 2>&1) || fail "cannot add GH-$n to project $project: $out"
+      card=$(card_of "$n") || exit 1
+    fi
+    now=$(jq -r '.status.name // empty' <<<"$card")
+    [ -z "$now" ] || { echo "GH-$n is in $now"; exit 0; }
+    target=$(column 'IN("backlog")')
+    [ -n "$target" ] || target=$(jq -r --argjson ready "$(ready_columns)" 'first(.fields[] | select(.name == "Status") | .options[].name | select(ascii_downcase == $ready[0])) // empty' <<<"$fields")
+    [ -n "$target" ] || { echo "GH-$n is on project $project, in no column"; exit 0; }
+    place "$n" "$target"
     ;;
   *) usage ;;
 esac

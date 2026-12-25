@@ -34,12 +34,17 @@ merges_or_starts_ci() {
   LC_ALL=C grep -E "$CHANGED_BY_WRITES" <<<"$calls" | LC_ALL=C grep -vE "$READS" | LC_ALL=C grep -qE "$WRITES"
 }
 
-session_runs() {
+armed_runs() {
   local marker run
   for marker in "$G"/factory-*.run; do
     run=${marker##*/factory-}; run=${run%.run}
-    [ -f "$marker" ] && [ -f "$G/$run.switch" ] && [ "$(sed -n 2p "$marker")" = "$session" ] && echo "$run"
+    [ -f "$marker" ] && [ "$(sed -n 2p "$marker")" = "$session" ] && echo "$run"
   done
+}
+
+session_runs() {
+  local run
+  for run in $(armed_runs); do [ ! -f "$G/$run.switch" ] || echo "$run"; done
 }
 
 stop_run() {
@@ -47,9 +52,16 @@ stop_run() {
   decide deny "$2" "$3"
 }
 
+worktree_of() {
+  git -C "$(home_of "$1")" worktree list --porcelain 2>/dev/null | awk -v ref="branch refs/heads/$1" '/^worktree / { path = substr($0, 10) } $0 == ref { print path }'
+}
+
 refuse_form() {
+  local run=${1:-} tree=''
+  [ -z "$run" ] || tree=$(worktree_of "$run")
+  [ -z "$tree" ] || tree=$(printf %q "$tree")
   mark=''
-  decide deny "a push that is not in a plain form for the run's own branch" "Not a hard stop: run it once more in a Bash call of its own as: git -C <absolute worktree path> push -u origin HEAD. Never push anything else; when the ticket needs another push, hard-stop and name it under 'Needs you' in the report."
+  decide deny "a push that is not in a plain form for the run's own branch" "Not a hard stop: push with only this, in a Bash call of its own: \`git -C ${tree:-<absolute worktree path>} push -u origin HEAD\`. Never push anything else; when the ticket needs another push, hard-stop and name it under 'Needs you' in the report."
 }
 
 ask_about() {
@@ -116,16 +128,17 @@ pushed_from() {
 }
 
 judge_push() {
-  local from args repo run here=''
+  local from args repo run here='' checked_out=''
   from=$(pushed_from "$1") args=$(push_args "$1")
   [ -d "$from" ] && ! matches "$ELSEWHERE" "$words" || refuse_form
   repo=$(repo_of "$from")
   for run in $runs; do
     [ "$(repo_of "$(home_of "$run")")" = "$repo" ] || continue
     if pushes_to "$args" "$run" "$from"; then own_branch_allowed "$run" push; return; fi
-    ! grep -qx "$run" <<<"$bound" || here=$run
+    ! grep -qx "$run" <<<"$bound" || here=1
+    [ "$(branch_of "$from" HEAD)" != "$run" ] || checked_out=$run
   done
-  [ -z "$here" ] || refuse_form
+  [ -z "$here" ] || refuse_form "$checked_out"
 }
 
 hold_pr_create() {

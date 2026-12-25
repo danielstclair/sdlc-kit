@@ -33,7 +33,8 @@ take_back() { bash "$ASKS" unmeet "$(field ask)" "$CONDITION" "$repo#$n" --dir "
 stop() { take_back; update --arg why "$1" '.stop = $why'; echo "stop: $1"; exit 3; }
 refuse() { echo "stop: $1"; exit 3; }
 head_of() { git -C "$dir" rev-parse HEAD; }
-clean_tree() { [ -z "$(git -C "$dir" status --porcelain -- ':(top,exclude).sdlc' ':(top,exclude).prove-it' ':(top,exclude)node_modules.relink')" ]; }
+clean_tree() { [ -z "$(uncommitted "$dir")" ]; }
+blocking() { uncommitted "$dir" | cut -c4- | awk 'NR <= 10 { list = list (NR > 1 ? ", " : "") $0 } END { print list (NR > 10 ? " and " NR - 10 " more" : "") }'; }
 pr_view() { gh pr view "$n" --repo "$repo" --json state,headRefName,baseRefName,headRefOid,isCrossRepository; }
 
 send_back() {
@@ -58,6 +59,7 @@ look_again() {
   [ "$state_now" != MERGED ] || fail "merged: run land.sh finish $n"
   [ "$state_now" = OPEN ] || stop "the PR was closed"
   ask_open || stop "the ask to merge it was withdrawn"
+  (. "$PLUGIN_ROOT/skills/sdlc/factory/recheck.sh"; ! deps_unsettled "$dir" "$(field branch)" || back_on_branch "$dir" "$(field branch)" "$(field base)")
   [ "$(git -C "$dir" rev-parse --abbrev-ref HEAD)" = "$(field branch)" ] || refuse "$dir is no longer on $(field branch)"
   bash "$ASKS" check push "$repo@$(field branch)" --dir "$dir" >/dev/null || stop "the user's asks do not allow a push to $(field branch)"
   git -C "$dir" fetch -q origin || send_back "retry: cannot fetch origin"
@@ -65,7 +67,7 @@ look_again() {
   pr_head=$(jq -r .headRefOid <<<"$view")
   git -C "$dir" cat-file -e "$pr_head" || send_back "retry: cannot fetch ${pr_head:0:7}"
   if [ "$(head_of)" != "$pr_head" ] && git -C "$dir" merge-base --is-ancestor HEAD "$pr_head"; then
-    git -C "$dir" merge -q --ff-only "$pr_head" >&2 || refuse "uncommitted files in $dir are in the way of the PR's new commits"
+    git -C "$dir" merge -q --ff-only "$pr_head" >&2 || refuse "uncommitted files in $dir are in the way of the PR's new commits: $(blocking)"
   fi
   git -C "$dir" merge-base --is-ancestor "$pr_head" HEAD || stop "$dir and the PR each have commits the other lacks"
 }
@@ -143,11 +145,11 @@ start() {
   deps=${deps:-$(head_of)}
   key=$(branch_key "$dir")
   [ -z "$key" ] || [ -z "$(repo_marker "$dir" "factory-$key.run")" ] || refuse_start "a live factory run owns $branch"
-  clean_tree || { [ "$made" = true ] && merging; } || refuse_start "uncommitted files in $dir"
+  clean_tree || { [ "$made" = true ] && merging; } || refuse_start "uncommitted files in $dir: $(blocking)"
   [ "$(head_of)" = "$pr_head" ] || git -C "$dir" merge -q --ff-only "$pr_head" >&2
   git -C "$dir" merge-base --is-ancestor "$pr_head" HEAD && { [ "$(head_of)" = "$pr_head" ] || { [ -n "$known" ] && [ "$made" = true ] && [ -z "$(field starting)" ]; }; } || refuse_start "$dir has commits that are not on the PR"
-  ask=$(bash "$ASKS" list --json --dir "$dir" | jq -r --arg t "$repo#$n" --arg c "$CONDITION" \
-    '[.[] | select(.status == "open" and .targets == [$t] and any(.conditions[]; .text == $c)).id] | last // empty')
+  ask=$(bash "$ASKS" list --all --json --dir "$dir" | jq -r --arg t "$repo#$n" --arg c "$CONDITION" \
+    '[.[] | select((.status | IN("open", "settled")) and .targets == [$t] and any(.conditions[]; .text == $c)).id] | last // empty')
   [ -n "$ask" ] || ask=$(jq -cn --arg w "$words" --arg t "$repo#$n" --arg c "$CONDITION" \
     '{words: $w, kind: "approval", actions: ["merge"], targets: [$t], conditions: [$c]}' | bash "$ASKS" add --dir "$dir") || refuse_start "cannot record the ask"
   jq -n --arg n "$n" --arg ask "$ask" --arg dir "$dir" --arg main "$main" --arg branch "$branch" --arg base "$base" --arg deps "$deps" --argjson made "$made" --argjson new "$new" \
@@ -211,7 +213,7 @@ sync() {
     conflicts=$(git -C "$dir" diff --name-only --diff-filter=U | paste -sd' ' -)
     send_back "conflict: ${conflicts:-$out}"
   fi
-  out=$(. "$PLUGIN_ROOT/skills/sdlc/factory/recheck.sh"; refresh_deps "$dir" "$(field deps)" 2>&1) \
+  out=$(. "$PLUGIN_ROOT/skills/sdlc/factory/recheck.sh"; settle_deps "$dir" "$(field branch)" "$(field deps)" 2>&1) \
     || send_back "checks: dependencies do not install with the latest $base: $(tail -3 <<<"$out" | paste -sd' ' -)"
   update --arg h "$(head_of)" '.deps = $h'
   echo "synced $(head_of)"
@@ -220,16 +222,16 @@ sync() {
 gate() {
   local base head out latest
   look_again
-  clean_tree || refuse "uncommitted files in $dir"
+  clean_tree || refuse "uncommitted files in $dir: $(blocking)"
   pushed
   base=$(field base) head=$(head_of)
   git -C "$dir" merge-base --is-ancestor "origin/$base" HEAD || send_back "sync: $base has moved"
   [ -n "$(field clean)" ] || fail "review: no clean round yet"
   out=$(bash "$REVIEWED" check "$repo" "$n" "$head" "$(git -C "$dir" merge-base "origin/$base" HEAD)" "$(bash "$REVIEWED" patch "$repo" "$n")")
   [[ $out == *" $(field clean) high:0" ]] || send_back "review: the clean round does not cover ${head:0:7}"
-  [ "$(field deps)" = "$head" ] || send_back "sync: the dependencies of ${head:0:7} are not installed yet"
+  [ "$(field deps)" = "$head" ] && ! git -C "$dir" rev-parse -q --verify "refs/sdlc-deps/$(field branch)" >/dev/null || send_back "sync: the dependencies of ${head:0:7} are not installed yet"
   latest=$(git -C "$dir" rev-parse "origin/$base")
-  bash "$CHECKS" status "$head" "$latest" >/dev/null || out=$(bash "$CHECKS" run "$dir" "$base" 2>&1) || send_back "checks: $out"
+  bash "$CHECKS" status "$head" "$latest" >/dev/null || out=$(bash "$CHECKS" run "$dir" "$base" 2>&1) || { [ $? != 75 ] || send_back "retry: $out"; send_back "checks: $out"; }
   case "$(bash "$PLUGIN_ROOT/skills/check-pr/ci.sh" wait "$repo" "$n" "$head")" in pass|none) ;; *) send_back "ci: GitHub's checks are not green at ${head:0:7}" ;; esac
   bash "$ASKS" meet "$(field ask)" "$CONDITION" "$repo#$n" --dir "$dir" --sha "$head" \
     --evidence "land: round $(field round) was clean and the repo's own checks pass at ${head:0:7}" >&2 || refuse "the ask cannot be met"

@@ -355,6 +355,7 @@ echo dish > "$WT/plate.txt"
 git -C "$WT" add plate.txt && git -C "$WT" -c user.name=t -c user.email=t@t commit -q -m plate
 check "pass refuses a report without AT-THE-PASS" '! echo "done" | bash $RUN pass A-2 >/dev/null'
 out=$(printf 'AT-THE-PASS: {"key":"A-2","pr":"https://github.com/org/a/pull/8","wt":"%s","base":"main"}\n' "$WT" | bash "$RUN" pass A-2)
+check "pass records the files the PR changes" '[ "$(jq -c .files $SDLC_FACTORY_HOME/runs/A-2.json)" = "$(git -C "$WT" diff --name-only origin/main...HEAD | jq -Rnc "[inputs] | unique")" ] && jq -e ".files != []" $SDLC_FACTORY_HOME/runs/A-2.json >/dev/null'
 check "pass prints ticket, diff and wt for the expediter" 'grep -q "^diff: .*/expo/A-2.diff$" <<<"$out" && grep -q "^wt: $WT$" <<<"$out"'
 check "pass writes the PR diff" 'grep -q "+dish" $SDLC_FACTORY_HOME/expo/A-2.diff'
 check "pass falls back when the ticket is unavailable" 'grep -q "unavailable" $SDLC_FACTORY_HOME/expo/A-2.ticket.md'
@@ -375,6 +376,9 @@ rm -r "$A/.sdlc"
 out=$(printf 'Two issues.\nEXPO: {"findings":[{"item":"plate.txt:1 — cold","kind":"defect","why":"w","fix":"f"},{"item":"AC2 untested","kind":"order","why":"w","fix":"f"}]}\n' | bash "$RUN" expo A-2)
 check "expo stores findings and moves to fixing-review" '[ "$out" = "A-2 expo: 2 findings" ] && [ "$(stage A-2)" = fixing-review ] && [ "$(run A-2 expo.findings)" = 2 ]'
 check "expo-take hands findings over once" '[ "$(bash $RUN expo-take A-2 | jq length)" = 2 ] && [ "$(bash $RUN expo-take A-2)" = "[]" ]'
+out=$(echo 'EXPO: {"findings":[],"sensitive":[],"error":"grep for the callers of plate() failed twice: AC2 unchecked"}' | bash "$RUN" expo A-2)
+check "a search the expediter could not run is not a clean result" 'grep -q "0 findings (grep for the callers of plate() failed twice: AC2 unchecked)" <<<"$out" && run A-2 expo.error | grep -q "AC2 unchecked"'
+check "and expo.md tells it to say so" 'grep -qF "is not \"no match\"" $PLUGIN/agents/expo.md'
 out=$(echo "lost my place" | bash "$RUN" expo A-2)
 check "expo without an EXPO line → 0 findings, error noted" 'grep -q "A-2 expo: 0 findings (expediter ended" <<<"$out"'
 check "pass stores the diff's patch-id" '[ "$(cat $SDLC_FACTORY_HOME/expo/A-2.patch)" = "$(bash $PLUGIN/skills/sdlc/patch-id.sh $WT main)" ]'

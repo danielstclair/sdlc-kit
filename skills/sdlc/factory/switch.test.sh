@@ -240,7 +240,7 @@ check "parked tickets resume" '[ "$(f claim --factory | claimed)" = "POT-10 POT-
 check "off drains while runs are live, and settle waits" 'f off | grep -q "finishing POT-10 POT-9" && ! f settle >/dev/null && [ -f $G/POT-10.unattended ]'
 check "on while draining takes work again" 'f on "$T/files" >/dev/null && [ "$(cat $H/mode)" = on ]'
 check "off now removes the session, parks its runs and leaves nothing armed" 'f off now | grep -q "factory off" && grep -q "^rm abc12345" $T/claude.log && [ "$(stage POT-10)" = queued ] && [ -z "$(ls $G)" ] && [ ! -f $H/mode ]'
-check "off when off" '[ "$(f off)" = "factory is off" ]'
+check "off when off" '[ "$(f off | head -1)" = "factory is off" ]'
 
 echo "# merge setting"
 f on "$T/files" >/dev/null
@@ -344,7 +344,65 @@ check "a guard that cannot read the command denies the label" 'g "gh issue edit 
 rm "$T/bin/awk"
 check "a label flag on its own line is caught" 'g "gh issue edit 1 \\
   --add-label factory-ready" "$T/pots" chef-1 | grep -q "\"deny\""'
-check "a run cannot switch the factory or merging on, but can settle" 'g "bash $RUN on" "$T/pots" chef-1 | grep -q "\"deny\"" && g "bash $RUN automerge on" "$T/pots" chef-1 | grep -q "\"deny\"" && [ -z "$(g "bash $RUN settle" "$T/pots" chef-1)" ]'
+check "a run cannot switch the factory or merging on, but can settle" 'g "bash $RUN on" "$T/pots" chef-1 | grep -q "\"deny\"" && g "bash $RUN automerge on" "$T/pots" chef-1 | grep -q "\"deny\"" && g "bash $RUN decide on" "$T/pots" chef-1 | grep -q "\"deny\"" && [ -z "$(g "bash $RUN decide" "$T/pots" chef-1)" ] && [ -z "$(g "bash $RUN settle" "$T/pots" chef-1)" ]'
+
+F="$PLUGIN/skills/sdlc/factory"
+cat > "$T/on" <<EOF
+cd $F && bash run.sh decide on
+cd $F; ./run.sh on $T/pots
+bash $RUN "decide" on
+bash "$RUN" 'on'
+bash "$RUN" on && git commit -m "Switch it on"
+bash \$RUN decide on; gh pr view 1
+export H="$H"; cat x > "\${H}/mode"
+R=$RUN; bash \$R automerge on
+echo ok && (cd $F && bash "run.sh" triage "on" $T/pots)
+touch $H/decide
+touch ~/.claude/sdlc-factory/automerge
+if true; then touch "\$HOME/.claude/sdlc-factory/decide"; fi
+touch "\${SDLC_FACTORY_HOME:-\$HOME/.claude/sdlc-factory}/decide"
+H=~/.claude/sdlc-factory; touch \$H/decide
+cd ~/.claude/sdlc-factory && touch decide
+: > $H/automerge
+echo on>$H/mode
+echo $T/pots >> "$H/triage"
+echo $T/pots | tee -a $H/watch
+cp /dev/null $H/decide 2>/dev/null
+sed -i '' s/off/on/ $H/mode
+bash -c "touch $H/decide"
+EOF
+cat > "$T/fine" <<EOF
+bash $RUN decide off
+bash $RUN decide
+bash $RUN away on
+cd $F && bash run.sh status
+cat $H/mode
+sed --quiet 1p $H/watch
+cat $H/decide 2>/dev/null
+[ -f $H/automerge ] && echo merges
+grep -n touch $H/watch
+cp $H/watch $T/copy
+cat $H/triage > $T/copy
+rm -f $H/decide
+bash $PLUGIN/skills/sdlc/chain/run.sh on slug $T/pots
+touch decide src/watch
+cd services/factory && ./run.sh on
+cat ~/.claude/sdlc-factory/queue > \$TMP/mode
+cat $H/queue > "\$TMP/watch"
+touch ~/Development/sdlc-factory/decide
+git commit -m "Say what \$RUN decide on does"
+git add . && git commit -m "Say what bash $RUN decide on does"
+gh pr create --title x --body "Type bash $RUN triage on yourself"
+echo x > mode
+git commit -m "Say how run.sh decide on works, and touch ~/.claude/sdlc-factory/decide"
+EOF
+while IFS= read -r cmd; do check "a run cannot: $cmd" 'g "$cmd" "$T/pots" chef-1 | grep -q "\"deny\""'; done < "$T/on"
+while IFS= read -r cmd; do check "a run still can: $cmd" '[ -z "$(g "$cmd" "$T/pots" chef-1)" ]'; done < "$T/fine"
+check "a run still can describe it at length" '[ -z "$(g "$(printf "gh pr create --title x --body \"\$(cat <<%bEOF%b\nThe user types bash $RUN decide on\nEOF\n)\"" "\x27" "\x27")" "$T/pots" chef-1)" ]'
+check "nor from a directory of its own choosing" 'g "touch decide" "$H" chef-1 | grep -q "\"deny\"" && g "bash run.sh on" "$F" chef-1 | grep -q "\"deny\""'
+writes() { jq -cn --arg p "$1" --arg s "$2" '{tool_name:"Write",tool_input:{file_path:$p},cwd:"/",session_id:$s}' | bash "$PLUGIN/skills/sdlc/guard.sh"; }
+check "nor with the Write tool" 'writes "$H/decide" chef-1 | grep -q "\"deny\"" && [ -z "$(writes "$T/decide" chef-1)" ]'
+check "the user's own session can" '[ -z "$(g "cd $F && bash run.sh decide on" "$T" mine)" ] && [ -z "$(writes "$H/decide" mine)" ]'
 
 echo
 [ "$fails" -eq 0 ] && echo "all passed" || echo "$fails failed"

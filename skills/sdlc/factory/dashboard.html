@@ -45,8 +45,8 @@
   .count span { color: var(--muted); font-size: 12px; }
   .count.ready b { color: var(--ready); } .count.needs b { color: var(--warn); } .count.bad b { color: var(--bad); }
   .count.live b { color: var(--accent); }
-  #banner { display: none; margin-bottom: 16px; padding: 10px 14px; border-radius: 10px; background: var(--warn-bg); color: var(--warn); }
-  #banner.show { display: block; }
+  #banner, #notice { display: none; margin-bottom: 16px; padding: 10px 14px; border-radius: 10px; background: var(--warn-bg); color: var(--warn); }
+  #banner.show, #notice.show { display: block; }
   #chef:not(:empty) { margin-bottom: 14px; }
   .grid { display: grid; gap: 14px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 480px), 1fr)); }
   .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 16px 18px; box-shadow: var(--shadow);
@@ -111,6 +111,7 @@
   </header>
   <div class="counts" id="counts"></div>
   <div id="banner"></div>
+  <div id="notice" role="status"></div>
   <div id="chef"></div>
   <div class="grid" id="grid"></div>
   <details id="history"><summary></summary><table><thead><tr><th>Ticket</th><th>Repo</th><th>Batch</th><th>Result</th><th>PR</th></tr></thead><tbody></tbody></table></details>
@@ -236,6 +237,8 @@ function render(s) {
   const live = tickets.filter(t => !TERMINAL.has(t.stage) && t.stage !== 'queued').length;
   $('pulse').className = `pulse ${s.runner ? 'on' : ''}`;
   $('sub').textContent = `${s.runner ? `Runner live · ${live}/${s.max} slots busy` : 'Runner idle'}${s.mode && s.mode !== 'off' ? ` · factory ${s.mode}` : ''}${s.away ? ' · away mode' : ''} · updated ${new Date().toLocaleTimeString()}`;
+  $('notice').textContent = s.notice || '';
+  $('notice').classList.toggle('show', !!s.notice);
   $('counts').replaceChildren(
     h('div', { className: 'count live' }, h('b', { textContent: live }), h('span', { textContent: 'running' })),
     h('div', { className: 'count' }, h('b', { textContent: n(['queued']) }), h('span', { textContent: 'queued' })),

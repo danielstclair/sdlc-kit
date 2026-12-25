@@ -161,6 +161,71 @@ check "a rebased head → full" 'out=$(since 30 $rebased $base); [ $? = 1 ] && g
 check "marking the re-reviewed head satisfies check, open highs kept" 'marked 30 standard $fixed $base - <<<"[{\"issue\":\"still wrong\"}]" && bash $RV check o/r 30 $fixed $base | grep -q "^standard .* high:1$"'
 check "mark refuses malformed highs and keeps the old marker" '! marked 30 deep $fixed $base - <<<"[{\"file\":\"a\"}]" 2>/dev/null && ! marked 30 deep $fixed $base - </dev/null 2>/dev/null && bash $RV check o/r 30 $fixed | grep -q "^standard .* high:1$"'
 
+echo "# reviewed.sh when only the surroundings changed"
+N="$T/near"
+n() { git -C "$N" -c user.name=t -c user.email=t@example.com -c commit.gpgsign=false -c core.hooksPath=/dev/null "$@"; }
+mkdir -p "$T/nearbin"
+cat > "$T/nearbin/gh" <<'STUB'
+#!/usr/bin/env bash
+range=${2##*/}
+case "$*" in
+  *"/compare/"*--jq*) echo "$(git -C "$N" merge-base "${range%...*}" "${range#*...}") ${ALL_FILES:-true}" ;;
+  *"/compare/"*diff) git -C "$N" diff "$range" ;;
+  *) exit 1 ;;
+esac
+STUB
+chmod +x "$T/nearbin/gh"
+export N
+near() { PATH="$T/nearbin:$PATH" bash $RV "$@"; }
+save() { n add -A; n commit -qm x; }
+edit() { sed "$2" "$N/$1" > "$T/edited" && cat "$T/edited" > "$N/$1"; }
+insert() { awk -v after="$2" -v text="$3" '{ print } $0 == after { print text }' "$N/$1" > "$T/edited" && cat "$T/edited" > "$N/$1"; }
+main_does() { n checkout -q -B base "$near_base"; "$@"; save; }
+pr_again() { n checkout -q -B again base; n checkout -q "$near_head" -- new.txt renamed run.sh pic; n rm -q --cached old; rm "$N/old"; edit code 's/^line 20$/changed 20/'; insert code 'line 30' 'added after 30'; }
+still() { save; near check o/r 50 "$(n rev-parse HEAD)" "$(n merge-base base HEAD)" >/dev/null; }
+git init -q -b base "$N"
+seq 1 60 | sed 's/^/line /' > "$N/code"; seq 1 20 > "$N/old"; echo run > "$N/run.sh"; printf 'a\0b' > "$N/pic"; echo o > "$N/other"; save
+near_base=$(n rev-parse HEAD)
+n checkout -q -b first
+n mv old renamed; echo new > "$N/new.txt"; chmod +x "$N/run.sh"; printf 'a\0c' > "$N/pic"; edit code 's/^line 20$/changed 20/'; insert code 'line 30' 'added after 30'; save
+near_head=$(n rev-parse HEAD)
+near mark o/r 50 deep "$near_head" "$near_base" >/dev/null
+for case in "edit code s/^line.19$/theirs/" "edit code /^line.21$/d" "edit code /^line.31$/d" "edit code s/^line.17$/a&b/" "edit code 1,5d" "edit other s/o/p/"; do
+  # shellcheck disable=SC2086
+  main_does $case
+  check "the base did: $case → the review stays" 'pr_again; still'
+done
+main_does insert code 'line 18' theirs
+check "and when it only adds a line above" 'pr_again; still'
+n checkout -q -B again "$near_head"; n merge -q --no-edit base >/dev/null
+check "so does a merge of the base" 'near check o/r 50 "$(n rev-parse HEAD)" "$(n rev-parse base)" | grep -q "^deep .* high:0$"'
+check "but not when GitHub cannot list every file" '! ALL_FILES=false near check o/r 50 "$(n rev-parse HEAD)" "$(n rev-parse base)" >/dev/null'
+check "nor when the merge base is not named" '! near check o/r 50 "$(n rev-parse HEAD)" >/dev/null'
+expires() { local what=$1; shift; pr_again; "$@"; check "$what expires it" '! still'; }
+expires "another added line" insert code 'line 40' more
+expires "a changed added line" edit code 's/added after 30/added after  30/'
+expires "a removed line put back" edit code 's/^changed 20$/line 20/'
+expires "another removed line" edit code '/^line 50$/d'
+expires "a change to one more file" edit other 's/o/q/'
+swap_file() { edit code '/^added after 30$/d'; insert other o 'added after 30'; }
+expires "the same line in another file" swap_file
+expires "a lost mode change" chmod -x "$N/run.sh"
+expires "a new mode change" chmod +x "$N/other"
+expires "another new name" mv "$N/renamed" "$N/renamed2"
+binary() { printf 'a\0d' > "$N/pic"; }
+expires "other binary content" binary
+newline() { printf new > "$N/new.txt"; }
+expires "a lost newline at the end of a file" newline
+move() { edit code '/^added after 30$/d'; insert code "line $1" 'added after 30'; }
+expires "the same line further down" move 45
+expires "the same line one line up" move 29
+main_does insert code 'line 30' theirs
+pr_again
+check "a line the base added at the same spot expires it" '! still'
+main_does edit code 's/^line 20$/theirs/'
+pr_again; edit code 's/^theirs$/changed 20/'
+check "a line the base changed itself expires it" '! still'
+
 echo "# reviewed.sh skip"
 bash "$(dirname "$RV")/../guards/guards.sh" on review >/dev/null
 cat > "$T/rvbin/gate-gh" <<'STUB'

@@ -19,6 +19,7 @@ case "$*" in
   "project field-list"*) [ ! -f "$T/noscope" ] && cat "$T/fields.json" || { echo "missing required scopes [read:project]" >&2; exit 1; } ;;
   "project item-list"*is:draft*) cat "$T/drafts.json" ;;
   "project item-list"*) cat "$T/items.json" ;;
+  "project item-add"*) [ ! -f "$T/added.json" ] || mv "$T/added.json" "$T/card.json" ;;
   "api graphql"*) cat "$T/card.json" ;;
 esac
 EOF
@@ -77,6 +78,19 @@ columns Todo "In Progress" Done; card "In Progress"
 check "no matching column keeps the card" 'bash $B $T/app move GH-7 review | grep -q "stays in In Progress" && [ "$(moved)" = $before ]'
 git -C "$T/app" worktree add -q "$T/wt" -b x; card Todo
 check "works from a worktree without the config file" 'bash $B $T/wt move GH-7 start | grep -q "In Progress"'
+
+echo "# add"
+added() { grep -c "project item-add" "$T/gh.log"; }
+later() { card "$1" "${2:-3}"; mv "$T/card.json" "$T/added.json"; card Todo 4; }
+columns Backlog Todo Done; later ""
+check "an issue not there yet is added, in Backlog" '[ "$(bash $B $T/app add https://github.com/org/app/issues/12)" = "GH-12 is in Backlog" ] && grep -q -- "item-add 3 --owner org --url https://github.com/Org/app/issues/12$" $T/gh.log && grep -q -- "issues/12 --field Status --value Backlog" $T/gh.log'
+later Todo; before=$(moved)
+check "the column the board gives it stays" '[ "$(bash $B $T/app add 12)" = "GH-12 is in Todo" ] && [ "$(moved)" = $before ]'
+card Done; before=$(added)
+check "one already there is left where it is" '[ "$(bash $B $T/app add GH-12)" = "GH-12 is in Done" ] && [ "$(added)" = $before ]'
+columns Todo Done; later ""
+check "without a Backlog it goes to the ready column" '[ "$(bash $B $T/app add "#12")" = "GH-12 is in Todo" ]'
+check "another repo's issue and nonsense are refused" '! bash $B $T/app add https://github.com/org/other/issues/12 2>/dev/null && ! bash $B $T/app add x 2>/dev/null && [ "$(added)" = $((before + 1)) ]'
 
 echo "# factory intake"
 columns Todo Done

@@ -108,6 +108,42 @@ stages_env_file() {
 
 [ "$tool" != Bash ] || hold_to_asks
 
+FACTORY_HOME="${SDLC_FACTORY_HOME:-$HOME/.claude/sdlc-factory}"
+SWITCH_FILES='(mode|automerge|decide|triage|watch)'
+
+switches_factory_on() {
+  local u=$'\x1f' ref='$SDLC_FACTORY_HOME' words='' place file lead var
+  words=$(LC_ALL=C awk -f "$HOLD_DIR/command-words.awk" <<<"$1" 2>/dev/null)
+  matches "${GIT}commit$U|${GH}pr$U" "$words" || ! grep -qE '(factory/run\.sh|\$\{?RUN\}?)["'\'']? +(on|automerge +on|triage +on|decide +on)([[:space:]]|$)' <<<"$1" || return 0
+  [ -n "$words" ] || return 1
+  words=${words//"$FACTORY_HOME"/$ref}
+  matches "$u([^$u]*run\.sh|\\\$[^$u]*)$u(automerge|triage|decide)${u}on$u|$u([^$u]*factory/run\.sh|\\\$\{?RUN\}?)${u}on$u" "$words" && return
+  [[ ${cwd%/} == */sdlc/factory ]] || matches "$u(cd|pushd)$u([^$u]*/)?sdlc/factory/?$u" "$words" && matches "$u(\./)?run\.sh${u}on$u" "$words" && return
+  place="([^$u]*/)?\.claude/sdlc-factory\}?|\\\$\{?SDLC_FACTORY_HOME\}?"
+  file="($place)/"
+  for var in $(LC_ALL=C grep -oE "${u}[A-Za-z_][A-Za-z0-9_]*=($place)/?$u" <<<"$words" | sed -E "s/^$u([A-Za-z0-9_]+)=.*/\1/"); do file="$file|\\\$\{?$var\}?/"; done
+  if [ "${cwd%/}" = "$FACTORY_HOME" ] || matches "$u(cd|pushd)$u($place)/?$u" "$words"; then file="$file|(\./)?"; fi
+  file="($file)$SWITCH_FILES"
+  lead="^$u((if|then|do|else|while|!|\{|time|sudo|command|env|[A-Za-z_]+=[^$u]*)$u)*([^$u]*/)?"
+  matches "${u}[^${u}[:space:]]*>>?$u?$file$u|$lead(touch|tee|truncate)$u(.*$u)?$file$u|$lead(cp|mv|ln|install|rsync)$u(.*$u)?$file$u([0-9&]*>.*)?\$|$lead(sed|perl)$u(.*$u)?(-[a-zA-Z]*i|--in-place)(.*$u)$file$u|$lead(dd)$u(.*$u)?of=$file$u" "$words"
+}
+keep_switches_off() {
+  case "$tool" in
+    Bash) switches_factory_on "$cmd" || return 0 ;;
+    Edit|Write|MultiEdit|NotebookEdit) [[ $path == "$FACTORY_HOME"/* ]] && grep -qxE "$SWITCH_FILES" <<<"${path#"$FACTORY_HOME"/}" || return 0 ;;
+    *) return 0 ;;
+  esac
+  decide deny "switching the factory, its merge or decide setting, or auto-triage on during a run" "Only the user does this, from their own terminal or a session with no run armed."
+}
+armed=''
+[ -z "$session" ] || armed=$(armed_runs)
+if [ -n "$armed" ]; then
+  own=$mark
+  [ -f "$mark.unattended" ] || { [ "$(wc -l <<<"$armed")" -gt 1 ] && mark="$G/none" || mark="$G/$armed"; }
+  keep_switches_off
+  mark=$own
+fi
+
 if [ ! -f "$mark.unattended" ]; then
   factory="$(repo_marker "$dir" 'factory-*.run' "$session")"
   [ -n "$factory" ] || [ "$tool" != Bash ] || factory="$(named_repo_marker "$cmd" "$session")"
@@ -122,7 +158,7 @@ if [ ! -f "$mark.unattended" ]; then
       mark="${away%.away}"
       slug="${mark##*/team-}"
       away_sh="$(cd "$(dirname "$0")/../agent-team" && pwd)/away.sh"
-      away_deny() { guard_on "$1" || return 0; [ -z "$stc_run" ] || echo "guard: $2" >> "${stc_run%.run}.denied"; decide deny "$2" "Away mode never does this while the '$1' guard is on: stop, list it under 'Parked for you', and disarm with: bash $away_sh off $slug"; }
+      away_deny() { guard_on "$1" || return 0; [ -z "$stc_run" ] || echo "guard: $2" >> "${stc_run%.run}.denied"; decide deny "$2" "${3:-}Away mode never does this while the '$1' guard is on: stop, list it under 'Parked for you', and disarm with: bash $away_sh off $slug"; }
       grep -qE 'gh +pr +merge' <<<"$cmd" && away_deny merge "merging a PR"
       grep -qE 'gh +api\b.*pulls/[0-9]+/merge' <<<"$cmd" && away_deny merge "merging a PR via the API"
       grep -qE 'gh +pr +create' <<<"$cmd" && away_deny pr "opening a PR"
@@ -132,7 +168,13 @@ if [ ! -f "$mark.unattended" ]; then
         [ -n "$allowed" ] && [ "$(wc -l <<<"$cmd")" -eq 1 ] &&
           grep -qxE "git( +-C +[^ ;&|]+)? +push( +(-u|--set-upstream))? +origin +$allowed *" <<<"$cmd"
       }
-      grep -qE "$GIT_OPTS +push([[:space:]]|\$)" <<<"$cmd" && ! branch_push_ok && away_deny push "pushing"
+      lone_push() {
+        local allowed top
+        allowed="$(cat "$mark.allow-push" 2>/dev/null)" top="$(git -C "$dir" rev-parse --show-toplevel 2>/dev/null)"
+        [ -n "$allowed" ] && [[ $top != *[[:space:]]* ]] && grep -qE "push( +(-u|--set-upstream))? +origin +$allowed([[:space:];&|)]|\$)" <<<"$cmd" || return 0
+        echo "One push is allowed, with only this in a Bash call of its own: \`git -C $top push -u origin $allowed\`. Anything else: "
+      }
+      grep -qE "$GIT_OPTS +push([[:space:]]|\$)" <<<"$cmd" && ! branch_push_ok && away_deny push "pushing" "$(lone_push)"
     fi
     if [ -n "$stc_run" ]; then mark="${stc_run%.run}"; else mark="${away%.away}"; fi
   fi
@@ -179,7 +221,7 @@ feeds_auto_triage() {
 case "$tool" in
   Bash)
     grep -qE 'guards\.sh["'\'']? +(off|reset|relaxed)' <<<"$cmd" && decide deny "switching guards off during a run" "Only the user does this, from their own terminal or a session with no run armed."
-    grep -qE '(factory/run\.sh|\$\{?RUN\}?)["'\'']? +(on|automerge +on|triage +on)([[:space:]]|$)' <<<"$cmd" && decide deny "switching the factory, its merge setting or auto-triage on during a run" "Only the user does this, from their own terminal or a session with no run armed."
+    keep_switches_off
     approves_for_factory "$cmd" && decide deny "approving a ticket for the factory during a run" "Only the user puts factory-ready on a ticket."
     feeds_auto_triage "$cmd" && decide deny "opening an issue, or taking a follow-up label off one, where the factory picks issues by itself" "It would be giving itself work. Leave it as a note on the PR."
     grep -qE '(run\.sh|\$\{?RUN\}?)["'\'']? +send([[:space:]]|$)' <<<"$cmd" && decide deny "messaging the factory as the user during a run" "Only the user sends messages, from a terminal or a session with no run armed. A run answers with run.sh say."

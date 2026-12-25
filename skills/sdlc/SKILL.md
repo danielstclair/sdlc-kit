@@ -1,7 +1,7 @@
 ---
 name: sdlc
 description: "The one front door: take a ticket, a description or an @file from ticket to reviewed PR with one approval gate, the ticket preview (plus the few questions listed under Hard stops). Then implement in a worktree, deliver, and fix CI and review feedback unattended. Typed with several tickets, runs them in parallel (factory mode); typed `chain <task>`, chains skills for one task; only research, a spike, or work the user says needs no ticket or no PR goes to agent-team. Local markdown, Jira, Linear, GitHub or Sous."
-argument-hint: "[KEY | @ticket.md | EPIC-KEY | \"what to build\"] | [--away] [MAX=n] KEY[@/repo/path]... | on [MAX=n] [/repo/path...] | off [now] | merge on|off | triage on|off [/repo/path] | unwatch [/repo/path] | pick [n|KEY...|follow-ups] | tell KEY|chef \"text\" | release KEY | chain <task> | status | retry KEY | cancel KEY | clear | resume | away off"
+argument-hint: "[KEY | @ticket.md | EPIC-KEY | \"what to build\"] | [--away] [MAX=n] KEY[@/repo/path]... | on [MAX=n] [/repo/path...] | off [now] | merge on|off | decide on|off | triage on|off [/repo/path] | unwatch [/repo/path] | pick [n|KEY...|follow-ups] | tell KEY|chef \"text\" | release KEY | chain <task> | status | retry KEY | cancel KEY | clear | resume | away off"
 when_to_use:
   - /sdlc
   - ticket to PR
@@ -22,7 +22,7 @@ On Codex, follow the [Codex runtime notes](../codex.md); on Antigravity, follow 
 
 | How you got here | Arguments | Do |
 |---|---|---|
-| The user's own message is `/sdlc` or `/sdlc-kit:sdlc` | exactly `status`, `clear`, `resume`, `away off`, `retry <KEY>`, `cancel <KEY>`, `release <KEY>`, `on` (plus optional `MAX=n` and repo paths), `off`, `off now`, `merge on`, `merge off`, or `triage on`, `triage off` or `unwatch` (plus an optional path) | Read [`factory.md`](factory.md), follow it, stop reading here |
+| The user's own message is `/sdlc` or `/sdlc-kit:sdlc` | exactly `status`, `clear`, `resume`, `away off`, `retry <KEY>`, `cancel <KEY>`, `release <KEY>`, `on` (plus optional `MAX=n` and repo paths), `off`, `off now`, `merge on`, `merge off`, `decide on`, `decide off`, or `triage on`, `triage off` or `unwatch` (plus an optional path) | Read [`factory.md`](factory.md), follow it, stop reading here |
 | The user's own message is `/sdlc` or `/sdlc-kit:sdlc` | `pick`, plus an optional number, ticket keys or repo paths, or `follow-ups` | Read [`pick.md`](pick.md), follow it, stop reading here |
 | The user's own message, typed as `/sdlc tell …` or in plain words ("tell GH-136 to …", "ask the factory …") | a message for a factory run or for the factory itself (`chef`) | Read [`factory.md`](factory.md), follow its `tell` argument, stop reading here. It starts nothing, so it needs no typed command |
 | The factory session's loop, or the user's own message | exactly `tick` | Read [`factory.md`](factory.md), follow its **Tick**, stop reading here. It does nothing while the factory is off |
@@ -70,7 +70,7 @@ The user's asks are state, not conversation: a long run or a compaction must not
 - **Except the factory** when the user lets factory runs do what a prohibition forbids: `asks.sh except-factory <id> --evidence "<their words>"`. It covers runs of the switched-on factory only, through `asks.sh check … --factory <KEY>`: pushing the run's own branch, and merging its own PR into the default branch by `run.sh merge`, once the local checks and a review by the factory passed at that commit. Everywhere else the prohibition stands.
 - **Before a gate action** (merge, release, publish, delete, or a push to a shared or base branch the user did not ask for in this turn): `asks.sh check <action> <target> --sha <head>`. Exit 1 → stop and name each unmet condition. A push the user asks for while attended is approved by that ask: record it and push. `agent-team --away` pushes are blocked by its guard (`agent-team/away.sh`); other unattended runs run the check before any push to a shared or base branch. Never decide a condition no longer matters, and never offer to skip a required review. When the user has switched them on ([`guards`](../guards/SKILL.md), off by default), the `asks` and `review` guards make the `merge-gate.sh` hook deny merges with unmet conditions, or into the default or a protected branch without a review of the current head, in every session. This check is yours to run either way.
 - **Resume, compaction, pause:** run `asks.sh open` and print it before going on. A decision the user declined to make stays open: ask again, never fill it in yourself.
-- **Close** with `asks.sh satisfy <id> --evidence …`, or `withdraw` when the user takes it back (their words as evidence).
+- **Close** with `asks.sh satisfy <id> --evidence …`, or `withdraw` when the user takes it back (their words as evidence). Approvals of only a merge or push whose targets are all merged or closed PRs close by themselves: `asks.sh settle` runs in the background at a resume or compaction, and in `release`. Never settle anything else by judgment.
 
 ## Tracker
 
@@ -118,7 +118,7 @@ Stop, run `bash ${CLAUDE_PLUGIN_ROOT}/skills/sdlc/stage.sh failed <KEY>`, run ph
 - An AC with no possible automated test (`implement` 8's testless block)
 - Ticket ambiguous or contradicted by the code
 - Factory run on a ticket labelled `ready-for-human` (phase 1)
-- Merge conflict with base (`deliver` 2, `check-pr` autonomous sync)
+- Merge conflict with base where both changes can't stand (`deliver` 2, `check-pr` autonomous sync)
 - Local checks still red after `MAX_FIX_ATTEMPTS`
 - Proof still failing after its fix round (`implement` 9.6, `deliver` 4c): the findings and evidence dir go under `Needs you`
 - `asks.sh check` exits 1 before a gate action, or the merge gate denies: the unmet conditions go under `Needs you`
