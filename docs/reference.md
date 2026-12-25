@@ -196,13 +196,15 @@ A worktree without one of the repo files reads the main checkout's.
   "github": { "project": "my-org/3", "ready": "To Do" },
   "sous": { "project": "WEB" },
   "skills": { "plan": "builtin", "tdd": "my-tdd-skill" },
-  "commands": { "test": "pnpm test", "lint": "pnpm lint", "typecheck": "pnpm tsc --noEmit", "build": "pnpm build" }
+  "commands": { "test": "pnpm test", "lint": "pnpm lint", "typecheck": "pnpm tsc --noEmit", "build": "pnpm build" },
+  "worktree": { "env_files": false }
 }
 ```
 
 - `tracker` is `file`, `jira`, `linear`, `github` or `sous` (see [Trackers](#trackers); a user-level `tracker` ranks below a repo's `Issue tracker:` line).
 - `skills` is the [skills map](#skills-map).
 - `commands` pins any of `test`, `lint`, `typecheck` and `build`. A pinned command skips discovery for that key; the others are still discovered by `skills/implement/detect-commands.sh` (see [`test-command.md`](../skills/implement/test-command.md)). Preflight rejects other keys and empty values.
+- `worktree.env_files: false` says the repo has no env files to copy into a new worktree, so `implement` and `prove-it` never search for `.env*` files. Set it in the repo's file; the user config can't.
 - The rest are `create-ticket` defaults. Repos without a config file can keep `Issue tracker: Linear`, `Jira project: PROJ`, `Jira components: a, b`, `Linear team: ENG` and `Sous project: WEB` lines in `AGENTS.md` or `CLAUDE.md`; the config wins when both exist.
 
 ### GitHub Projects

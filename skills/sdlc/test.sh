@@ -449,6 +449,11 @@ check "valid commands → OK" 'out=$(cmds_cfg "{\"commands\":{\"test\":\"pnpm te
 check "unknown commands key → FAIL naming commands" 'out=$(cmds_cfg "{\"commands\":{\"deploy\":\"x\"}}"); [ $? = 1 ] && grep -q "^FAIL  .*config.json is invalid.*commands" <<<"$out"'
 check "empty command → FAIL" 'out=$(cmds_cfg "{\"commands\":{\"test\":\"\"}}"); [ $? = 1 ]'
 check "commands as a string → FAIL" 'out=$(cmds_cfg "{\"commands\":\"pnpm test\"}"); [ $? = 1 ]'
+check "worktree.env_files false → OK" 'out=$(cmds_cfg "{\"worktree\":{\"env_files\":false}}"); [ $? = 0 ]'
+check "and prints false, which is what skips the search" '[ "$(bash $CF "$T/filecfg" --repo .worktree.env_files)" = false ] && grep -qF -- "--repo .worktree.env_files\` prints \`false\`" $PLUGIN/skills/implement/modes/worktree.md'
+for bad in "{\"worktree\":false}" "{\"worktree\":{\"env_files\":\"no\"}}" "{\"worktree\":{\"envfiles\":false}}"; do
+  check "$bad → FAIL naming worktree" 'out=$(cmds_cfg "$bad"); [ $? = 1 ] && grep -q "^FAIL  .*worktree only env_files" <<<"$out"'
+done
 check "null config → FAIL" 'out=$(cmds_cfg "null"); [ $? = 1 ] && grep -q "^FAIL  .*config.json is invalid" <<<"$out"'
 check "tracker false → FAIL" 'out=$(cmds_cfg "{\"tracker\":false}"); [ $? = 1 ] && grep -q "^FAIL  .*config.json is invalid" <<<"$out"'
 check "skills false → FAIL" 'out=$(cmds_cfg "{\"skills\":false}"); [ $? = 1 ] && grep -q "^FAIL  .*config.json is invalid" <<<"$out"'
@@ -711,6 +716,7 @@ W2. Create the worktree
 W3. App setup
 skills/implement/setup-deps.sh
 `.worktreeinclude`
+A refused search or copy is a hard stop, never tried another way
 **Sample files**
 docker-compose services: leave them
 Done when every step exits 0.
