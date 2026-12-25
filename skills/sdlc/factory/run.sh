@@ -917,9 +917,9 @@ open_tickets() {
 }
 
 # A ticket runs once: GitHub numbers repeat across repos, every other key is unique.
-seen() {
-  in_queue "$1" || jq -e --arg k "$1" --arg d "$2" 'select(.key == $k and (($k | startswith("GH-") | not) or .dir == $d))' "$H/history.jsonl" 2>/dev/null | grep -q .
-}
+ran_before() { jq -e --arg k "$1" --arg d "$2" 'select(.key == $k and (($k | startswith("GH-") | not) or .dir == $d))' "$H/history.jsonl" 2>/dev/null | grep -q .; }
+
+seen() { in_queue "$1" || ran_before "$1" "$2"; }
 
 # Queues labelled tickets the factory has not run yet, from every watched repo, or the KEY@DIR ones given.
 intake() {

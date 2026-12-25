@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 #   Paid: runs every sentence in cases.jsonl through the chef's rules (skills/sdlc/factory/intents.md) and scores the intents.
-#   run.sh [--runs N] [--model M]   default 3 runs, opus. Each run is split into parallel calls of BATCH sentences.
+#   run.sh [--runs N] [--model M]   low effort as the chef runs; default 3 runs, fable. Each run is split into parallel calls of BATCH sentences.
 #   run.sh score ANSWERS.jsonl      scores saved answers, no model call. Exit 1 on any miss.
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 RULES="$HERE/../../skills/sdlc/factory/intents.md"
-BATCH=14 PARALLEL=6 runs=3 model=opus
+BATCH=14 PARALLEL=6 runs=3 model=fable
 
 score() {
   jq -rn --slurpfile cases "$HERE/cases.jsonl" --slurpfile answers "$1" '
@@ -28,7 +28,7 @@ ask() {
     cat "$RULES"
     printf '\n# Now\n\nSort each message below. They are unrelated: judge each alone. `to` is who it was sent to, `runs` the runs that exist and their stage, `last` the last thing the factory said to the user there, if any.\nReply with one JSON array and nothing else: [{"id": 1, "intents": [{"key": "GH-1", "intent": "answer", "quote": "..."}]}], with every id.\n\n'
     jq -c '.[] | del(.want)' <<<"$batch"
-  } | (cd "$out" && claude -p --model "$model" --safe-mode --tools "" --no-session-persistence) 2>"$out/$run.$from.err" \
+  } | (cd "$out" && claude -p --model "$model" --effort low --safe-mode --tools "" --no-session-persistence) 2>"$out/$run.$from.err" \
     | sed '/^```/d' | jq -sc --argjson run "$run" --argjson b "$batch" '{run: $run, ids: ($b | map(.id)), answers: (.[0] // [])}' > "$out/$run.$from.json" \
     || jq -nc --argjson run "$run" --argjson b "$batch" '{run: $run, ids: ($b | map(.id)), answers: []}' > "$out/$run.$from.json"
 }

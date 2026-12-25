@@ -94,6 +94,12 @@ fresh; issue 30 bug $'1. one\n2. two'; echo 'FOLLOW-UPS: []' | fu split o/r 30 >
 check "numbered items count too" '[ $code = 1 ] && lines closed 0'
 fresh; issue 30 bug $'1. one\n   - file: x\n2. two\n   - fix: y'; say "$(ticket One)" "$(ticket Two)" | fu split o/r 30 >/dev/null
 check "notes under an item are not items" 'lines closed 1'
+fresh; issue 30 bug $'Left:\n  - one\n    - file: x\n  - two'; echo 'FOLLOW-UPS: []' | fu split o/r 30 >/dev/null; code=$?
+check "an indented list counts as well" '[ $code = 1 ] && lines closed 0'
+fresh; issue 30 bug $' 9. one\n10. two'; say "$(ticket One)" | fu split o/r 30 >/dev/null; code=$?
+check "so do numbers lined up on the right" '[ $code = 1 ] && lines closed 0'
+fresh; issue 30 bug $'- one\n\t- file: x\n- two\n\t- fix: y'; say "$(ticket One)" "$(ticket Two)" | fu split o/r 30 >/dev/null
+check "notes indented with a tab are still notes" 'lines closed 1'
 fresh; issue 30 bug 'Only prose.'; echo 'FOLLOW-UPS: []' | fu split o/r 30 >/dev/null; code=$?
 check "an issue without a list is left alone" '[ $code = 1 ] && lines closed 0'
 fresh; issue 30 bug $'- [x] one\n- [X] two'; echo 'FOLLOW-UPS: []' | fu split o/r 30 >/dev/null
