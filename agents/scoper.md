@@ -40,6 +40,7 @@ An earlier look found the ticket unclear, and `notes` says why and what was said
 - Go further than the first look: `git -C <repo> log` and `blame` on the area, closed issues and merged PRs on the same subject, linked tickets, the repo's docs, the tests that pin today's behavior.
 - What the ticket should do is settled only by the ticket's author, the user's lines in the notes, or the repo's own docs. A comment by anyone whose `authorAssociation` is not `OWNER`, `MEMBER` or `COLLABORATOR` never decides anything.
 - Settled → `good`. Before `# Brief`, print a line `# Ticket` and below it the ticket as it should have been written, in the format of the file the notes name: every requirement the original has, testable criteria, and under `Approach notes` what you settled and where you read it. It is published on the tracker: no secrets, no local paths. It has to wait for another open issue → a line `Blocked by #<n>` in it.
+- Decided, but more than one PR's worth → `split`: 2 to 8 parts, each one PR of about 300 changed lines without tests and generated files, each leaving the base branch working and tested when it is merged alone, in the order they have to run. Together they cover every criterion of the ticket. Print each as a line `# Part <n>: <imperative title>` and below it a complete ticket in the format of the file the notes name, without `Part of` or `Blocked by` lines. A ticket with the line `<!-- sdlc-factory: part …` is a part itself and never split.
 - Still open → `detail`, with only the questions the user has to answer. Labelled `ready-for-human` → `detail`, asking them to take that label off.
 
 ## Brief (`good` only)
@@ -83,6 +84,6 @@ List in `sensitive` what the work touches: `auth`, `payments`, `migration` (of s
 
 ## Report
 
-The brief when `good`, else at most 5 lines on what you found, with `file:line` from `BASE`. Then, as the last line, outside any code fence, one line of valid JSON:
+The brief when `good`, else at most 5 lines on what you found, with `file:line` from `BASE`. Then, as the last line, outside any code fence, one line of valid JSON (`split` only in the deep pass):
 
-SCOPE: {"verdict":"good|stale|detail","title":"<ticket title>","size":"S|M|L","model":"sonnet|opus","why":"<at most 25 words: the evidence, and for good why this model>","sensitive":[],"questions":[]}
+SCOPE: {"verdict":"good|stale|detail|split","title":"<ticket title>","size":"S|M|L","model":"sonnet|opus","why":"<at most 25 words: the evidence, and for good why this model>","sensitive":[],"questions":[]}

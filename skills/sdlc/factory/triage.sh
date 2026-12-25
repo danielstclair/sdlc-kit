@@ -56,7 +56,7 @@ own_issues() {
   jq -s --arg label "$LABEL" '.[0].data.viewer.login as $me | [.[].data.repository.issues.nodes[]
     | select(.author.login == $me and .comments.totalCount <= 100 and all(.comments.nodes[]; .author.login == $me))
     | [.labels.nodes[].name] as $labels
-    | select(($labels | any(IN($label, "ready-for-human", "follow-up-of-follow-up")) | not) and (.title | startswith("Follow-ups from ") | not))
+    | select(($labels | any(IN($label, "ready-for-human", "follow-up-of-follow-up", "factory-part")) | not) and (.title | startswith("Follow-ups from ") | not))
     | {key: "GH-\(.number)", updated: (.updatedAt | fromdateiso8601), follow_up: ($labels | any(. == "review-follow-up"))}]' <<<"$out"
 }
 
