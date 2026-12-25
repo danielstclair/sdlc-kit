@@ -124,6 +124,9 @@ pr 10; start 10 >/dev/null; asks withdraw "$(jq -r .ask $SDLC_KIT_HOME/land/org_
 check "an ask the user took back stops it" 'grep -q "^stop: the ask to merge it was withdrawn" <<<"$(land gate 10)"'
 rm -rf "$(wt 10)"
 check "a checkout deleted by hand is made again" '[ "$(start 10 | jq .new)" = true ]'
+pr 31; start 31 >/dev/null; asked=$(jq -r .ask "$SDLC_KIT_HOME/land/org_app_31.json"); ledger="$SDLC_KIT_HOME/asks/default.json"
+jq --arg id "$asked" '.asks |= map(if .id == $id then .status = "settled" else . end)' "$ledger" > "$T/settled" && cp "$T/settled" "$ledger"
+check "an ask settled while the PR was closed is taken up again, not doubled" 'start 31 >/dev/null; start 31 >/dev/null; [ "$(jq -r .ask $SDLC_KIT_HOME/land/org_app_31.json)" = "$asked" ] && [ "$(jq -r --arg id "$asked" ".asks[] | select(.id == \$id).status" $ledger)" = open ]'
 pr 11; app branch -q b11 origin/b11; app checkout -q b11; app commit -q --allow-empty -m ahead; app checkout -q main
 check "a refused start leaves no checkout behind" 'grep -q "^stop: .*not on the PR" <<<"$(start 11)" && [ ! -d "$(wt 11)" ]'
 

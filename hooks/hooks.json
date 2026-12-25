@@ -18,7 +18,8 @@
       {
         "matcher": "resume|compact",
         "hooks": [
-          { "type": "command", "command": "bash \"${CLAUDE_PLUGIN_ROOT}/skills/sdlc/asks.sh\" hook", "timeout": 10 }
+          { "type": "command", "command": "bash \"${CLAUDE_PLUGIN_ROOT}/skills/sdlc/asks.sh\" hook", "timeout": 10 },
+          { "type": "command", "command": "bash \"${CLAUDE_PLUGIN_ROOT}/skills/sdlc/asks.sh\" settle >/dev/null 2>&1", "async": true, "timeout": 120 }
         ]
       }
     ],

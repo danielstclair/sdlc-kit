@@ -205,6 +205,52 @@ check "no targets from a repo-less ledger gates nothing" 'add --ledger loose2 --
 check "repo match ignores case" '! bash $ASKS check push Example-Org/Demo-App@main >/dev/null'
 check "explicit target in another repo still gates there" 'add <<<"{\"words\":\"never push other main\",\"kind\":\"prohibition\",\"actions\":[\"push\"],\"targets\":[\"org/other@main\"]}" >/dev/null; ! bash $ASKS check push org/other@main >/dev/null'
 
+echo "# asks.sh settle and the order of the list"
+export main_kit="$SDLC_KIT_HOME" SDLC_KIT_HOME="$T/settlekit"
+export LEDGER="$SDLC_KIT_HOME/asks/repo-example-org_demo-app.json" R1=example-org/demo-app
+mkdir -p "$T/settle"
+cat > "$T/settle/gh" <<'EOF'
+#!/usr/bin/env bash
+echo "$*" >> "$T/settle/log"
+[ -f "$T/settle/$3" ] && cat "$T/settle/$3"
+EOF
+chmod +x "$T/settle/gh"
+ask_for() { jq -cn --arg k "$1" --argjson t "$2" --argjson c "${3:-[]}" '{words: "\($k) \($t)", kind: $k, actions: ["merge"], targets: $t, conditions: $c}' | bash "$ASKS" add >/dev/null; }
+settle() { PATH="$T/settle:$PATH" bash "$ASKS" settle; }
+st() { local id; for id in "$@"; do jq -r --arg id "$id" '.asks[] | select(.id == $id).status' "$LEDGER"; done | sort -u; }
+ids() { grep -oE '^A[0-9]+' | tr '\n' ' '; }
+ask_for approval "[\"$R1#1\",\"$R1#2\"]" '["reviewed"]'
+ask_for approval "[\"$R1#1\",\"$R1#3\"]"
+ask_for approval "[\"$R1#4\"]"
+ask_for approval "[]"
+ask_for approval "[\"$R1\"]"
+ask_for approval "[\"$R1#1\",\"$R1@build\"]"
+ask_for constraint "[\"$R1#1\"]"
+ask_for prohibition "[\"$R1#1\"]"
+ask_for goal "[\"$R1#1\"]"
+order="A7 A8 A1 A2 A3 A4 A5 A6 A9 "
+check "prohibitions and constraints are listed first, in text, JSON and open" '[ "$(bash $ASKS list | ids)" = "$order" ] && [ "$(bash $ASKS list --json | jq -r ".[].id" | ids)" = "$order" ] && [ "$(bash $ASKS open | ids)" = "$order" ]'
+before=$(bash "$ASKS" check merge "$R1#2"); before_code=$?
+limits=$(bash "$ASKS" limits "$R1")
+check "when no PR can be read nothing is settled" '[ -z "$(settle)" ] && [ "$(st A1)" = open ] && [ -s $T/settle/log ]'
+echo MERGED > "$T/settle/1"; echo CLOSED > "$T/settle/2"; echo OPEN > "$T/settle/3"
+out=$(settle)
+check "an approval whose PRs are all merged or closed is settled, and says so" '[ "$out" = "A1 settled [repo-example-org_demo-app]: $R1#1 merged, $R1#2 closed" ] && [ "$(st A1)" = settled ]'
+check "an open PR, one that cannot be read, no target, a repo or a branch keep it open" '[ "$(st A2 A3 A4 A5 A6)" = open ]'
+check "prohibitions, constraints and goals are never settled" '[ "$(st A7 A8 A9)" = open ]'
+check "it leaves the lists" '! bash $ASKS open | grep -q "^A1 " && bash $ASKS list --all | grep -q "  settled: $R1#1 merged"'
+: > "$T/settle/log"
+after=$(PATH="$T/settle:$PATH" bash "$ASKS" check merge "$R1#2"); after_code=$?
+check "settling turns no refusal into a pass" '[ $before_code = 1 ] && [ $after_code = 1 ] && grep -q "unmet: reviewed" <<<"$after" && [ "$(bash $ASKS limits $R1)" = "$limits" ]'
+check "check asks nobody" '[ ! -s $T/settle/log ]'
+cp "$LEDGER" "$T/same"
+check "settling again changes nothing" '[ -z "$(settle)" ] && cmp -s $T/same $LEDGER'
+check "a reopened PR takes evidence again, which opens the ask" 'bash $ASKS meet A1 1 $R1#2 --evidence reviewed >/dev/null && [ "$(st A1)" = open ] && bash $ASKS check merge $R1#2 >/dev/null'
+settle >/dev/null
+check "the user can still withdraw a settled one" '[ "$(st A1)" = settled ] && bash $ASKS withdraw A1 --evidence "drop it" >/dev/null && [ "$(st A1)" = withdrawn ]'
+check "Claude Code settles in the background, beside the asks hook" 'jq -e ".hooks.SessionStart[0].hooks | any(.[]; .async == true and (.command | test(\"asks.sh.* settle\")))" $PLUGIN/hooks/hooks.json >/dev/null'
+export SDLC_KIT_HOME="$main_kit"
+
 echo "# merge-gate.sh"
 GATE="$PLUGIN/skills/sdlc/merge-gate.sh" MARK="$PLUGIN/skills/review/reviewed.sh"
 mkdir -p "$T/gatebin"

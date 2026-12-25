@@ -147,8 +147,8 @@ start() {
   clean_tree || { [ "$made" = true ] && merging; } || refuse_start "uncommitted files in $dir: $(blocking)"
   [ "$(head_of)" = "$pr_head" ] || git -C "$dir" merge -q --ff-only "$pr_head" >&2
   git -C "$dir" merge-base --is-ancestor "$pr_head" HEAD && { [ "$(head_of)" = "$pr_head" ] || { [ -n "$known" ] && [ "$made" = true ] && [ -z "$(field starting)" ]; }; } || refuse_start "$dir has commits that are not on the PR"
-  ask=$(bash "$ASKS" list --json --dir "$dir" | jq -r --arg t "$repo#$n" --arg c "$CONDITION" \
-    '[.[] | select(.status == "open" and .targets == [$t] and any(.conditions[]; .text == $c)).id] | last // empty')
+  ask=$(bash "$ASKS" list --all --json --dir "$dir" | jq -r --arg t "$repo#$n" --arg c "$CONDITION" \
+    '[.[] | select((.status | IN("open", "settled")) and .targets == [$t] and any(.conditions[]; .text == $c)).id] | last // empty')
   [ -n "$ask" ] || ask=$(jq -cn --arg w "$words" --arg t "$repo#$n" --arg c "$CONDITION" \
     '{words: $w, kind: "approval", actions: ["merge"], targets: [$t], conditions: [$c]}' | bash "$ASKS" add --dir "$dir") || refuse_start "cannot record the ask"
   jq -n --arg n "$n" --arg ask "$ask" --arg dir "$dir" --arg main "$main" --arg branch "$branch" --arg base "$base" --arg deps "$deps" --argjson made "$made" --argjson new "$new" \
