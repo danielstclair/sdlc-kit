@@ -625,7 +625,7 @@ footer .wrap { display: flex; justify-content: space-between; gap: 16px; flex-wr
       <div class="guard"><span class="x">✕</span><span>Never <b>merges</b> unless you ask, or switch it on for the factory with <code>/sdlc merge on</code></span></div>
       <div class="guard"><span class="x">✕</span><span>No <b>force pushes</b> or <b>rebases</b>: it merges the base branch instead. Away factory runs may rebase their own branch, unless you set <code>/guards strict</code></span></div>
       <div class="guard"><span class="x">✕</span><span>No pushes to <b>main</b>, <b>master</b> or <b>dev</b></span></div>
-      <div class="guard"><span class="x">✕</span><span>No edits to <b>.env*</b> or CI workflows unless the ticket points at them. Away factory runs may edit CI workflows, unless you set <code>/guards strict</code></span></div>
+      <div class="guard"><span class="x">✕</span><span>No edits to <b>.env*</b> files, and none to CI workflows unless the ticket points at them. Away factory runs may edit CI workflows, unless you set <code>/guards strict</code></span></div>
       <div class="guard"><span class="x">✕</span><span>Proofs never touch <b>production</b>; QA deploys need the repo's or your permission</span></div>
       <div class="guard"><span class="x">✕</span><span>Switch on the <b>review</b> guard and no session merges to the default or a protected branch without a review of the current change</span></div>
       <div class="guard"><span class="ok">✓</span><span>An <b>asks ledger</b> keeps your instructions word for word and checks their conditions before a merge or release</span></div>
