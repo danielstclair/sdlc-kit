@@ -205,7 +205,7 @@ claim() {
     local m=$1; [ "$m" -gt 3 ] && m=3; [ "$m" -lt 1 ] && m=1
     echo "$m" > "$H/max"
   fi
-  [ -z "$chef" ] || { find_blockers; pick_backlog; }
+  [ -z "$chef" ] || { find_blockers; look_at_comments_again; pick_backlog; }
   lock
   local key stage owner running next
   for key in $(cut -f1 "$H/queue"); do
@@ -419,9 +419,9 @@ go_on() {
     echo "Worktree: $wt"
     echo "Last stage: $(run_field "$key" last_stage | grep . || echo unknown)"
     jq -r 'if (.blockers // []) == [] then empty else "\n## What stopped it", (.blockers[] | "- \(.blocker)\(if .fix then " (fix: \(.fix))" else "" end)") end' "$H/runs/$key.json"
+    ! is_auto "$key" || not_approved
     printf '\n## Messages, oldest first\n'
     conversation "$key"
-    ! is_auto "$key" || not_approved
   } > "$notes"
   forget_messages "$key"
   [ -z "${CLAUDE_CODE_SESSION_ID:-}" ] || [ "$(run_field "$key" session)" != "$CLAUDE_CODE_SESSION_ID" ] || how="continue"
@@ -778,9 +778,15 @@ scope() {
       model: (if .model == "sonnet" and .size == "S" then "sonnet" else "opus" end),
       brief: (if .verdict == "good" then $brief else null end)}' <<<"$verdict" > "$path.json.tmp" && mv "$path.json.tmp" "$path.json"
   if is_auto "$key" && claimed_from "$key" "$dir"; then
-    if ! triages "$dir"; then drop_auto "$key"; write_state; echo "$key not taken: auto-triage is off"; return; fi
+    if ! triages "$dir" && ! has_work "$key"; then drop_auto "$key"; write_state; echo "$key not taken: auto-triage is off"; return; fi
     why=$(only_the_user "$path.json")
-    [ -n "$why" ] || own_issue "$key" "$dir" || why="somebody else commented on it, or GitHub did not say who did"
+    if [ -z "$why" ]; then
+      own_issue "$key" "$dir"
+      case $? in
+        1) why="somebody else commented on it, or it changed hands" ;;
+        2) drop_auto "$key"; rm -f "$path".{json,md}; write_state; echo "$key not taken: GitHub did not answer, it is looked at again later"; return ;;
+      esac
+    fi
     [ -z "$why" ] || { ask_user "$key" "$dir" "$why"; return; }
   fi
   ! is_auto "$key" || [ ! -f "$path.md" ] || not_approved >> "$path.md"
@@ -901,7 +907,7 @@ intake() {
     done < "$H/watch"
   fi
   for arg in "${found[@]+"${found[@]}"}"; do
-    [ "$(dir_of "${arg%%@*}")" != "${arg#*@}" ] || mark_auto "${arg%%@*}"
+    [ "$(dir_of "${arg%%@*}")" != "${arg#*@}" ] || mark_auto "${arg%%@*}" "${arg#*@}"
     seen "${arg%%@*}" "${arg#*@}" || fresh+=("$arg")
   done
   if [ ${#fresh[@]} -gt 0 ]; then enqueue_as "$FACTORY" "${fresh[@]}"; else echo "no new tickets"; fi
