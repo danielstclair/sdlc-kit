@@ -363,7 +363,7 @@ footer .wrap { display: flex; justify-content: space-between; gap: 16px; flex-wr
           <p>Makes sure the run can finish before it starts.</p>
           <ul>
             <li>Checks <code>gh</code> and tracker auth, and warns if the plugin is out of date</li>
-            <li>Validates <code>.claude/sdlc.json</code> and lists the repo's Bash <code>ask</code>/<code>deny</code> rules</li>
+            <li>Validates <code>.sdlc/config.json</code> and lists the repo's Bash <code>ask</code>/<code>deny</code> rules</li>
           </ul>
         </div>
       </div>
@@ -495,7 +495,7 @@ footer .wrap { display: flex; justify-content: space-between; gap: 16px; flex-wr
       <div class="start-row">
         <h3>Your repo's settings</h3>
         <button class="copy" data-copy='{ "tracker": "github" }'><b>{ "tracker": "github" }</b><span class="hint">copy</span></button>
-        <p>Save as <code>.claude/sdlc.json</code> in your repo. Sets where tickets live: <code>file</code>, <code>jira</code>, <code>linear</code>, <code>github</code> or <code>sous</code>. It can also set your project, board and preferred skills. <a href="https://github.com/danielstclair/sdlc-kit/blob/main/docs/reference.md#optional-config">All settings</a></p>
+        <p>Save as <code>.sdlc/config.json</code> in your repo. Sets where tickets live: <code>file</code>, <code>jira</code>, <code>linear</code>, <code>github</code> or <code>sous</code>. It can also set your project, board and preferred skills. <a href="https://github.com/danielstclair/sdlc-kit/blob/main/docs/reference.md#optional-config">All settings</a></p>
       </div>
       <div class="start-row">
         <h3>Guards to switch on or off</h3>
@@ -585,7 +585,16 @@ footer .wrap { display: flex; justify-content: space-between; gap: 16px; flex-wr
     <p class="muted" style="font-size:14px;margin-top:14px">The live dashboard runs on <code>127.0.0.1:7433</code>. <code>/sdlc status</code>, <code>retry KEY</code>, <code>cancel KEY</code>, <code>clear</code>, <code>resume</code> and <code>away off</code> manage the queue. Ready and cancelled runs move to History after a day; ones that need you stay put.</p>
 
     <div class="cast-title">Or leave it running</div>
-    <p class="muted" style="margin-top:0"><code>/sdlc on</code> turns the queue into a software factory for the repo you are in. A background session looks every 15 minutes for tickets you labelled <code>factory-ready</code>, takes two at a time to ready PRs, moves their cards when you use a GitHub Projects board, and drains itself after three in a row need you. <code>/sdlc off</code> finishes what is running and leaves nothing behind. It merges only if you turn on <code>/sdlc merge on</code>, and takes issues you did not label only if you turn on <code>/sdlc triage on</code>. <code>/sdlc pick</code> fills its queue: it checks open tickets against the code, and labels the ones you choose.</p>
+    <p class="muted" style="margin-top:0"><code>/sdlc on</code> turns the queue into a software factory for the repo you are in. A background session looks every 15 minutes for tickets you labelled <code>factory-ready</code> and takes two at a time to ready PRs. <code>/sdlc off</code> finishes what is running and leaves nothing behind. Claude Code only.</p>
+    <div class="guards reveal">
+      <div class="guard"><span class="ok">✓</span><span><b>Picks its own work</b>, if you turn on <code>/sdlc triage on</code>: small, clear GitHub issues you wrote. Risky or unclear ones come back as questions</span></div>
+      <div class="guard"><span class="ok">✓</span><span><b>Looks deeper</b> into an unclear ticket, and asks you only what you alone can decide</span></div>
+      <div class="guard"><span class="ok">✓</span><span><b>Splits</b> a GitHub ticket too big for one PR into sub-issues of about 300 changed lines each</span></div>
+      <div class="guard"><span class="ok">✓</span><span><b>Keeps the order</b>: a GitHub ticket waits until the issues that block it are closed</span></div>
+      <div class="guard"><span class="ok">✓</span><span><b>Merges only if you say so</b>, for one run or for all with <code>/sdlc merge on</code>, after GitHub's checks or your repo's own checks pass</span></div>
+      <div class="guard"><span class="ok">✓</span><span><b>Stops itself</b> after three tickets in a row need you</span></div>
+    </div>
+    <p class="muted" style="font-size:14px;margin-top:14px"><code>/sdlc pick</code> fills its queue: it checks open tickets against the code and labels the ones you choose. <a href="guide/factory.html#background">Set it up</a></p>
 
     <div class="cast-title">The brigade</div>
     <div class="cast reveal">
@@ -613,10 +622,10 @@ footer .wrap { display: flex; justify-content: space-between; gap: 16px; flex-wr
     <h2>Unattended doesn't mean unchecked.</h2>
     <p class="lede">A guard hook watches every factory run and every <code>/sdlc chain</code> run. It enforces your repo's own <code>.claude/settings.json</code> rules and logs every command it blocks. In <code>agent-team --away</code> it also blocks pushes and new PRs. In Claude Code these guards belong to the session that started the run: another session in the same repo can push, open and release PRs as normal. Only a factory run's own ticket branch stays guarded for every session.</p>
     <div class="guards reveal">
-      <div class="guard"><span class="x">✕</span><span>Never <b>merges</b> on its own; <code>release</code> runs only when you ask</span></div>
-      <div class="guard"><span class="x">✕</span><span>No <b>rebases</b> or <b>force pushes</b>. It merges the base branch instead</span></div>
+      <div class="guard"><span class="x">✕</span><span>Never <b>merges</b> unless you ask, or switch it on for the factory with <code>/sdlc merge on</code></span></div>
+      <div class="guard"><span class="x">✕</span><span>No <b>force pushes</b> or <b>rebases</b>: it merges the base branch instead. Away factory runs may rebase their own branch, unless you set <code>/guards strict</code></span></div>
       <div class="guard"><span class="x">✕</span><span>No pushes to <b>main</b>, <b>master</b> or <b>dev</b></span></div>
-      <div class="guard"><span class="x">✕</span><span>No edits to <b>.env*</b> or CI workflows unless the ticket points at them</span></div>
+      <div class="guard"><span class="x">✕</span><span>No edits to <b>.env*</b> files, and none to CI workflows unless the ticket points at them. Away factory runs may edit CI workflows, unless you set <code>/guards strict</code></span></div>
       <div class="guard"><span class="x">✕</span><span>Proofs never touch <b>production</b>; QA deploys need the repo's or your permission</span></div>
       <div class="guard"><span class="x">✕</span><span>Switch on the <b>review</b> guard and no session merges to the default or a protected branch without a review of the current change</span></div>
       <div class="guard"><span class="ok">✓</span><span>An <b>asks ledger</b> keeps your instructions word for word and checks their conditions before a merge or release</span></div>

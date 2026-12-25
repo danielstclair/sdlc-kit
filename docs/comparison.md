@@ -23,11 +23,11 @@ Three well-known kits solve neighboring problems differently. This page says whe
 
 sdlc-kit owns the whole run and enforces rather than advises.
 
-- **Enforcement.** A `PreToolUse` hook blocks merges, rebases, force pushes, pushes to a base branch and edits to `.env*` and CI workflows during autonomous runs. A merge gate, once you switch it on, denies a merge with no review of the PR's current change. Each guard has its own switch. A skill can be told to behave; a hook does not depend on being told.
+- **Enforcement.** A `PreToolUse` hook blocks merges, rebases, force pushes, pushes to a base branch and edits to `.env*` and CI workflows during autonomous runs; by default an away factory run may still rebase its own branch and edit CI workflows, which `/guards strict` denies. A merge gate, once you switch it on, denies a merge with no review of the PR's current change. Each guard has its own switch. A skill can be told to behave; a hook does not depend on being told.
 - **Asks ledger.** What you said, with its conditions, is written to a ledger, checked before a merge, push to a shared branch, release, publish or delete, and re-read after a resume or compaction.
 - **One human gate.** `/sdlc` previews the ticket once when you give it a description or a ticket that fails the check (a ticket that passes starts straight away), then runs in a worktree through PR, CI fixes and review fixes. Every gated skill has an `## Unattended` section with the fixed answer to each gate, so an unattended run never stalls on a question.
 - **Black-box proof.** A fresh `prover` agent, with no view of the implementer's reasoning, drives the change the way a user would and records evidence before the PR opens.
-- **Tests for the kit itself.** Shell logic has suites run on macOS and Linux in CI, routing and behavior have evals, and a link checker covers the docs.
+- **Tests for the kit itself.** Shell logic has test suites, routing and behavior have evals, and a link checker covers the docs.
 - **Tickets as the unit of work.** A markdown file, Jira, Linear, GitHub or Sous ticket carries acceptance criteria through to the proof.
 
 The cost is opinion, and a narrower reach: Claude Code, Codex and Antigravity only.
