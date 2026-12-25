@@ -51,5 +51,5 @@ For `/sdlc pick follow-ups`: issues that bundle everything one review left over.
 
 1. `bash $FU list <org/name>` for the cwd repo, or the keys given. None → say so and stop.
 2. One background `sdlc-kit:verifier` per issue, all in one message (description `follow-ups <n>`): `mode: follow-ups`, the issue's URL and text, and the repo dir. Items already ticked are done: leave them out.
-3. Pipe each final message into `bash $FU split <org/name> <n>`. It opens a small issue per item worth doing, comments the rest with reasons, and closes the old one. Typing the command is the approval for that. It refuses when an item has no verdict: spawn that verifier once more, then report it.
+3. Pipe each final message into `bash $FU split <org/name> <n> --board <repo dir>`. It opens a small issue per item worth doing, comments the rest with reasons, and closes the old one. Typing the command is the approval for that. It refuses when an item has no verdict: spawn that verifier once more, then report it.
 4. End with one line per old issue: tickets opened, notes, dropped. Label nothing.

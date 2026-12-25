@@ -684,6 +684,7 @@ without `origin/`
 No plan gate
 Step 8 per item
 `deliver` step 3's local checks (test + lint + typecheck)
+add to this branch's own fragment and never edit the changelog itself
 `[KEY] address PR review feedback`
 patch-id.sh <DIR> <base> refresh <KEY>
 Skip the `/deliver` offer; return to the caller
