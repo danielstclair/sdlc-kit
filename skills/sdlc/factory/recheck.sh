@@ -4,6 +4,7 @@
 # When only tests failed, deliver/retest.sh sorts them: the branch's own go back to the cook, twice at most; those that fail
 # on the base too become tickets and stop the run; when all pass alone, one more full run decides.
 # refs/sdlc-recheck/<branch> is the base merge a recheck made, so one that died before its push can go on from it.
+# refs/sdlc-deps/<branch> is the commit whose dependencies are installed, while the base is on the PR and its checks are not run.
 LOCKFILES='(^|/)(package-lock\.json|pnpm-lock\.yaml|yarn\.lock|bun\.lockb?|uv\.lock|poetry\.lock|Gemfile\.lock|go\.mod|Cargo\.lock)$'
 
 . "$PLUGIN_ROOT/skills/deliver/full-run.sh"
@@ -132,13 +133,12 @@ full_run() {
   echo "$out"
 }
 
-# Prints what happened. Exit 1: the user has to look; 3: nothing wrong with the PR, try again later; 4: the cook has to fix it.
-check_branch() {
-  local key=$1 pr=$2 wt repo branch base head out
+# Sets wt, repo, branch, base and head for its caller.
+bring_base_in() {
+  local key=$1 pr=$2 out
   read -r branch base head < <(gh pr view "$pr" --json headRefName,baseRefName,headRefOid --jq '"\(.headRefName) \(.baseRefName) \(.headRefOid)"')
   [ -n "$head" ] || { echo "the PR could not be read"; return 3; }
   wt=$(worktree_of "$key") || { echo "its worktree is gone, so its checks cannot run"; return 1; }
-  take_full_run "$wt" || return 3
   fetch_origin "$wt" || { echo "git cannot fetch origin in $wt"; return 1; }
   back_on_branch "$wt" "$branch" "$base"
   at_pr_head "$wt" "$branch" "$head" || { echo "$wt is not at the PR's latest commit on $branch"; return 1; }
@@ -149,14 +149,40 @@ check_branch() {
     merge_base_in "$wt" "$base" "$branch" || return 1
     git -C "$wt" update-ref "refs/sdlc-recheck/$branch" HEAD
   fi
-  out=$(refresh_deps "$wt" "$head" 2>&1) || { echo "dependencies do not install with the latest $base: $(tail -3 <<<"$out" | paste -sd' ' -)"; return 1; }
-  full_run "$wt" "$base" "$key" "$repo" "${pr##*/}" || return
+}
+
+push_base() {
+  local key=$1 pr=$2 out
   can_recheck "$key" || { echo "$key changed meanwhile: nothing pushed"; return 3; }
   [ "$(git -C "$wt" rev-parse HEAD)" = "$head" ] && return
   out=$(github_checks "$pr" "$head") || { echo "the checks of $pr could not be read: nothing pushed"; return 3; }
   [ "$out" = none ] || touch "$CHECKS/$(git -C "$wt" rev-parse HEAD).ci"
   git -C "$wt" push -q origin "HEAD:$branch" 2>/dev/null || { echo "$branch could not be pushed with the latest $base"; return 1; }
   wait_for_github "$pr" "$(git -C "$wt" rev-parse HEAD)"
+}
+
+# Prints what happened. Exit 1: the user has to look; 3: nothing wrong with the PR, try again later; 4: the cook has to fix it.
+check_branch() {
+  local key=$1 pr=$2 wt repo branch base head out
+  if wt=$(worktree_of "$key"); then take_full_run "$wt" || return 3; fi
+  bring_base_in "$key" "$pr" || return
+  out=$(refresh_deps "$wt" "$(git -C "$wt" rev-parse -q --verify "refs/sdlc-deps/$branch" || echo "$head")" 2>&1) || { echo "dependencies do not install with the latest $base: $(tail -3 <<<"$out" | paste -sd' ' -)"; return 1; }
+  git -C "$wt" update-ref -d "refs/sdlc-deps/$branch"
+  full_run "$wt" "$base" "$key" "$repo" "${pr##*/}" || return
+  push_base "$key" "$pr"
+}
+
+# Puts the latest base on the PR before its checks run, so that a review can cover the commit they run on.
+share_commit() {
+  local wt repo branch base head code
+  mkdir -p "$CHECKS"
+  take_turn || return 1
+  bring_base_in "$1" "$2" >/dev/null \
+    && { git -C "$wt" rev-parse -q --verify "refs/sdlc-deps/$branch" >/dev/null || git -C "$wt" update-ref "refs/sdlc-deps/$branch" "$head"; } \
+    && push_base "$1" "$2" >/dev/null
+  code=$?
+  rm -f "$H/recheck.pid"
+  return $code
 }
 
 wait_for_github() {

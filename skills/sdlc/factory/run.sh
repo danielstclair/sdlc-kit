@@ -1002,7 +1002,7 @@ mergeable_head() {
     *) echo "checks: $blocked"; return 1 ;;
   esac
   if ! blocked=$(bash "$PLUGIN_ROOT/skills/sdlc/asks.sh" check merge "$repo#$n" --sha "$head" --factory "$key"); then
-    if grep -qE "^  prohibited, also for factory run $key: " <<<"$blocked" && ! grep -qE '^  (prohibited$|unmet)' <<<"$blocked"; then
+    if only_the_exception "$key" "$blocked"; then
       blocked=$(covers "$key" merge "$repo#$n" "$head"); code=$?
       [ $code = 0 ] || { echo "$blocked"; return $code; }
       blocked="the factory's own checks changed meanwhile"
