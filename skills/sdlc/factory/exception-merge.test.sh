@@ -179,7 +179,7 @@ asks withdraw "$A" --evidence test >/dev/null
 ready 5; f recheck LOCAL-5 >/dev/null
 jq -cn '{words: "Merging is allowed for factory runs", kind: "approval", actions: ["merge"], targets: ["org/app"]}' | asks add >/dev/null
 SDLC_CONFIG_HOME="$T/userconfig" bash "$PLUGIN/skills/guards/guards.sh" on review >/dev/null 2>&1
-check "an ask that only talks about factory runs does not skip the merge gate" 'grep -q "^waiting LOCAL-5 " <<<"$(f merge)" && ! merged 5'
+check "an ask that only talks about factory runs does not skip the merge gate" 'grep -q "^review LOCAL-5 " <<<"$(f merge)" && ! merged 5'
 SDLC_CONFIG_HOME="$T/userconfig" bash "$PLUGIN/skills/guards/guards.sh" off review >/dev/null 2>&1
 check "no review of the factory's own is needed" 'grep -q "^merged LOCAL-5 " <<<"$(f merge)"'
 

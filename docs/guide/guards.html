@@ -52,8 +52,8 @@
           <thead><tr><th scope="col">Input</th><th scope="col">Behavior</th></tr></thead>
           <tbody>
             <tr><th scope="row"><code>/guards</code></th><td>Show the current settings.</td></tr>
-            <tr><th scope="row"><code>/guards on review</code></th><td>Require a current review for merges into the default or a protected branch. Opt-in.</td></tr>
-            <tr><th scope="row"><code>/guards on asks</code></th><td>Block merges with unmet conditions in the asks ledger. Opt-in.</td></tr>
+            <tr><th scope="row"><code>/guards off review</code></th><td>Stop requiring a current review for merges into the default or a protected branch. On by default.</td></tr>
+            <tr><th scope="row"><code>/guards off asks</code></th><td>Stop blocking merges with unmet conditions in the asks ledger. On by default.</td></tr>
             <tr><th scope="row"><code>/guards on|off &lt;guard…|all&gt;</code></th><td>Change individual switches or all of them. An armed run cannot turn off its own guards.</td></tr>
             <tr><th scope="row"><code>/guards relaxed | strict</code></th><td>Choose what <a href="#away">away factory runs</a> may do on their own.</td></tr>
             <tr><th scope="row"><code>/guards reset</code></th><td>Restore defaults.</td></tr>
