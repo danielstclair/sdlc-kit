@@ -680,6 +680,34 @@ export SDLC_KIT_HOME=$saved_kit
 
 echo "# docs"
 check "plugin manifests share one version" '[ "$(jq -r .version $PLUGIN/.claude-plugin/plugin.json)" = "$(jq -r .version $PLUGIN/.codex-plugin/plugin.json)" ] && [ "$(jq -r .version $PLUGIN/.claude-plugin/plugin.json)" = "$(jq -r .version $PLUGIN/.antigravity-plugin/plugin.json)" ]'
+CA=$PLUGIN/.claude-plugin/agents
+OA=$PLUGIN/agents
+fm() { awk '/^---$/ { n++; next } n == 1' "$1"; }
+body() { awk 'n >= 2; /^---$/ { n++ }' "$1"; }
+agent_drift=""
+for f in "$CA"/*.md; do
+  a=$(basename "$f")
+  [ -f "$OA/$a" ] || continue
+  [ "$(body "$f")" = "$(body "$OA/$a")" ] || agent_drift="$agent_drift $a:body"
+  [ "$(fm "$f" | grep -E "^(name|description):")" = "$(fm "$OA/$a" | grep -E "^(name|description):")" ] || agent_drift="$agent_drift $a:name-or-description"
+  case "$(fm "$f" | sed -n "s/^model: //p") $(fm "$OA/$a" | sed -n "s/^model: //p")" in
+    "haiku flash" | "sonnet inherit" | "opus pro" | "opus inherit") ;;
+    *) agent_drift="$agent_drift $a:model" ;;
+  esac
+done
+check "both agent directories hold the same files" '[ "$(ls $CA)" = "$(ls $OA)" ]'
+check "the Claude manifest lists every agent file" '[ "$(jq -r ".agents[]" $PLUGIN/.claude-plugin/plugin.json | sort)" = "$(cd $PLUGIN && ls .claude-plugin/agents/*.md | sed "s|^|./|" | sort)" ]'
+check "agent copies share name, description and body, and models map haiku→flash, sonnet→inherit, opus→pro or inherit:$agent_drift" '[ -z "$agent_drift" ]'
+unlisted=""
+for m in claude codex antigravity; do
+  d=$(jq -r .description "$PLUGIN/.$m-plugin/plugin.json")
+  for sk in "$PLUGIN"/skills/*/SKILL.md; do
+    grep -q "^description: \"Deprecated" "$sk" && continue
+    s=$(basename "$(dirname "$sk")")
+    grep -qE "(^|[ (,])$s([ ,).:]|\$)" <<<"$d" || unlisted="$unlisted $m:$s"
+  done
+done
+check "every manifest description names every skill that is not deprecated:$unlisted" '[ -z "$unlisted" ]'
 check "agent-team SKILL.md calls stage.sh --recipe agent-team" 'grep -q "stage.sh" $PLUGIN/skills/agent-team/SKILL.md && grep -qF -- "--recipe agent-team" $PLUGIN/skills/agent-team/SKILL.md'
 
 echo "# s-tier layout: sdlc-factory removed"
