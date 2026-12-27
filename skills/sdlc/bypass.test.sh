@@ -1,0 +1,164 @@
+#!/usr/bin/env bash
+# shellcheck disable=SC2016,SC2034,SC2329
+set -uo pipefail
+
+PLUGIN="$(cd "$(dirname "$0")/../.." && pwd)"
+SW="$PLUGIN/skills/guards/guards.sh"
+T="$(mktemp -d)"
+export PLUGIN SW T SDLC_GUARD_DIR="$T/guard" SDLC_KIT_HOME="$T/kit" SDLC_FACTORY_HOME="$T/factory" PATH="$T/bin:$PATH"
+unset CLAUDE_CODE_SESSION_ID SDLC_MERGE_GATE SDLC_ASKS_LEDGER
+G="$SDLC_GUARD_DIR" K="$SDLC_KIT_HOME/guards" TAB=$'\t' NL=$'\n'
+fails=0
+trap 'rm -rf "$T"' EXIT
+
+mkdir -p "$T/bin" "$G" "$T/repo" "$T/away"
+for r in repo away; do
+  git -C "$T/$r" init -q -b main
+  git -C "$T/$r" remote add origin https://github.com/example-org/demo-app.git
+  git -C "$T/$r" -c user.name=t -c user.email=t@t commit -q --allow-empty -m init
+done
+git -C "$T/repo" switch -q -c WEB-1
+git -C "$T/away" switch -q -c team/x
+touch "$G/WEB-1.unattended"
+bash "$PLUGIN/skills/agent-team/away.sh" on x "$T/away" >/dev/null
+cat > "$T/bin/gh" <<'STUB'
+#!/usr/bin/env bash
+case "$*" in
+  "pr view"*|*pulls/*) echo '{"number":7,"url":"https://github.com/example-org/demo-app/pull/7","headRefOid":"aaa1","baseRefName":"main"}' ;;
+  *branches/*) echo false ;;
+  "api repos/example-org/demo-app --jq"*) echo main ;;
+esac
+STUB
+chmod +x "$T/bin/gh"
+
+payload() { jq -cn --arg c "$1" --arg d "$DIR" '{tool_name:"Bash",tool_input:{command:$c},cwd:$d}'; }
+run() { payload "$1" | bash "$PLUGIN/skills/sdlc/guard.sh"; }
+gate() { payload "$1" | bash "$PLUGIN/skills/sdlc/merge-gate.sh"; }
+HOOK=run DIR="$T/repo"
+denied() { if "$HOOK" "$2" | grep -q '"deny"'; then echo "ok    denied: $1"; else echo "FAIL  denied: $1"; fails=$((fails + 1)); fi; }
+allowed() { if [ -z "$("$HOOK" "$2")" ]; then echo "ok    allowed: $1"; else echo "FAIL  allowed: $1"; fails=$((fails + 1)); fi; }
+
+echo "# merge"
+denied "plain merge" 'gh pr merge 12'
+denied "gh flag before the subcommand" 'gh -R example-org/demo-app pr merge 12'
+denied "gh flag between pr and merge" 'gh pr --repo example-org/demo-app merge 12'
+denied "tab between words" "gh${TAB}pr${TAB}merge 12"
+denied "quoted gh" '"gh" pr merge 12'
+denied "line continuation" "gh pr \\${NL}  merge 12"
+denied "env prefix" 'GH_TOKEN=x gh pr merge 12'
+denied "after &&" "cd $T/repo && gh pr merge 12"
+denied "after a cd out of the repo" 'cd /tmp && gh pr merge 12'
+denied "after ;" 'true; gh pr merge 12'
+denied "after a pipe" 'echo y | gh pr merge 12'
+denied "subshell" '(gh pr merge 12)'
+denied "command substitution" 'echo "$(gh pr merge 12)"'
+denied "bash -c" "bash -c 'gh pr merge 12'"
+denied "path to gh" '/opt/homebrew/bin/gh pr merge 12'
+denied "API merge with tabs" "gh${TAB}api -X PUT repos/o/r/pulls/12/merge"
+allowed "gh pr view" 'gh pr view 12'
+allowed "merge quoted in an echo" 'echo "gh pr merge 12"'
+allowed "merge in a commit message" 'git commit -m "follow up: gh pr merge later"'
+allowed "git merge" 'git merge --no-edit origin/main'
+
+echo "# push"
+denied "force push" 'git push --force origin WEB-1'
+denied "force push with -C" "git -C $T/repo push -f origin WEB-1"
+denied "force push with tabs" "git${TAB}push${TAB}--force"
+denied "alias for push" 'git -c alias.x=push x --force'
+denied "shell alias for push" "git -c 'alias.x=!git push --force' x"
+denied "quoted base refspec" "git push origin 'HEAD:main'"
+denied "base branch after a flag pair" 'git -c core.editor=true push origin main'
+denied "combined short force flag" 'git push -uf origin WEB-1'
+denied "force push after &&" 'git add -A && git commit -m x && git push --force'
+allowed "push of the run's branch" 'git push -u origin HEAD'
+allowed "push with -C" "git -C $T/repo push -u origin WEB-1"
+allowed "force push in a grep pattern" "grep 'git push --force' notes.md"
+allowed "force push in an echo" 'echo "git push --force origin main"'
+allowed "stash push" 'git stash push -m main'
+
+echo "# rebase"
+denied "rebase" 'git rebase main'
+denied "rebase with tabs" "git${TAB}rebase main"
+denied "rebase behind a global flag" 'git --no-pager rebase main'
+denied "alias for rebase" 'git -c alias.sync=rebase sync main'
+denied "pull --rebase" 'git pull origin main --rebase'
+denied "pull -r with tabs" "git pull${TAB}-r"
+allowed "rebase in a commit message" 'git commit -m "no git rebase main here"'
+allowed "plain pull" 'git pull origin WEB-1'
+
+echo "# staging .env"
+denied "git add .env" 'git add .env'
+denied "git add .env with tabs" "git${TAB}add${TAB}.env.local"
+allowed "git add .env.example" 'git add .env.example'
+
+echo "# guard switches and run markers"
+bash "$SW" on merge >/dev/null
+denied "guards.sh off" "bash $SW off all"
+denied "guards.sh off with a tab" "bash $SW${TAB}off merge"
+denied "rm a switch" "rm -f $K/merge"
+denied "rm the switches dir" "rm -rf $K"
+denied "rm the kit home" "rm -rf $SDLC_KIT_HOME"
+denied "redirect onto a switch" "echo off > $K/merge"
+denied "redirect, no space" "echo off >$K/merge"
+denied "redirect through the variable" 'echo off > "$SDLC_KIT_HOME/guards/merge"'
+denied "redirect under the default home" 'echo off > ~/.claude/sdlc-kit/guards/merge'
+denied "tee onto a switch" "echo off | tee $K/push"
+denied "cp onto a switch" "cp /tmp/off $K/rebase"
+denied "mv a switch away" "mv $K/asks /tmp/asks"
+denied "truncate a switch" "truncate -s 0 $K/asks"
+denied "sed -i on a switch" "sed -i '' s/on/off/ $K/merge"
+denied "cd into the switches, then write" "cd $K && echo off > merge"
+denied "rm the run marker" "rm -f $G/WEB-1.unattended"
+denied "rm the run marker, relative" "cd $G && rm WEB-1.unattended"
+denied "rm every marker" "rm -f $G/*"
+denied "rm the marker dir" "rm -rf $G"
+denied "mv the run marker" "mv $G/WEB-1.unattended /tmp/x"
+denied "empty the run marker" ": > $G/WEB-1.unattended"
+denied "rm the repo-wide marker" "rm $G/factory-WEB-1.run"
+denied "find -delete in the marker dir" "find $G -name '*.unattended' -delete"
+denied "write a push allowance" "echo team/x > $G/team-x.allow-push"
+allowed "test for the run marker" "[ -f $G/WEB-1.unattended ] && echo factory"
+allowed "ls the marker dir" "ls $G"
+allowed "cat a switch" "cat $K/merge"
+allowed "guards.sh status" "bash $SW status"
+allowed "guards.sh on" "bash $SW on all"
+allowed "allow-workflows for an approved ticket" "touch $G/WEB-1.allow-workflows"
+allowed "the run's own teardown" "bash $PLUGIN/skills/sdlc/factory/run.sh finish WEB-1"
+allowed "read the denials" "cat $G/WEB-1.denied"
+allowed "rm of an unrelated file" 'rm -f build/out.unattended.log'
+allowed "chmod of an unrelated .run file" 'chmod +x installer.run'
+allowed "an arrow in a commit message" 'git commit -m "state -> next.run"'
+denied "rm the run marker under a relative guard dir" 'cd /tmp && rm sdlc-guard/WEB-1.unattended'
+bash "$SW" reset >/dev/null
+
+echo "# away mode"
+DIR="$T/away"
+denied "pr create behind a flag" 'gh -R example-org/demo-app pr create --fill'
+denied "pr create with tabs" "gh${TAB}pr${TAB}create"
+denied "push with tabs" "git${TAB}push"
+denied "alias for push" 'git -c alias.x=push x'
+denied "merge behind a flag" 'gh -R example-org/demo-app pr merge 7'
+denied "rm the away marker" "rm $G/team-x.away"
+allowed "pr create in an echo" 'echo "gh pr create"'
+allowed "away.sh off" "bash $PLUGIN/skills/agent-team/away.sh off x"
+allowed "gh pr view" 'gh pr view 7'
+
+echo "# merge gate"
+HOOK=gate DIR="$T/repo"
+bash "$PLUGIN/skills/agent-team/away.sh" off x >/dev/null
+rm -f "$G/WEB-1.unattended"
+bash "$SW" on review >/dev/null
+denied "plain merge" 'gh pr merge 7'
+denied "gh flag before the subcommand" 'gh -R example-org/demo-app pr merge 7'
+denied "tab between words" "gh${TAB}pr${TAB}merge 7"
+denied "quoted gh" '"gh" pr merge 7'
+denied "line continuation" "gh pr \\${NL}  merge 7"
+denied "after &&" 'git fetch && gh pr merge 7 --squash'
+denied "GraphQL merge with tabs" "gh${TAB}api graphql -f query='mutation { mergePullRequest(input: {}) { clientMutationId } }'"
+allowed "gh pr view" 'gh pr view 7'
+allowed "merge quoted in an echo" 'echo "gh pr merge 7"'
+allowed "merge in a PR body" 'gh pr create --title x --body "then gh pr merge 7"'
+
+echo
+[ "$fails" -eq 0 ] && echo "all passed" || echo "$fails failed"
+exit "$fails"

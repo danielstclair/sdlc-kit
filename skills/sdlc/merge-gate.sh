@@ -12,6 +12,7 @@
 set -uo pipefail
 . "$(dirname "$0")/lib.sh"
 here="$(cd "$(dirname "$0")" && pwd)"
+. "$here/hold.sh"
 
 runtime="${1:-claude}"
 allow() {
@@ -44,26 +45,28 @@ Stop and tell the user what is unmet. Only the user can override: they switch th
   exit 0
 }
 
+words="$(command_words "$cmd")"
 stripped="$(sed -E "s/\"[^\"]*\"/Q/g; s/'[^']*'/Q/g" <<<"$cmd")"
 repo="" sel=""
 if [[ $stripped =~ repos/([^/[:space:]]+/[^/[:space:]]+)/pulls/([0-9]+)/merge ]]; then
   repo=${BASH_REMATCH[1]} sel=${BASH_REMATCH[2]}
 elif [[ $stripped =~ merge\.sh[\"\']?[[:space:]]+([^[:space:]]+/[^[:space:]]+)[[:space:]]+([0-9]+)[[:space:]]+--head ]]; then
   repo=${BASH_REMATCH[1]} sel=${BASH_REMATCH[2]}
-elif grep -qE 'gh +pr +merge' <<<"$stripped"; then
-  seg="$(grep -oE 'gh +pr +merge[^;&|]*' <<<"$stripped" | head -1)"
-  prev=""
-  read -ra toks <<<"${seg#*merge}"
+elif seg="$(LC_ALL=C grep -m1 -E "${GH}pr$U${FLAGS}merge$U" <<<"$words")"; then
+  prev="" past=""
+  IFS=$U read -ra toks <<<"${seg#*"gh$U"}"
   for tok in "${toks[@]}"; do
     case "$prev" in --repo|-R) repo=$tok ;; esac
     case "$tok" in
       --repo=*) repo=${tok#--repo=} ;;
       -*) ;;
-      *) case "$prev" in --repo|-R|-t|--subject|-b|--body|-F|--body-file|--match-head-commit|-A|--author-email) ;; *) [ -n "$sel" ] || sel=$tok ;; esac ;;
+      *) case "$prev" in --repo|-R|-t|--subject|-b|--body|-F|--body-file|--match-head-commit|-A|--author-email) ;; *)
+        if [ -z "$past" ]; then [ "$tok" != merge ] || past=1; elif [ -z "$sel" ]; then sel=$tok; fi ;;
+      esac ;;
     esac
     prev=$tok
   done
-elif grep -qE 'gh +api +graphql' <<<"$stripped" && grep -qE 'mergePullRequest|enqueuePullRequest' <<<"$cmd"; then
+elif matches "${GH}api$U(.*$U)?graphql$U" "$words" && grep -qE 'mergePullRequest|enqueuePullRequest' <<<"$cmd"; then
   deny "a GraphQL merge can't be checked against the asks ledger or a review. Merge with gh pr merge <N> --repo <owner/repo> instead."
 else
   allow

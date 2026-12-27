@@ -87,6 +87,19 @@ segments() {
     s/^((\.\/)?gradlew) +-p +[^ ]+/\1/; s/^((\.\/)?mvnw?) +-f +[^ ]+/\1/' <<<"$s"
 }
 
+# A command's words (command-words.awk) with a git alias given by `-c alias.<name>=<value>` written out in place of its name.
+command_words() {
+  local u=$'\x1f' words
+  words=$(LC_ALL=C awk -f "$(dirname "${BASH_SOURCE[0]}")/command-words.awk" <<<"$1" 2>/dev/null) || words="$u${1//[[:space:]]/$u}$u"
+  LC_ALL=C awk -F"$u" -v OFS="$u" '{
+    for (i = 3; i < NF; i++) if ($(i - 1) == "-c" && match(tolower($i), /^alias\.[^=]+=!?/)) {
+      name = substr($i, 7, index($i, "=") - 7); value = substr($i, RLENGTH + 1); gsub(/[ \t]+/, OFS, value)
+      for (j = i + 1; j < NF; j++) if (tolower($j) == tolower(name)) $j = value
+    }
+    print
+  }' <<<"$words"
+}
+
 repo_marker() {
   local common session=${3:-} marker owner
   common="$(git -C "$1" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)"
