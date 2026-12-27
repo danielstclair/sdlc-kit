@@ -18,7 +18,7 @@
 # Workers run under the parent session's settings, so the target repo's own .claude/settings.json
 # Bash deny/ask rules are enforced here (`git -C x commit` counts as `git commit`); with <KEY>.away (factory away mode)
 # an ask rule denies instead, so no run waits on a human.
-# A run can't write, move or remove the guard switches or its markers from Bash either; the kit's own scripts still do.
+# A run can't write, move or remove the guard switches or its markers from Bash or with an edit tool either; the kit's own scripts still do.
 # ponytail: Bash writes to .env* (redirects, cp) are not caught; only Edit/Write are.
 # ponytail: commands are matched on their parsed words, so a curl to the API, a script file or interpreter one-liner that calls gh, git or rm inside, a word built from a variable, an alias from git config, and a repo named by --git-dir, --work-tree or GIT_DIR are not caught.
 
@@ -94,7 +94,7 @@ if [ "$tool" = Bash ]; then
 fi
 run_dir=$dir
 while IFS= read -r d; do
-  if has_run "$d"; then run_dir=$d; break; fi
+  if [ -n "$d" ] && has_run "$d"; then run_dir=$d; break; fi
 done <<<"$dirs"
 key="$(branch_key "$run_dir")"
 mark="$G/${key:-none}"
@@ -149,11 +149,19 @@ tampers() {
   place="((($kit_dir)(/[^$U/]*[*?[]$WORD)?|$guard(/${WORD}[*?[]$WORD)?)/?|($WORD/)?(sdlc-kit|${WORD}SDLC_KIT_HOME\}?)/(\.?/)*guards/$WORD|$guard/${WORD}[.{,](unattended|run|away|switch|allow-push)([,}]$WORD)?)"
   verb="rm|rmdir|unlink|shred|mv|cp|ln|install|rsync|tee|truncate|chmod|chown|dd"
   matches "${U}[^${U}[:space:]]*>>?$U?$place$U|$U($WORD/)?($verb|touch)$U(.*$U)?(of=)?$place$U|$U($WORD/)?(sed|perl)$U(.*$U)?(-[a-zA-Z]*i$WORD|--in-place$WORD)$U(.*$U)?$place$U|$U($WORD/)?find$U(.*$U)?$place$U.*$U-(delete|exec|execdir|ok)$U" "$w" && return
-  matches "$U(cd|pushd)$U($dir)/?$U" "$w" && matches ">|$U($WORD/)?($verb|sed|perl|find)$U" "$w"
+  matches "$U(cd|pushd)$U($dir)/?$U" "$w" || return
+matches "$U($WORD/)?($verb|sed|perl|find)$U" "$w" && return
+LC_ALL=C grep -oE "${U}[0-9&<]*>[>&|]?$U?$WORD" <<<"$w" | LC_ALL=C grep -qvE ">[>&|]?$U?/|>&[0-9-]+\$"
+}
+edits_guard_file() {
+  local p
+  p=$(tidy "$path")
+  [[ $p == "$(tidy "$(guard_switches)")"/* || $p == */.claude/sdlc-kit/guards/* ]] && return
+  [[ $p == "$(tidy "$G")"/* || $p == */sdlc-guard/* ]] && [[ $p =~ \.(unattended|run|away|switch|allow-push)$ ]]
 }
 keep_markers() {
-  [ "$tool" = Bash ] || return 0
-  tampers && decide deny "writing, moving or removing the guard switches or a run marker during a run" "Only the user does this, from their own terminal or a session with no run armed. A run ends with its own script (run.sh finish, away.sh off)."
+  case "$tool" in Bash) tampers ;; Edit|Write|MultiEdit|NotebookEdit) edits_guard_file ;; *) false ;; esac || return 0
+  decide deny "writing, moving or removing the guard switches or a run marker during a run" "Only the user does this, from their own terminal or a session with no run armed. A run ends with its own script (run.sh finish, away.sh off)."
 }
 
 [ "$tool" != Bash ] || hold_to_asks
@@ -194,6 +202,7 @@ if [ -n "$armed" ]; then
   keep_markers
   mark=$own
 fi
+[ "$tool" = Bash ] || ! has_run "${cwd:-.}" || keep_markers
 
 if [ ! -f "$mark.unattended" ]; then
   factory="$(repo_marker "$run_dir" 'factory-*.run' "$session")"
@@ -293,16 +302,18 @@ case "$tool" in
       push_on_base "$line"
     done < <(LC_ALL=C grep -E "$PUSH" <<<"$argv")
     guard_on rules || allow
-    checked=''
-    while IFS= read -r dir <&3; do
-      repo_settings="$(git -C "$dir" rev-parse --show-toplevel 2>/dev/null)/.claude/settings.json"
-      [ -f "$repo_settings" ] || continue
-      case "$checked" in *"|$repo_settings|"*) continue ;; esac
-      checked="$checked|$repo_settings|"
-      while IFS=$'\t' read -r kind rule; do
-        body=${rule#Bash(}; body=${body%)}
-        while IFS= read -r seg; do
-          [ -n "$seg" ] && rule_matches "$body" "$seg" || continue
+    while IFS= read -r part <&4; do
+      seg=$(segments "$part")
+      [ -n "$seg" ] || continue
+      checked=''
+      while IFS= read -r dir <&3; do
+        repo_settings="$(git -C "$dir" rev-parse --show-toplevel 2>/dev/null)/.claude/settings.json"
+        [ -f "$repo_settings" ] || continue
+        case "$checked" in *"|$repo_settings|"*) continue ;; esac
+        checked="$checked|$repo_settings|"
+        while IFS=$'\t' read -r kind rule; do
+          body=${rule#Bash(}; body=${body%)}
+          rule_matches "$body" "$seg" || continue
           [ "$kind" = deny ] && deny rules "repo rule $rule in $repo_settings"
           relaxed rules && continue
           [ -f "$mark.away" ] && decide deny "repo rule $rule in $repo_settings needs a human, and the factory is in away mode" "Hard-stop and name it under 'Needs you' in the report."
@@ -311,10 +322,10 @@ case "$tool" in
             deny rules "approval declined or unavailable for repo rule $rule in $repo_settings"
           fi
           decide ask "repo rule $rule in $repo_settings" "The repo asks a human to approve this."
-        done < <(segments "$cmd")
-      done < <(jq -r '(.permissions.deny // [] | map("deny\t" + .)) + (.permissions.ask // [] | map("ask\t" + .))
-        | .[] | select(test("\tBash\\("))' "$repo_settings" 2>/dev/null)
-    done 3<<<"$dirs"
+        done < <(jq -r '(.permissions.deny // [] | map("deny\t" + .)) + (.permissions.ask // [] | map("ask\t" + .))
+          | .[] | select(test("\tBash\\("))' "$repo_settings" 2>/dev/null)
+      done 3< <(while IFS= read -r line; do command_dirs "$line" "$here"; done <<<"$(command_words "$part")" | awk '!seen[$0]++')
+    done 4< <(split_segments "$cmd")
     ;;
   Edit|Write|MultiEdit|NotebookEdit)
     case "$(basename "$path")" in .env*) deny files "editing $path" ;; esac

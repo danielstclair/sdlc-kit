@@ -1,34 +1,41 @@
 # Splits shell text into its commands: one per line, words between \037 with quotes removed, so a guard can tell a flag
 # from prose in a quoted title or body. Text inside $(…), `…`, `bash -c` and `eval` is listed as commands of its own.
 # A newline inside quotes or nested text is kept as \036 until output, so a comment ends there and the next line is still read.
-# Heredoc bodies and comments are dropped, but a heredoc that a shell runs or that never closes is read as commands. Not a full parser: variables stay as written.
+# Heredoc bodies and comments are dropped, but a heredoc that a shell runs or that never closes is read as commands, and so is a $(…) on a line of an unquoted one.
+# Words piped or here-stringed into a shell and a trap's command are read as commands too. Not a full parser: variables stay as written.
 
 function top() { return substr(modes, length(modes)) }
 function push(mode) { modes = modes mode }
 function pop() { modes = substr(modes, 1, length(modes) - 1) }
 function raw() { return modes ~ /[PB]/ }
 function add(text) { word = word text; in_word = 1 }
+function to_shell(text) { return text ~ /^([A-Za-z_][A-Za-z0-9_]*=[^\037]*\037)*([^\037]*\/)?(ba|da|k|z)?sh\037/ }
+function runs_next(flag) { return flag ~ /^(-[a-z]*c|eval|trap)$/ || (flag ~ /^-[A-Za-z]*c[A-Za-z]*$/ && to_shell(command)) }
 
 function end_word(  inner) {
   if (!in_word) return
   command = command word "\037"
   inner = word
   if (sub(/^[^`$]*(\$[^(`][^`$]*)*(\$\(|`)/, "", inner)) nested[++nested_count] = inner
-  else if (last ~ /^(-[a-z]*c|eval)$/) nested[++nested_count] = word
-  last = word; word = ""; in_word = 0
+  if (runs_next(last) || (last == "<<<" && to_shell(command))) nested[++nested_count] = word
+  else if (word ~ /^<<<./ && to_shell(command)) nested[++nested_count] = substr(word, 4)
+  if (word !~ /^-/ || !runs_next(last) || !(to_shell(command) || last ~ /^(eval|trap)$/)) last = word
+  word = ""; in_word = 0
 }
 
-function end_command() {
+function end_command(separator,  fed, k) {
   end_word()
+  if (piped != "" && to_shell(command)) for (k = split(piped, fed, "\037"); k > 0; k--) nested[++nested_count] = fed[k]
+  if (command != "" || separator == "|") piped = separator == "|" ? command : ""
   gsub(/\036/, " ", command)
   if (command != "") print "\037" command
   command = ""; last = ""
 }
 
-function reset() { modes = "N"; word = command = last = heredoc = ""; in_word = 0 }
+function reset() { modes = "N"; word = command = last = heredoc = piped = ""; in_word = 0 }
 
 function runs_shell(text) {
-  return text ~ /(^|[^A-Za-z0-9_.$-])(ba|z)?sh([ \t]+([-+][^ \t]*|pipefail|errexit|nounset|[0-9&]*[<>]+[ \t]*[^ \t]+))*([ \t]+-[a-z]*s[ \t].*|[ \t]*($|[;&|)#]))/ || text ~ /\|[ \t]*\\?$/
+  return text ~ /(^|[^A-Za-z0-9_.$-])(ba|da|k|z)?sh([ \t]+([-+][^ \t]*|pipefail|errexit|nounset|[0-9&]*[<>]+[ \t]*[^ \t]+))*([ \t]+-[a-z]*s[ \t].*|[ \t]*($|[;&|)#]))/ || text ~ /\|[ \t]*\\?$/
 }
 
 function before_heredoc(  finished, open) {
@@ -45,15 +52,22 @@ function open_heredoc(rest,  size) {
   size = RLENGTH
   heredoc = substr(rest, 1, size)
   sub(/^<<-?[ \t]*/, "", heredoc)
-  gsub(/["'\\]/, "", heredoc)
+  expands = !gsub(/["'\\]/, "", heredoc)
   dropped_count = 0
-  for_shell = last ~ /^(-[a-z]*c|eval)$/ || runs_shell(before_heredoc() " " substr(rest, size + 1))
+  for_shell = runs_next(last) || runs_shell(before_heredoc() " " substr(rest, size + 1))
   return size
 }
 
-function close_heredoc(  k) {
+function close_heredoc(  k, inner) {
   heredoc = ""
-  if (!for_shell) return
+  if (!for_shell) {
+    for (k = 1; expands && k <= dropped_count; k++) {
+      inner = dropped[k]
+      gsub(/\\./, "", inner)
+      if (sub(/^[^`$]*(\$[^(`][^`$]*)*(\$\(|`)/, "", inner)) nested[++nested_count] = inner
+    }
+    return
+  }
   for (k = 1; k <= dropped_count; k++) {
     while (k < dropped_count && sub(/\\$/, "", dropped[k])) { dropped[k + 1] = dropped[k] dropped[k + 1]; k++ }
     nested[++nested_count] = dropped[k]
@@ -120,7 +134,7 @@ function scan(line,  i, n, c, following, mode, skipped) {
       if (word ~ /[^0-9&<>]/) end_word()
       add(c)
     }
-    else if (c ~ /[;&|()\036]/) end_command()
+    else if (c ~ /[;&|()\036]/) end_command(c)
     else add(c)
   }
   if (top() == "N") end_command()

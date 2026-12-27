@@ -48,8 +48,11 @@ Stop and tell the user what is unmet. Only the user can override: they switch th
 words="$(command_words "$cmd")"
 stripped="$(sed -E "s/\"[^\"]*\"/Q/g; s/'[^']*'/Q/g" <<<"$cmd")"
 repo="" sel=""
+api_merge="$U(https?://[^/$U]+)?/?repos/([^/$U]+/[^/$U]+)/pulls/([0-9]+)/merge([?]$WORD)?$U"
 if [[ $stripped =~ repos/([^/[:space:]]+/[^/[:space:]]+)/pulls/([0-9]+)/merge ]]; then
   repo=${BASH_REMATCH[1]} sel=${BASH_REMATCH[2]}
+elif seg="$(LC_ALL=C grep -m1 -E "${GH}api$U(.*$U)?${api_merge#"$U"}" <<<"$words")" && [[ $seg =~ $api_merge ]]; then
+  repo=${BASH_REMATCH[2]} sel=${BASH_REMATCH[3]}
 elif [[ $stripped =~ merge\.sh[\"\']?[[:space:]]+([^[:space:]]+/[^[:space:]]+)[[:space:]]+([0-9]+)[[:space:]]+--head ]]; then
   repo=${BASH_REMATCH[1]} sel=${BASH_REMATCH[2]}
 elif seg="$(LC_ALL=C grep -m1 -E "${GH}pr$U${FLAGS}merge$U" <<<"$words")"; then
@@ -59,6 +62,7 @@ elif seg="$(LC_ALL=C grep -m1 -E "${GH}pr$U${FLAGS}merge$U" <<<"$words")"; then
     case "$prev" in --repo|-R) repo=$tok ;; esac
     case "$tok" in
       --repo=*) repo=${tok#--repo=} ;;
+      -R?*) repo=${tok#-R} ;;
       -*) ;;
       *) case "$prev" in --repo|-R|-t|--subject|-b|--body|-F|--body-file|--match-head-commit|-A|--author-email) ;; *)
         if [ -z "$past" ]; then [ "$tok" != merge ] || past=1; elif [ -z "$sel" ]; then sel=$tok; fi ;;

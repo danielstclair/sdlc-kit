@@ -25,9 +25,6 @@ target_dir() {
   echo "${d:-.}"
 }
 
-# Directories the commands of a Bash call may run in: every `cd`/`pushd` target that is a git repo, and the session cwd.
-# The cwd is left out only when the call starts with a plain `cd <repo dir>` followed by `&&`, `;` or a newline and no
-# other move (`cd -`, `popd`, a variable or unknown target, a dir flag holding a variable) is on it. $3 is the command_words output; its order is not relied on.
 line_dirs() {
   local cwd=$1 u=$'\x1f' lead=$'^[[:space:]]*cd[[:space:]]+[^[:space:];&|()<>]+[[:space:]]*(&&|;|\n)' keep='' out='' t base found
   [[ $2 =~ $lead ]] || keep=1
@@ -48,8 +45,6 @@ line_dirs() {
   awk 'NF && !seen[$0]++' <<<"$out"
 }
 
-# Directories one parsed command ($1, a command_words line) may run in: its own dir flag (`git -C`, `npm --prefix`, …)
-# when that is a git repo, else the line's dirs ($2, from line_dirs).
 command_dirs() {
   local u=$'\x1f' flags='--prefix|--cwd|--dir|--directory|--manifest-path' list w prev='' own='' base d out=''
   ! LC_ALL=C grep -qE "$u([^$u]*/)?(git|pnpm|make|go)$u" <<<"$1" || flags="$flags|-C"
@@ -118,23 +113,28 @@ rule_matches() {
   [[ $c == $p || $c == $p" "* ]]
 }
 
+split_segments() {
+  local s=${1%%$'\n'*} nl=$'\n'
+  s=${s//&&/$nl}; s=${s//||/$nl}; s=${s//;/$nl}; s=${s//|/$nl}
+  echo "$s"
+}
+
 # Each segment of the command's first line, with tool dir flags (`git -C <dir>`, `npm --prefix <dir>`, …)
 # and a wrapping `(cd <dir> && …)` subshell dropped,
 # so repo rules like `git commit *` still match how sdlc workers write commands.
 # ponytail: splits on && || ; | only; quoted operators and subshells are not parsed.
 segments() {
-  local s=${1%%$'\n'*} nl=$'\n'
-  s=${s//&&/$nl}; s=${s//||/$nl}; s=${s//;/$nl}; s=${s//|/$nl}
-  sed -E 's/^[ (]+//; s/[ )]+$//
+  split_segments "$1" | sed -E 's/^[ (]+//; s/[ )]+$//
     s/^(git|pnpm|make|go) +-C +[^ ]+/\1/; s/^pnpm +--dir +[^ ]+/pnpm/; s/^npm +--prefix +[^ ]+/npm/
     s/^(yarn|bun) +--cwd +[^ ]+/\1/; s/^uv +--directory +[^ ]+/uv/
-    s/^((\.\/)?gradlew) +-p +[^ ]+/\1/; s/^((\.\/)?mvnw?) +-f +[^ ]+/\1/' <<<"$s"
+    s/^((\.\/)?gradlew) +-p +[^ ]+/\1/; s/^((\.\/)?mvnw?) +-f +[^ ]+/\1/'
 }
 
 command_words() {
   local u=$'\x1f' words
   words=$(LC_ALL=C awk -f "$(dirname "${BASH_SOURCE[0]}")/command-words.awk" <<<"$1" 2>/dev/null) || words="$u${1//[[:space:]]/$u}$u"
   LC_ALL=C awk -F"$u" -v OFS="$u" '{
+    typed = $0
     for (changed = pass = 1; changed && pass < NF; pass++) {
       changed = 0
       for (i = 3; i < NF; i++) if ($(i - 1) == "-c" && match(tolower($i), /^alias\.[^=]+=!?/)) {
@@ -142,7 +142,8 @@ command_words() {
         for (j = i + 1; j < NF; j++) if (tolower($j) == tolower(name) && $j != value) { $j = value; changed = 1 }
       }
     }
-    print
+    print typed
+    if ($0 != typed) print
   }' <<<"$words"
 }
 

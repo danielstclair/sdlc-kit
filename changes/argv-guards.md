@@ -10,3 +10,10 @@
 - A run can no longer get a push or rebase from a base branch past the guard by naming another repo first (`git -C <other repo> status; git push`, `(cd <other repo> && ls); git push`), nor skip the guard from a directory with no run by doing the same before a command in a run's worktree.
 - A command on a later line of a quoted or `$'…'` script (`bash -c $'# note\ngh pr merge 12'`) is no longer hidden by a comment on an earlier line.
 - The guard switches and run markers are also protected behind `//`, `/./`, a trailing `/.` and `name/../` in the path.
+- A script handed to a shell as `bash -ce '…'`, `bash -c -- '…'`, a here-string (`bash <<< '…'`), an `echo … | bash` pipe or a `trap`, and a `$(…)` on a line of an unquoted heredoc, are read as commands again.
+- A run can no longer change the guard switches or its markers with the Write or Edit tool.
+- An edit is judged against the run of the edited file's worktree again, not the session's working directory.
+- A repo's own Bash rules apply only to the commands that run in that repo, so `rm x; git -C <other repo> status` is no longer stopped by the other repo's rule.
+- The asks hold of a switched-on factory run sees a push made through `-c alias.<name>=push`, and an alias that shadows a git command (`-c alias.push=status push`) no longer hides the real one.
+- The merge gate checks an API merge whose path is quoted (`gh api -X PUT "repos/<owner>/<repo>/pulls/<N>/merge"`) and reads an attached `-R<owner/repo>`.
+- Reading a file after `cd` into the guard or kit directory with `2>/dev/null` on the line is no longer denied as tampering.

@@ -24,6 +24,7 @@ bash "$PLUGIN/skills/agent-team/away.sh" on x "$T/away" >/dev/null
 cat > "$T/bin/gh" <<'STUB'
 #!/usr/bin/env bash
 case "$*" in "pr view"*) pwd -P > "$T/gh-cwd" ;; esac
+echo "$*" >> "$T/gh-log"
 case "$*" in
   "pr view"*|*pulls/*) echo '{"number":7,"url":"https://github.com/example-org/demo-app/pull/7","headRefOid":"aaa1","baseRefName":"main"}' ;;
   *branches/*) echo false ;;
@@ -32,7 +33,8 @@ esac
 STUB
 chmod +x "$T/bin/gh"
 
-payload() { jq -cn --arg c "$1" --arg d "$DIR" '{tool_name:"Bash",tool_input:{command:$c},cwd:$d}'; }
+payload() { jq -cn --arg c "$1" --arg d "$DIR" --arg s "${SID:-}" '{tool_name:"Bash",tool_input:{command:$c},cwd:$d,session_id:$s}'; }
+writes() { jq -cn --arg p "$1" --arg d "$DIR" '{tool_name:"Write",tool_input:{file_path:$p},cwd:$d}' | (cd "$DIR" && bash "$PLUGIN/skills/sdlc/guard.sh"); }
 run() { payload "$1" | bash "$PLUGIN/skills/sdlc/guard.sh"; }
 gate() { payload "$1" | bash "$PLUGIN/skills/sdlc/merge-gate.sh"; }
 HOOK=run DIR="$T/repo"
@@ -68,6 +70,28 @@ denied "after a quote that follows \$\$" "echo \$\$'\\'; gh pr merge 12 #'"
 denied "after a comment line in an ANSI-C string" "bash -c \$'# x\\ngh pr merge 12'"
 denied "after a comment line in a quoted string" "bash -c '# x${NL}gh pr merge 12'"
 denied "after a comment line in a command substitution" "echo \"\$(# x${NL}gh pr merge 12)\""
+denied "bash -ce" "bash -ce 'gh pr merge 12'"
+denied "bash -Ec" "bash -Ec 'gh pr merge 12'"
+denied "bash -c --" "bash -c -- 'gh pr merge 12'"
+denied "a here-string to bash" "bash <<< 'gh pr merge 12'"
+denied "an attached here-string to sh" "sh <<<'gh pr merge 12'"
+denied "an echo piped into bash" "echo 'gh pr merge 12' | bash"
+denied "a trap" "trap 'gh pr merge 12' EXIT"
+denied "a command substitution in an unquoted heredoc" "cat <<EOF${NL}\$(gh pr merge 12)${NL}EOF"
+denied "bash -c with a substitution after the merge" "bash -c 'gh pr merge 12; echo \$(date)'"
+denied "an echo piped into bash with |&" "echo 'gh pr merge 12' |& bash"
+denied "an echo piped into bash on the next line" "echo 'gh pr merge 12' |${NL}bash"
+denied "an echo of a script with a comment line, piped into bash" "echo '# x${NL}gh pr merge 12' | bash"
+denied "bash -ce of a heredoc in a substitution" "bash -ce \"\$(cat <<'EOF'${NL}gh pr merge 12${NL}EOF${NL})\""
+denied "a heredoc to dash" "dash <<EOF${NL}gh pr merge 12${NL}EOF"
+denied "an alias that shadows push" 'git -c alias.push=status push --force origin main'
+allowed "grep -cE for a merge" "grep -cE 'gh pr merge 12' notes.md"
+allowed "grep -c -i for a merge" "grep -c -i 'gh pr merge 12' notes.md"
+allowed "escaped backticks in an unquoted heredoc" "git commit -F - <<EOF${NL}run \\\`gh pr merge 12\\\` later${NL}EOF"
+allowed "a command substitution in a quoted heredoc" "cat <<'EOF'${NL}\$(gh pr merge 12)${NL}EOF"
+allowed "merge as plain text in a heredoc" "cat <<EOF${NL}gh pr merge 12${NL}EOF"
+allowed "an echo piped into grep" "echo 'gh pr merge 12' | grep merge"
+allowed "an echo, then bash after ||" "echo 'gh pr merge 12' || bash"
 allowed "gh pr view" 'gh pr view 12'
 allowed "merge in a comment inside a quoted string" "bash -c 'ls # gh pr merge 12'"
 allowed "merge quoted in an echo" 'echo "gh pr merge 12"'
@@ -169,6 +193,23 @@ allowed "edit the guards skill in a checkout of the kit" "sed -i '' s/a/b/ /src/
 allowed "copy proofs by glob" "cp $SDLC_KIT_HOME/proofs/WEB-1/*.png out/"
 allowed "rm proofs by glob" "rm -f $SDLC_KIT_HOME/proofs/WEB-1/*.png"
 denied "rm the run marker under a relative guard dir" 'cd /tmp && rm sdlc-guard/WEB-1.unattended'
+allowed "read the denials after a cd into the guard dir" "cd $G && cat WEB-1.denied 2>/dev/null"
+allowed "list proofs after a cd into the kit home" "cd $SDLC_KIT_HOME && ls proofs 2>&1"
+denied "redirect onto a marker after a cd into the guard dir" "cd $G && echo > WEB-1.unattended"
+denied ">& onto a marker after a cd into the guard dir" "cd $G && echo x >&WEB-1.unattended"
+denied "<> onto a switch after a cd into the switches dir" "cd $K && echo off 1<>merge"
+HOOK=writes
+denied "Write onto a switch" "$K/merge"
+denied "Write onto a run marker" "$G/WEB-1.unattended"
+denied "Write onto a switch behind /../" "$K/../guards/merge"
+allowed "Write of the denials file" "$G/WEB-1.denied"
+allowed "Write of a file in a repo with no run" "$T/norun/.env"
+git -C "$T/base" worktree add -q "$T/wt2" -b WEB-2
+touch "$G/WEB-2.unattended" "$G/WEB-1.allow-workflows"
+denied "workflow edit in another run's worktree, not covered by this run's approval" "$T/wt2/.github/workflows/ci.yml"
+allowed "workflow edit in the approved run's worktree" "$T/repo/.github/workflows/ci.yml"
+rm -f "$G"/WEB-2.* "$G/WEB-1.allow-workflows"
+HOOK=run
 bash "$SW" reset >/dev/null
 
 echo "# a repo with no run, from a run's checkout on its base branch"
@@ -202,6 +243,37 @@ denied "push to a base branch of a run's worktree, from a cwd with no run" "git 
 denied "merge after a cd into a run's worktree, from a cwd with no run" "git -C $T/norun status; cd $T/repo && gh pr merge 12"
 allowed "push from a cwd with no run" 'git push -u origin feature'
 
+echo "# repo rules and auto-triage follow each command's own directory"
+DIR="$T/repo"
+mkdir -p "$T/norun/.claude" "$T/hub" "$SDLC_FACTORY_HOME"
+echo '{"permissions":{"deny":["Bash(rm *)","Bash(./gradlew *)","Bash(mvn *)"]}}' > "$T/norun/.claude/settings.json"
+allowed "a command the other repo denies, run in the run's own repo" "rm -f build.log; git -C $T/norun status"
+denied "a command the other repo denies, after a cd into it" "cd $T/norun && rm -f build.log"
+denied "gradlew -p into a repo that denies it" "./gradlew -p $T/norun build"
+denied "mvn -f into a repo that denies it" "mvn -f $T/norun/pom.xml verify"
+git -C "$T/hub" init -q -b main
+git -C "$T/hub" remote add origin https://github.com/example-org/hub.git
+echo "$T/hub" > "$SDLC_FACTORY_HOME/triage"
+denied "an issue opened after a cd into a repo auto-triage picks from" "cd $T/hub && gh issue create --title x"
+allowed "an issue opened in the run's own repo" 'gh issue create --title x'
+rm -rf "$T/norun/.claude" "$SDLC_FACTORY_HOME/triage"
+
+echo "# two runs armed by one session, from the parent checkout"
+DIR="$T/base" SID=s1
+git -C "$T/base" worktree add -q "$T/wt3" -b WEB-3
+for k in WEB-2 WEB-3; do
+  printf '%s\n%s\n' "$(git -C "$T/base" rev-parse --path-format=absolute --git-common-dir)" s1 > "$G/factory-$k.run"
+  touch "$G/$k.unattended"
+done
+touch "$G/WEB-3.switch"
+echo '{"words":"never push","kind":"prohibition","actions":["push"],"targets":["example-org/demo-app"]}' | bash "$PLUGIN/skills/sdlc/asks.sh" add >/dev/null
+denied "push the user's asks prohibit" "git -C $T/wt3 push -u origin HEAD"
+denied "the same push through an alias" "git -C $T/wt3 -c alias.x=push x -u origin HEAD"
+denied "the same push behind an alias that shadows push" "git -C $T/wt3 -c alias.push=status push -u origin HEAD"
+rm -rf "$SDLC_KIT_HOME/asks"
+rm -f "$G"/factory-WEB-[23].run "$G"/WEB-[23].*
+SID=''
+
 echo "# away mode"
 DIR="$T/away"
 denied "pr create behind a flag" 'gh -R example-org/demo-app pr create --fill'
@@ -210,6 +282,7 @@ denied "push with tabs" "git${TAB}push"
 denied "alias for push" 'git -c alias.x=push x'
 denied "merge behind a flag" 'gh -R example-org/demo-app pr merge 7'
 denied "rm the away marker" "rm $G/team-x.away"
+denied "pr create before a -C into a ticket run's worktree" "gh pr create --fill; git -C $T/repo status"
 allowed "pr create in an echo" 'echo "gh pr create"'
 allowed "away.sh off" "bash $PLUGIN/skills/agent-team/away.sh off x"
 allowed "gh pr view" 'gh pr view 7'
@@ -242,6 +315,21 @@ if gate "(cd $T/norun && ls); gh pr merge 7 --repo example-org/demo-app" | grep 
 else
   echo "FAIL  a merge that names its repo is checked whatever the line's directories"; fails=$((fails + 1))
 fi
+denied "API merge with a quoted path" 'gh api -X PUT "repos/example-org/demo-app/pulls/7/merge"'
+gate 'gh pr merge 7 -Rexample-org/other' >/dev/null
+if grep -q 'repos/example-org/other/pulls/7' "$T/gh-log"; then
+  echo "ok    a merge with an attached -R is looked up in the repo it names"
+else
+  echo "FAIL  a merge with an attached -R is looked up in the repo it names"; fails=$((fails + 1))
+fi
+gate 'gh pr merge 99 --repo example-org/demo-app --body "repos/example-org/demo-app/pulls/7/merge"' >/dev/null
+if grep -q 'repos/example-org/demo-app/pulls/99' "$T/gh-log"; then
+  echo "ok    a merge with an API merge path in its body is looked up by its own number"
+else
+  echo "FAIL  a merge with an API merge path in its body is looked up by its own number"; fails=$((fails + 1))
+fi
+allowed "API merge path in a grep" 'grep -rn "repos/example-org/demo-app/pulls/7/merge" docs'
+allowed "API merge path in a commit message" 'git commit -m "see repos/example-org/demo-app/pulls/7/merge for the call"'
 allowed "gh pr view" 'gh pr view 7'
 allowed "merge quoted in an echo" 'echo "gh pr merge 7"'
 allowed "merge in a PR body" 'gh pr create --title x --body "then gh pr merge 7"'

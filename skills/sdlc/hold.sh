@@ -165,7 +165,7 @@ hold_to_asks() {
   runs=$(session_runs)
   [ -n "$runs" ] || return 0
   [ "$(wc -l <<<"$runs")" -gt 1 ] || lone=$runs
-  words=$(LC_ALL=C awk -f "$HOLD_DIR/command-words.awk" <<<"$cmd" 2>/dev/null) || words="$U${cmd//[[:space:]]/$U}$U"
+  words=$(command_words "$cmd")
   LC_ALL=C grep -E "$ASKS_CHANGE" <<<"$words" | LC_ALL=C grep -qvE "$U--ledger${U}sdlc-" \
     && stop_run "$lone" "changing the user's asks during an unattended run" "Only the user's own session does this. Name the ask under 'Needs you' in the report."
   acts="$PUSH|${GH}pr$U${FLAGS}create$U|$U$WORD/pr-evidence\.sh$U"
