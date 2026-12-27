@@ -40,7 +40,7 @@ On `tick`, on a worker's completion in the factory session, or when `run.sh wait
 
 ## Messages
 
-Anyone can write to a run or to you from any client or terminal: `bash $RUN send <KEY|chef> "text"`, `/sdlc tell` in a session. Read [`factory/messages.md`](factory/messages.md) before your first `inbox`, `wait`, `intent`, `say`, `resume` or chef-side `release` call, and whenever a section here names **Messages** or **Release**: it has how to listen, sort and answer, and how a release is announced and merged. A `tell` that only runs `send` does not need it.
+Anyone can write to a run or to you from any client or terminal: `bash $RUN send <KEY|chef> "text"`, `/sdlc tell` in a session. Read [`factory/messages.md`](factory/messages.md) before your first `inbox`, `wait`, `intent`, `say`, `resume` or chef-side `release` call, and whenever a section here names **Messages** or **Release**: it has how to listen, sort and answer, and how a release is announced and merged. A `tell` that only runs `send` does not need it. In a batch session, listen from the first dispatch and keep listening after the step 7 report while any run is `needs-you`, `ready`, parked or cut off.
 
 ## The kitchen
 
@@ -86,6 +86,8 @@ A new batch only (items in the arguments): Read [`factory/gate.md`](factory/gate
 ### 6. On each worker's completion
 
 Stdin below is the worker's final message, passed as `<<'EOF'` … `EOF`.
+
+A worker that ends with `You've hit your … limit` → pipe that message into the command its report would go to (`scope`, `finish`, `expo`): the script pauses claims until the reset and queues the run to go on. The rest is **Usage limit** in [Tick](factory/tick.md) step 3.
 
 **Cook ends with an `AT-THE-PASS:` line** → the pass:
 1. Pipe it into `bash $RUN pass <KEY>`. It prints `ticket:`, `diff:` and `wt:` paths. The ticket file comes from `ticket-file.sh show` (`LOCAL-<n>`), `acli` (Jira) or `gh-issue.sh` (`GH-<n>`); when it says unavailable and a tracker MCP can fetch it (e.g. Linear `get_issue`), overwrite it with the summary and description first.

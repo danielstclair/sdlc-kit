@@ -35,6 +35,8 @@ On Codex, follow the [Codex runtime notes](../codex.md); on Antigravity, follow 
 | Any other way, and the request is to chain skills or "skip the chatter" | — | Print `Chaining skills runs only when you type it: /sdlc chain <task>` and stop. Never read `chain.md` |
 | Anything else | — | Single-ticket run |
 
+**Epic:** check the type with `acli jira workitem view <KEY> --fields issuetype --json | jq -r .fields.issuetype.name`.
+
 ## Single-ticket run
 
 **Arguments:** `$ARGUMENTS` — either:

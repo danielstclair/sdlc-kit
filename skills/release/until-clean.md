@@ -24,7 +24,7 @@ One PR at a time. Before round 1 bring in the base, `bash $LAND sync <N>` and th
 Per clean PR, in order:
 1. Stacked on another PR of this run → first wait for that one, then retarget this one or leave it out as [**Unattended**](SKILL.md#unattended) says; a conflict is `sync`'s to find. Then `bash $LAND sync <N>`, then `git -C <dir> push origin HEAD:<branch>`.
 2. `bash $LAND gate <N>` in the background: it runs the repo's own checks on that commit and waits for GitHub's.
-3. `ready <head>` → steps 2 and 3 of [`SKILL.md`](SKILL.md) for this PR ([one at a time](SKILL.md#unattended)). Merged → `bash $LAND finish <N>`.
+3. `ready <head>` → steps 0 to 3 of [`SKILL.md`](SKILL.md) for this PR ([one at a time](SKILL.md#unattended)). Merged → `bash $LAND finish <N>`.
 
 Anything else a call prints:
 
