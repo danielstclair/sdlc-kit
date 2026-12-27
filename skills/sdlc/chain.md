@@ -4,7 +4,7 @@ On Codex, follow the [Codex runtime notes](../codex.md); on Antigravity, follow 
 
 `RUN=${CLAUDE_PLUGIN_ROOT}/skills/sdlc/chain/run.sh`. `STAGE=${CLAUDE_PLUGIN_ROOT}/skills/sdlc/stage.sh`.
 
-**Arguments:** the task in plain words, what follows `/sdlc chain` (or `/stc-mode`). It may name tickets, PRs, repos or skills.
+**Arguments:** the task in plain words, what follows `/sdlc chain`. It may name tickets, PRs, repos or skills.
 
 The [`sdlc` Command rules](SKILL.md#command-rules) apply: one command per Bash call, no `cd`, message bodies on stdin, never rebase or force-push, and a denied call is a hard stop.
 

@@ -121,7 +121,7 @@ echo "# unattended contract"
 for s in check-pr deliver fetch-ticket implement pr-feedback review; do
   check "$s Unattended links the shared definition" 'f=$PLUGIN/skills/'"$s"'/SKILL.md; [ '"$s"' = implement ] && f=$PLUGIN/skills/implement/modes/unattended.md; grep -qE "sdlc/(SKILL|autonomous)\.md#unattended-runs" "$f"'
 done
-check "typed-only stc-mode alias has a never row" 'row stc-mode | grep -qE "^\| stc-mode \| never \|"'
+check "routing has no row for the removed stc-mode alias" '! row stc-mode >/dev/null'
 check "routing has no row for the removed sdlc-factory skill" '! row sdlc-factory >/dev/null'
 
 echo

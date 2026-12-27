@@ -1,8 +1,8 @@
 ---
 name: release
-description: "Merge one or more PRs and verify them: precheck gates, merge (queue or squash) in dependency order, cut the version from the changelog, watch post-merge CI/CD and Grafana, then move tickets to done. On regression, report and offer an investigation or Slack draft."
-argument-hint: "[PR…] [--ready] [--no-review]"
-when_to_use: "Only when the user explicitly asks to release, merge or land named PRs (\"merge PR 482\", \"release them all\", \"release --ready\"). Never on your own initiative, never for opening a PR (that is deliver), and never because CI went green."
+description: "Merge one or more PRs and verify them: precheck gates, merge (queue or squash) in dependency order, cut the version from the changelog, watch post-merge CI/CD and Grafana, then move tickets to done. `--until-clean` first reviews and fixes each PR until a round finds nothing medium or higher, and asks nothing between your request and the report."
+argument-hint: "[PR…] [--ready] [--no-review] [--until-clean]"
+when_to_use: "Only when the user explicitly asks to release, merge or land named PRs (\"merge PR 482\", \"release them all\", \"release --ready\"); `--until-clean` only when they also ask to review and fix the PRs until clean before the merge. Never on your own initiative, never for opening a PR (that is deliver), and never because CI went green."
 ---
 
 # Release PRs
@@ -10,6 +10,8 @@ when_to_use: "Only when the user explicitly asks to release, merge or land named
 On Codex, follow the [Codex runtime notes](../codex.md); on Antigravity, follow the [Antigravity runtime notes](../antigravity.md) for tool calls and skill paths.
 
 Gates → merge → version → CI/CD → prod watch → ticket done (or regression options). One run takes any number of PRs.
+
+**`--until-clean`**, or the user's own request to review and fix the named PRs until nothing medium or higher is left and then merge them: Read [`until-clean.md`](until-clean.md) and follow it instead of starting at step 0; it calls the steps below. It asks nothing between the request and the report. A bare "land PR 12" or "merge PR 12" is not that request.
 
 Works in any repo. Nothing here assumes one developer's machine: repo specifics live in the target repo's `.claude/release.json` (discovered on first run, see step 5), tracker specifics come from the ticket's own workflow. No config and no Grafana MCP → merge, watch CI/CD via `gh`, and skip the prod watch with a note.
 
@@ -199,7 +201,7 @@ End: terminal report of what was detected and done.
 ## Unattended
 
 Unattended = inside an [unattended run](../sdlc/autonomous.md#unattended-runs) whose request named these PRs and asked for the merge. That request is the confirmation in step 3; nothing here asks.
-- **One PR at a time.** A caller that settles each PR's conditions just before its merge (`land`) hands the PRs over one by one: run steps 2 and 3 for each as it comes, start step 4's watch right after its merge or enqueue, and run the rest of steps 3b to 8 once, after the last merge.
+- **One PR at a time.** A caller that settles each PR's conditions just before its merge (`--until-clean`) hands the PRs over one by one: run steps 2 and 3 for each as it comes, start step 4's watch right after its merge or enqueue, and run the rest of steps 3b to 8 once, after the last merge.
 - **A PR stacked on another PR of the request**, before its step 2: wait for the lower one's step 4 watch when it is in a merge queue. It merged → retarget this one as step 3 says, but never rebase or force-push: still `CONFLICTING` → leave it out. The lower one was left out, or its watch ended without a merge → leave this one out too. Never merge a PR into the branch of another PR of the request.
 - Step 0: Grafana unavailable → go on with CI only, and say so.
 - Step 2: a PR that fails its precheck is left out with the reason, and so is every PR stacked on it. `--no-review` and `asks.sh allow` only on the user's own words in that request, as step 2 says, never on a caller's or an agent's.
