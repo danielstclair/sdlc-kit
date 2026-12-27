@@ -1049,7 +1049,12 @@ mergeable_head() {
   fi
   ! grep -qE "^  allowed for factory run $key: " <<<"$blocked" || { echo "$head"; return; }
   blocked=$(jq -cn --arg c "merge.sh $repo $n --head $head" --arg d "$H" '{tool_name: "Bash", tool_input: {command: $c}, cwd: $d}' | bash "$PLUGIN_ROOT/skills/sdlc/merge-gate.sh")
-  [ -z "$blocked" ] || { jq -r .hookSpecificOutput.permissionDecisionReason <<<"$blocked"; return 1; }
+  if [ -n "$blocked" ]; then
+    blocked=$(jq -r .hookSpecificOutput.permissionDecisionReason <<<"$blocked")
+    grep -qE 'has no review of its current head|review left [0-9]+ high-severity' <<<"$blocked" || { echo "$blocked"; return 1; }
+    head -1 <<<"$blocked"
+    return 3
+  fi
   echo "$head"
 }
 
