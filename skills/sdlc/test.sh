@@ -152,9 +152,13 @@ check "new id after a fix commit" '[ "$id2" != "$id1" ] && [ "$(bash $PID $P mai
 check "changed leaves a stale marker" '[ -f $SDLC_KIT_HOME/patch-id/WEB-40.stale ]'
 check "refresh refuses while stale" 'bash $PID $P main refresh WEB-40 >/dev/null 2>&1; [ $? = 3 ] && [ "$(bash $PID $P main check WEB-40)" = changed ]'
 check "record clears the stale marker" '[ "$(bash $PID $P main record WEB-40)" = "$id2" ] && [ ! -e $SDLC_KIT_HOME/patch-id/WEB-40.stale ] && [ "$(bash $PID $P main check WEB-40)" = same ]'
+check "the reviewed id is recorded apart from the verdict" 'bash $PID $P main record WEB-40 reviewed >/dev/null && [ "$(bash $PID $P main check WEB-40 reviewed)" = same ] && [ "$(bash $PID $P main check WEB-41 reviewed)" = none ]'
 printf 'feature fixed again\n' > "$P/f.txt"; g commit -q -am fix2
 id3=$(bash $PID $P main)
 check "refresh re-records after a kit fix commit (no check in between)" '[ "$(bash $PID $P main refresh WEB-40)" = "$id3" ] && [ "$(bash $PID $P main check WEB-40)" = same ]'
+check "refresh never moves the reviewed id, so a kit fix commit reads changed" '[ "$(bash $PID $P main check WEB-40 reviewed)" = changed ] && ! bash $PID $P main refresh WEB-40 reviewed 2>/dev/null && [ "$(bash $PID $P main check WEB-40 reviewed)" = changed ]'
+printf '  feature fixed again\n' > "$P/f.txt"; g commit -q -am indent
+check "a whitespace-only change is a new id" '[ "$(bash $PID $P main)" != "$id3" ]'
 check "refresh records nothing without a verdict" 'bash $PID $P main refresh WEB-42 >/dev/null; [ "$(bash $PID $P main check WEB-42)" = none ]'
 check "proof verdict is kept apart from self-review" 'bash $PID $P main record WEB-40 proof >/dev/null && [ "$(bash $PID $P main check WEB-40 proof)" = same ] && [ "$(bash $PID $P main check WEB-43)" = none ]'
 check "a 5th arg other than proof is usage" '! bash $PID $P main check WEB-40 nope 2>/dev/null'
@@ -855,7 +859,7 @@ Step 8.3: a test that contradicts its AC → hard stop (ticket ambiguous)
 Step 8 testless: manual-only ACs go under Manual checks
 Any other AC with no possible automated test → hard stop
 Step 9.5: a configured `skills.review` skill asks nothing and returns its findings as `file:line — problem — fix — evidence`
-no configured skill → the two reviewers
+no configured skill → the three reviewers
 Step 9.6: prove-it runs under its own `## Unattended` section; a second `pass: false` → hard stop with the findings and evidence dir
 Step 10: commit, then return to the calling run
 without offering `/deliver`
@@ -880,6 +884,8 @@ check "check-pr tests and reviews a resolved conflict before the push" 'grep -F 
 
 echo "# cases to try"
 check "the Spec reviewer and the expediter try the same list" '[ -z "$(cd $PLUGIN && grep -LF "\${CLAUDE_PLUGIN_ROOT}/skills/review/cases.md" skills/implement/SKILL.md agents/expo.md .claude-plugin/agents/expo.md)" ]'
+check "deliver reuses implement's review only on patch-id.sh's answer, on review standard's axes" 'sed -n "/^### 4b/,/^### 4c/p" $PLUGIN/skills/deliver/SKILL.md | grep -qF "patch-id.sh <DIR> <base> check <KEY> reviewed\`" && sed -n "/^### 4b/,/^### 4c/p" $PLUGIN/skills/deliver/SKILL.md | grep -F "\`none\`, \`changed\`, uncommitted changes, or no ticket key" | grep -qF "\`standard\`" && [ "$(grep -cE "^   - \*\*(Correctness|Spec|Standards)\*\*" $PLUGIN/skills/implement/SKILL.md)" = 3 ]'
+check "implement records the reviewed id only when nothing changed after its reviewers" 'grep -F "record <KEY> reviewed" $PLUGIN/skills/implement/SKILL.md | grep -F "no finding applied, no \`unproven\` line, no 9.6 fix round" | grep -qF "A configured \`skills.review\` skill ran in place of the reviewers, or anything changed after them → no \`reviewed\` record"'
 printf '%s\n' "**Two of the same:**" "**A different order:**" "**None:**" "**Already finished:**" "**Half-typed text:**" > "$T/fx.cases"
 check "it names the five cases" 'phrases_in $PLUGIN/skills/review/cases.md $T/fx.cases'
 
