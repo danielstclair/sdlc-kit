@@ -93,20 +93,27 @@ if [ "$tool" = Bash ]; then
   here=$(line_dirs "$dir" "$cmd" "$argv")
   dirs=$(while IFS= read -r line; do command_dirs "$line" "$here"; done <<<"$argv" | awk '!seen[$0]++')
 fi
-run_dir=$dir
-while IFS= read -r d; do
-  if [ -n "$d" ] && has_run "$d"; then run_dir=$d; break; fi
-done <<<"$dirs"
 run_id() {
-  local k m
+  local k m kind=own
   k=$(branch_key "$1")
-  [ ! -f "$G/$k.unattended" ] || { echo "$k"; return; }
-  for m in 'factory-*.run' 'team-*.away' 'stc-mode-*.run'; do
-    m=$(repo_marker "$1" "$m" "$session"); [ -z "$m" ] || { m=${m##*/factory-}; echo "${m%.run}"; return; }
-  done
+  if [ ! -f "$G/$k.unattended" ]; then
+    k=''
+    for m in 'factory-*.run' 'team-*.away' 'stc-mode-*.run'; do
+      m=$(repo_marker "$1" "$m" "$session")
+      if [ -n "$m" ]; then k=${m##*/factory-}; k=${k%.run}; break; fi
+    done
+    [ -n "$k" ] || return 0
+    case "$m" in */factory-*) kind=shared ;; esac
+  fi
+  printf '%s\t%s\t%s\t%s\n' "$kind" "$(git -C "$1" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" "$k" "$1"
 }
-several_runs=''
-[ "$(while IFS= read -r d; do [ -z "$d" ] || run_id "$d"; done <<<"$dirs" | sort -u | wc -l)" -le 1 ] || several_runs=1
+# A checkout with no ticket of its own only borrows a factory marker, so a ticket worktree of the same repo on the line decides instead.
+runs=$(while IFS= read -r d; do [ -z "$d" ] || run_id "$d"; done <<<"$dirs" | awk -F'\t' '
+  { line[NR] = $0; if ($1 == "own") owned[$2] = 1 }
+  END { for (i = 1; i <= NR; i++) { split(line[i], f, "\t"); if (f[1] == "own" || !(f[2] in owned)) print line[i] } }')
+run_dir=$dir several_runs=''
+[ -z "$runs" ] || run_dir=$(head -1 <<<"$runs" | cut -f4-)
+[ "$(cut -f3 <<<"$runs" | sort -u | wc -l)" -le 1 ] || several_runs=1
 key="$(branch_key "$run_dir")"
 mark="$G/${key:-none}"
 
@@ -122,7 +129,7 @@ decide() {
 }
 split_runs() {
   mark=''
-  decide deny "$1 on a line that touches more than one run" "Not a hard stop: send each run's commands as a Bash call of its own, with \`git -C <dir>\` or a leading \`cd <dir> &&\`."
+  decide deny "$1 on a line that touches more than one run" "Not a hard stop: send each run's commands as a Bash call of its own, with \`git -C <dir>\` or a leading \`cd <dir> &&\`. A command that names no directory counts for the session's own."
 }
 deny() {
   guard_on "$1" || return 0

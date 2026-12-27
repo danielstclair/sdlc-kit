@@ -315,6 +315,36 @@ sent_back "a command the other run's repo denies" "git status; cd $T/second && n
 allowed "unguarded commands in both runs" "git status; git -C $T/second status"
 allowed "a guarded command only quoted" "git -C $T/second status; echo 'git push --force'"
 
+echo "# two factory runs that share the parent checkout"
+DIR="$T/base" SID=s1
+git -C "$T/base" worktree add -q "$T/wt2" -b WEB-2
+git -C "$T/base" worktree add -q --detach "$T/loose"
+for k in WEB-2 WEB-3; do
+  printf '%s\n%s\n' "$(git -C "$T/base" rev-parse --path-format=absolute --git-common-dir)" s1 > "$G/factory-$k.run"
+  touch "$G/$k.unattended"
+done
+for w in wt2 wt3; do
+  allowed "a piped push in $w" "git -C $T/$w push -u origin HEAD 2>&1 | tail -5"
+  allowed "a push in $w, then an echo" "git -C $T/$w push -u origin HEAD && echo pushed"
+  allowed "a push in $w, then a PR that names its repo" "git -C $T/$w push -u origin HEAD && gh pr create --repo example-org/demo-app --head x --fill"
+done
+sent_back "a push in each run" "git -C $T/wt2 push -u origin HEAD; git -C $T/wt3 push -u origin HEAD"
+sent_back "a push in the second run after a cd into the first" "cd $T/wt2 && git status; git -C $T/wt3 push -u origin HEAD"
+allowed "unguarded commands in each run" "git -C $T/wt2 status; git -C $T/wt3 status"
+denied "a force push in the second run after a plain command" "npm test; git -C $T/wt3 push --force"
+if [ -s "$G/WEB-3.denied" ] && [ ! -e "$G/WEB-2.denied" ]; then
+  echo "ok    that denial is logged to the second run"
+else
+  echo "FAIL  that denial is logged to the second run"; fails=$((fails + 1))
+fi
+denied "a push of the parent's base branch" "git -C $T/wt3 status; git push"
+denied "a merge from the parent" 'gh pr merge 12'
+DIR="$T/wt3"
+allowed "a push in a worktree after a fetch in the parent" "git -C $T/base fetch origin && git push -u origin HEAD"
+allowed "a push in a worktree after a status in a detached one" "git -C $T/loose status; git push -u origin HEAD"
+rm -f "$G"/factory-WEB-[23].run "$G"/WEB-[23].*
+SID=''
+
 echo "# a repo's deny rule wins over an ask rule earlier on the line"
 DIR="$T/second"
 asks "an ask rule alone" 'git commit -m x'

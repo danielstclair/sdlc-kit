@@ -3,7 +3,7 @@
 - During a run, a Bash command that leaves the repo with `cd <dir with no run> && …` is checked against the run of the session's working directory.
 - During a run, each command on a Bash line is judged against its own directory: its `-C <dir>` (or other dir flag) when it has one, otherwise every `cd`/`pushd` target on the line and the session's working directory. Only a line that starts with a plain `cd <repo> &&` (or `;`, or a newline) leaves the working directory out. A push that is denied only because the line moves between directories is sent back as "not a hard stop", with the `git -C <worktree> push` form to run on its own.
 - The merge gate looks a bare `gh pr merge <N>` up in the directory `gh` runs in, and denies it, asking for `--repo`, when the line could run it in more than one repo.
-- During a run, a line that touches more than one run and holds a merge, push, rebase, PR create or a command a repo rule covers is sent back as "not a hard stop", to be split into one Bash call per run. Before, the first run's settings and log were used for the whole line.
+- During a run, a line that touches more than one run and holds a merge, push, rebase, PR create or another command a guard or repo rule stops is sent back as "not a hard stop", to be split into one Bash call per run. Before, the first run's settings and log were used for the whole line.
 
 ### Fixed
 - A repo's `deny` rule is no longer hidden behind an approval prompt for an earlier command on the same line (`git commit … && npm publish`).
