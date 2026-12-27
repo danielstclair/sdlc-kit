@@ -287,6 +287,42 @@ allowed "pr create in an echo" 'echo "gh pr create"'
 allowed "away.sh off" "bash $PLUGIN/skills/agent-team/away.sh off x"
 allowed "gh pr view" 'gh pr view 7'
 
+echo "# a line that touches two runs"
+sent_back() {
+  if run "$2" | grep -q "Not a hard stop" && [ -z "$(ls "$G"/*.denied 2>/dev/null)" ]; then echo "ok    sent back: $1"; else echo "FAIL  sent back: $1"; fails=$((fails + 1)); fi
+  rm -f "$G"/*.denied
+}
+asks() { if run "$2" | grep -q '"ask"'; then echo "ok    asks: $1"; else echo "FAIL  asks: $1"; fails=$((fails + 1)); fi; }
+DIR="$T/repo"
+git clone -q "$T/base" "$T/second"
+git -C "$T/second" switch -q -c WEB-4
+mkdir -p "$T/second/.claude"
+echo '{"permissions":{"deny":["Bash(npm publish:*)"],"ask":["Bash(git commit:*)"]}}' > "$T/second/.claude/settings.json"
+touch "$G/WEB-1.away" "$G/WEB-4.unattended"
+bash "$SW" relaxed >/dev/null
+rm -f "$G"/*.denied
+allowed "a rebase in the relaxed away run alone" 'git rebase origin/main'
+denied "a rebase in the other run alone" "git -C $T/second rebase origin/main"
+rm -f "$G"/*.denied
+sent_back "a rebase in the other run after a plain command" "git fetch && git -C $T/second rebase origin/main"
+sent_back "a rebase in the other run after a -C into the first" "git -C $T/repo status; git -C $T/second rebase origin/main"
+sent_back "a force push in the other run" "git status; git -C $T/second push --force"
+sent_back "a merge" "git -C $T/second status; gh pr merge 12"
+sent_back "a push from an away run" "git status; git -C $T/away push -u origin team/x"
+sent_back "a PR from an away run" "git -C $T/repo status; cd $T/away && gh pr create --fill"
+sent_back "a command the other run's repo asks about" "git status; git -C $T/second commit -m x"
+sent_back "a command the other run's repo denies" "git status; cd $T/second && npm publish"
+allowed "unguarded commands in both runs" "git status; git -C $T/second status"
+allowed "a guarded command only quoted" "git -C $T/second status; echo 'git push --force'"
+
+echo "# a repo's deny rule wins over an ask rule earlier on the line"
+DIR="$T/second"
+asks "an ask rule alone" 'git commit -m x'
+denied "a denied command after one that asks" 'git commit -m x && npm publish'
+denied "a denied command before one that asks" 'npm publish && git commit -m x'
+bash "$SW" reset >/dev/null
+rm -f "$G"/WEB-4.* "$G/WEB-1.away" "$G"/*.denied
+
 echo "# merge gate"
 HOOK=gate DIR="$T/repo"
 bash "$PLUGIN/skills/agent-team/away.sh" off x >/dev/null
