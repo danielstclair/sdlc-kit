@@ -25,6 +25,54 @@ target_dir() {
   echo "${d:-.}"
 }
 
+# Directories the commands of a Bash call may run in: every `cd`/`pushd` target that is a git repo, and the session cwd.
+# The cwd is left out only when the call starts with a plain `cd <repo dir>` followed by `&&`, `;` or a newline and no
+# other move (`cd -`, `popd`, a variable or unknown target, a dir flag holding a variable) is on it. $3 is the command_words output; its order is not relied on.
+line_dirs() {
+  local cwd=$1 u=$'\x1f' lead=$'^[[:space:]]*cd[[:space:]]+[^[:space:];&|()<>]+[[:space:]]*(&&|;|\n)' keep='' out='' t base found
+  [[ $2 =~ $lead ]] || keep=1
+  ! LC_ALL=C grep -qE "$u(popd$u|(cd|pushd)$u\$|(-C|--prefix|--cwd|--dir|--directory|--manifest-path)${u}[^$u]*[\$\`])" <<<"$3" || keep=1
+  while IFS= read -r t; do
+    t=${t/#\~/$HOME} found=''
+    case "$t" in
+      -|*[\$\`]*) ;;
+      /*) ! git -C "$t" rev-parse --git-dir >/dev/null 2>&1 || { out="$out$t"$'\n'; found=1; } ;;
+      *) while IFS= read -r base; do
+          [ -n "$base" ] && git -C "$base/$t" rev-parse --git-dir >/dev/null 2>&1 || continue
+          out="$out$base/$t"$'\n'; found=1
+        done <<<"$cwd"$'\n'"$out" ;;
+    esac
+    [ -n "$found" ] || keep=1
+  done < <(LC_ALL=C sed -nE "s/.*$u(cd|pushd)$u((-[LPe@]+|--)$u)*([^$u]+)$u.*/\4/p" <<<"$3")
+  [ -z "$keep" ] && [ -n "$out" ] || out="$out$cwd"
+  awk 'NF && !seen[$0]++' <<<"$out"
+}
+
+# Directories one parsed command ($1, a command_words line) may run in: its own dir flag (`git -C`, `npm --prefix`, …)
+# when that is a git repo, else the line's dirs ($2, from line_dirs).
+command_dirs() {
+  local u=$'\x1f' flags='--prefix|--cwd|--dir|--directory|--manifest-path' list w prev='' own='' base d out=''
+  ! LC_ALL=C grep -qE "$u([^$u]*/)?(git|pnpm|make|go)$u" <<<"$1" || flags="$flags|-C"
+  ! LC_ALL=C grep -qE "$u([^$u]*/)?gradlew$u" <<<"$1" || flags="$flags|-p"
+  ! LC_ALL=C grep -qE "$u([^$u]*/)?mvnw?$u" <<<"$1" || flags="$flags|-f"
+  IFS=$u read -ra list <<<"$1"
+  for w in ${list[@]+"${list[@]}"}; do
+    if [[ $prev =~ ^($flags)$ ]]; then
+      w=${w/#\~/$HOME}
+      case "$w" in /*) own=$w ;; *) own="${own:+$own/}$w" ;; esac
+    fi
+    prev=$w
+  done
+  case "$own" in ''|*[\$\`]*) echo "$2"; return ;; /*) base='' ;; *) base=$2 ;; esac
+  while IFS= read -r d; do
+    d="${d:+$d/}$own"
+    [ -d "$d" ] || d=$(dirname "$d")
+    ! git -C "$d" rev-parse --git-dir >/dev/null 2>&1 || out="$out$d"$'\n'
+  done <<<"$base"
+  [ -n "$out" ] || out=$2
+  awk 'NF && !seen[$0]++' <<<"$out"
+}
+
 main_checkout() {
   local top git_dir common_dir worktree
   top=$(git -C "$1" rev-parse --show-toplevel 2>/dev/null) || { echo "$1"; return; }

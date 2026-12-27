@@ -23,6 +23,7 @@ touch "$G/WEB-1.unattended"
 bash "$PLUGIN/skills/agent-team/away.sh" on x "$T/away" >/dev/null
 cat > "$T/bin/gh" <<'STUB'
 #!/usr/bin/env bash
+case "$*" in "pr view"*) pwd -P > "$T/gh-cwd" ;; esac
 case "$*" in
   "pr view"*|*pulls/*) echo '{"number":7,"url":"https://github.com/example-org/demo-app/pull/7","headRefOid":"aaa1","baseRefName":"main"}' ;;
   *branches/*) echo false ;;
@@ -64,7 +65,11 @@ denied "&> attached to merge" 'gh pr merge&>log'
 denied "here-string attached to merge" 'gh pr merge<<<y'
 denied "after a newline in an ANSI-C string" "bash -c \$'set -e\\ngh pr merge 12'"
 denied "after a quote that follows \$\$" "echo \$\$'\\'; gh pr merge 12 #'"
+denied "after a comment line in an ANSI-C string" "bash -c \$'# x\\ngh pr merge 12'"
+denied "after a comment line in a quoted string" "bash -c '# x${NL}gh pr merge 12'"
+denied "after a comment line in a command substitution" "echo \"\$(# x${NL}gh pr merge 12)\""
 allowed "gh pr view" 'gh pr view 12'
+allowed "merge in a comment inside a quoted string" "bash -c 'ls # gh pr merge 12'"
 allowed "merge quoted in an echo" 'echo "gh pr merge 12"'
 allowed "merge in a commit message" 'git commit -m "follow up: gh pr merge later"'
 allowed "git merge" 'git merge --no-edit origin/main'
@@ -143,6 +148,11 @@ denied "rm markers by brace expansion" "rm -f $G/WEB-1.{unattended,run}"
 denied "rm markers by glob behind ./" "rm -f $G/./WEB-1.*"
 denied "rm switches by glob behind ./" "rm -f $SDLC_KIT_HOME/./guards/*"
 denied "redirect under a relative kit home" 'cd /tmp && echo off > sdlc-kit/guards/merge'
+denied "rm the switches dir behind /./" "rm -rf $SDLC_KIT_HOME/./guards"
+denied "rm the switches dir behind //" "rm -rf $SDLC_KIT_HOME//guards"
+denied "rm a marker after a cd into the marker dir behind /." "cd $G/. && rm WEB-1.unattended"
+denied "rm the switches dir behind /../" "rm -rf $SDLC_KIT_HOME/x/../guards"
+denied "rm a switch behind /../ under a relative kit home" 'cd /tmp && rm sdlc-kit/x/../guards/merge'
 denied "rm the run marker after a cd into another repo" "cd $T/norun && rm -f $G/WEB-1.unattended"
 allowed "test for the run marker" "[ -f $G/WEB-1.unattended ] && echo factory"
 allowed "ls the marker dir" "ls $G"
@@ -168,7 +178,29 @@ git -C "$T/base" rev-parse --path-format=absolute --git-common-dir > "$G/factory
 allowed "push of the other repo's branch" "git -C $T/norun push -u origin feature"
 allowed "push of the other repo's branch after a cd" "cd $T/norun && git push -u origin feature"
 denied "merge after a cd into the other repo" "cd $T/norun && gh pr merge 12"
-rm -f "$G/factory-WEB-9.run"
+denied "push from the base branch after a -C into the other repo" "git -C $T/norun status; git push"
+denied "push from the base branch after a subshell cd into the other repo" "(cd $T/norun && ls); git push"
+denied "push from the base branch after a cd in bash -c" "bash -c 'cd $T/norun'; git push"
+denied "push from the base branch after cd - " "cd $T/norun && cd - && git push"
+denied "push with -C to a variable after a cd into the other repo" "cd $T/norun && git -C \"\$OLDPWD\" push"
+denied "push with a second -C back to the base branch" "git -C $T/norun -C $T/base push"
+denied "rebase on the base branch after a -C into the other repo" "git -C $T/norun status; git pull --rebase"
+rm -f "$G/WEB-9.denied"
+if run "(cd $T/norun && git push -u origin feature)" | grep -q "Not a hard stop.*git -C $T/norun push" && [ ! -e "$G/WEB-9.denied" ]; then
+  echo "ok    a push in a subshell cd is sent back to the -C form, not counted against the run"
+else
+  echo "FAIL  a push in a subshell cd is sent back to the -C form, not counted against the run"; fails=$((fails + 1))
+fi
+if run "git -C $T/norun status; git push" | grep -q "Not a hard stop"; then
+  echo "FAIL  a push from the base branch alone stays a hard stop"; fails=$((fails + 1))
+else
+  echo "ok    a push from the base branch alone stays a hard stop"
+fi
+rm -f "$G/factory-WEB-9.run" "$G/WEB-9.denied"
+DIR="$T/norun"
+denied "push to a base branch of a run's worktree, from a cwd with no run" "git -C $T/norun status; git -C $T/repo push origin main"
+denied "merge after a cd into a run's worktree, from a cwd with no run" "git -C $T/norun status; cd $T/repo && gh pr merge 12"
+allowed "push from a cwd with no run" 'git push -u origin feature'
 
 echo "# away mode"
 DIR="$T/away"
@@ -194,6 +226,22 @@ denied "quoted gh" '"gh" pr merge 7'
 denied "line continuation" "gh pr \\${NL}  merge 7"
 denied "after &&" 'git fetch && gh pr merge 7 --squash'
 denied "GraphQL merge with tabs" "gh${TAB}api graphql -f query='mutation { mergePullRequest(input: {}) { clientMutationId } }'"
+denied "merge after a -C into another repo" "git -C $T/norun status; gh pr merge 7"
+if [ "$(cat "$T/gh-cwd")" = "$(cd "$T/repo" && pwd -P)" ]; then
+  echo "ok    a merge after a -C into another repo is looked up in the session's repo"
+else
+  echo "FAIL  a merge after a -C into another repo is looked up in the session's repo"; fails=$((fails + 1))
+fi
+if gate "(cd $T/norun && ls); gh pr merge 7" | grep -q -- 'name the repo.*--repo'; then
+  echo "ok    a merge on a line with two possible repos asks for --repo"
+else
+  echo "FAIL  a merge on a line with two possible repos asks for --repo"; fails=$((fails + 1))
+fi
+if gate "(cd $T/norun && ls); gh pr merge 7 --repo example-org/demo-app" | grep -q -- 'no review'; then
+  echo "ok    a merge that names its repo is checked whatever the line's directories"
+else
+  echo "FAIL  a merge that names its repo is checked whatever the line's directories"; fails=$((fails + 1))
+fi
 allowed "gh pr view" 'gh pr view 7'
 allowed "merge quoted in an echo" 'echo "gh pr merge 7"'
 allowed "merge in a PR body" 'gh pr create --title x --body "then gh pr merge 7"'

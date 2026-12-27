@@ -1,5 +1,6 @@
 # Splits shell text into its commands: one per line, words between \037 with quotes removed, so a guard can tell a flag
 # from prose in a quoted title or body. Text inside $(…), `…`, `bash -c` and `eval` is listed as commands of its own.
+# A newline inside quotes or nested text is kept as \036 until output, so a comment ends there and the next line is still read.
 # Heredoc bodies and comments are dropped, but a heredoc that a shell runs or that never closes is read as commands. Not a full parser: variables stay as written.
 
 function top() { return substr(modes, length(modes)) }
@@ -19,6 +20,7 @@ function end_word(  inner) {
 
 function end_command() {
   end_word()
+  gsub(/\036/, " ", command)
   if (command != "") print "\037" command
   command = ""; last = ""
 }
@@ -71,7 +73,7 @@ function scan(line,  i, n, c, following, mode, skipped) {
     if (mode == "S") {
       if (c == "'") { pop(); if (raw()) add(c) } else add(c == "`" && !raw() ? "'" : c)
     } else if (mode == "A") {
-      if (c == "\\" && i < n) { add(raw() ? c following : (following == "n" ? ";" : (following == "t" ? " " : following))); i++ }
+      if (c == "\\" && i < n) { add(raw() ? c following : (following == "n" ? "\036" : (following == "t" ? " " : following))); i++ }
       else if (c == "'") { pop(); if (raw()) add(c) }
       else add(c)
     } else if (c == "\\") {
@@ -108,7 +110,7 @@ function scan(line,  i, n, c, following, mode, skipped) {
     else if (c == "\"") { push("D"); in_word = 1 }
     else if (c == "`") { push("B"); add(c) }
     else if (c == "$" && following == "(") { push("P"); add("$("); i++ }
-    else if (c == "#" && !in_word) break
+    else if (c == "#" && !in_word) { skipped = index(substr(line, i), "\036"); if (!skipped) break; i += skipped - 2 }
     else if (c == "<" || c == ">") {
       if (word ~ /[^0-9&<>]/) end_word()
       add(c)
@@ -118,11 +120,11 @@ function scan(line,  i, n, c, following, mode, skipped) {
       if (word ~ /[^0-9&<>]/) end_word()
       add(c)
     }
-    else if (c ~ /[;&|()]/) end_command()
+    else if (c ~ /[;&|()\036]/) end_command()
     else add(c)
   }
   if (top() == "N") end_command()
-  else add(top() == "P" ? ";" : " ")
+  else add("\036")
 }
 
 BEGIN { reset() }

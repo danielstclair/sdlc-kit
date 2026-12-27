@@ -3,8 +3,9 @@
 # repo git common dir; see sdlc/chain/run.sh) or an agent-team away run (team-<slug>.away marker, same shape; see agent-team/away.sh;
 # team-<slug>.allow-push names the one branch away mode may push, for an authorized QA deploy).
 # Active when /tmp/sdlc-guard/<KEY>.unattended exists (written by `run.sh claim`), <KEY> being the ticket
-# key in the branch of the dir the call acts on: a tool dir flag or leading `cd` into a repo with a run (see lib.sh), the edited file, else cwd
-# (in-session workers share the parent's cwd). Also active anywhere in a repo with a factory-<KEY>.run marker (also
+# key in the branch of a dir the call acts on: any tool dir flag or `cd` target on the line that is in a repo with a run (see lib.sh), the edited file, else cwd
+# (in-session workers share the parent's cwd). Each command is judged against its own dir flag, else every `cd` target on the line and the cwd
+# (the cwd is left out only after a leading plain `cd <repo> &&`); a push denied only for that is sent back with the `git -C <dir> push` form. Also active anywhere in a repo with a factory-<KEY>.run marker (also
 # from `claim`), so a cook's `gh … --repo` call from the parent's checkout is still checked. Silent otherwise.
 # The repo-wide markers (.run, .away) hold the arming Claude Code session's id on line 2 and cover only that session;
 # a gh call naming a run's repo (--repo, a PR URL, repos/…) from the arming session is covered wherever its cwd is;
@@ -19,7 +20,7 @@
 # an ask rule denies instead, so no run waits on a human.
 # A run can't write, move or remove the guard switches or its markers from Bash either; the kit's own scripts still do.
 # ponytail: Bash writes to .env* (redirects, cp) are not caught; only Edit/Write are.
-# ponytail: commands are matched on their parsed words, so a curl to the API, a script file or interpreter one-liner that calls gh, git or rm inside, a word built from a variable, and an alias from git config are not caught.
+# ponytail: commands are matched on their parsed words, so a curl to the API, a script file or interpreter one-liner that calls gh, git or rm inside, a word built from a variable, an alias from git config, and a repo named by --git-dir, --work-tree or GIT_DIR are not caught.
 
 set -uo pipefail
 HOLD_DIR="$(cd "$(dirname "$0")" && pwd)"
@@ -84,12 +85,19 @@ G="${SDLC_GUARD_DIR:-/tmp/sdlc-guard}"
 session=""
 [ "$runtime" = claude ] && session="$(jq -r '.session_id // ""' <<<"$input")"
 has_run() { [ -f "$G/$(branch_key "$1").unattended" ] || [ -n "$(repo_marker "$1" '*.run' "$session")$(repo_marker "$1" 'team-*.away' "$session")" ]; }
-[ "$tool" != Bash ] || git -C "$dir" rev-parse --git-dir >/dev/null 2>&1 || dir=${cwd:-.}
+argv='' here='' dirs=''
+if [ "$tool" = Bash ]; then
+  dir=${cwd:-.}
+  argv=$(command_words "$cmd")
+  here=$(line_dirs "$dir" "$cmd" "$argv")
+  dirs=$(while IFS= read -r line; do command_dirs "$line" "$here"; done <<<"$argv" | awk '!seen[$0]++')
+fi
 run_dir=$dir
-[ "$tool" != Bash ] || has_run "$dir" || run_dir=${cwd:-.}
+while IFS= read -r d; do
+  if has_run "$d"; then run_dir=$d; break; fi
+done <<<"$dirs"
 key="$(branch_key "$run_dir")"
 mark="$G/${key:-none}"
-argv=''
 
 decide() {
   [ "$1" = deny ] && [ -n "$mark" ] && echo "guard: $2" >> "$mark.denied"
@@ -107,15 +115,34 @@ deny() {
 }
 
 relaxed() { [ -f "$mark.unattended" ] && [ -f "$mark.away" ] && [ "$(guard_profile)" = relaxed ] && [ "$(cat "$(guard_switches)/$1" 2>/dev/null)" != on ]; }
-on_base_branch() { case "$(git -C "$dir" rev-parse --abbrev-ref HEAD 2>/dev/null)" in main|master|dev) return 0 ;; esac; return 1; }
+on_base_branch() {
+  local d found=1
+  off_base=''
+  while IFS= read -r d; do
+    case "$(git -C "$d" rev-parse --abbrev-ref HEAD 2>/dev/null)" in main|master|dev) found=0 ;; ?*) off_base=$d ;; esac
+  done <<<"$(command_dirs "$1" "$here")"
+  return "$found"
+}
+push_on_base() {
+  on_base_branch "$1" || return 0
+  [ -z "$off_base" ] || ! guard_on push || { mark=''; decide deny "a push on a line that moves between directories, one of them on a base branch" "Not a hard stop: if the push is for $off_base, run it as a Bash call of its own: \`git -C $off_base push …\`."; }
+  deny push "pushing while on a base branch"
+}
 stages_env_file() {
   LC_ALL=C grep -E "${GIT}add$U" <<<"$argv" | tr "$U" '\n' | grep -E '(^|/)\.env' | grep -qvE '\.(example|sample|template|dist)$'
 }
 MERGE="${GH}pr$U${FLAGS}merge$U"
 API_MERGE="${GH}api$U.*pulls/[0-9]+/merge"
+tidy() {
+  local name="([^/$U.][^/$U]*|\.[^/$U.][^/$U]*|\.\.[^/$U]+)"
+  LC_ALL=C sed -E ":a
+s#//+#/#g; s#/\./#/#g; s#/\.($U|\$)#\1#g; s#(^|[/$U])$name/\.\.(/|$U|\$)#\1\3#
+ta" <<<"$1"
+}
 tampers() {
   local w kit="${SDLC_KIT_HOME:-$HOME/.claude/sdlc-kit}" dir place verb
-  w=${argv//"$kit"/\$SDLC_KIT_HOME}; w=${w//"$G"/\$SDLC_GUARD_DIR}
+  w=$(tidy "$argv"); kit=$(tidy "$kit"); dir=$(tidy "$G")
+  w=${w//"$kit"/\$SDLC_KIT_HOME}; w=${w//"$dir"/\$SDLC_GUARD_DIR}
   local guard="(${WORD}SDLC_GUARD_DIR\}?|($WORD/)?sdlc-guard)"
   local kit_dir="$WORD(\.claude/sdlc-kit|SDLC_KIT_HOME\}?)(/guards)?"
   dir="$kit_dir|$guard"
@@ -126,7 +153,6 @@ tampers() {
 }
 keep_markers() {
   [ "$tool" = Bash ] || return 0
-  argv=$(command_words "$cmd")
   tampers && decide deny "writing, moving or removing the guard switches or a run marker during a run" "Only the user does this, from their own terminal or a session with no run armed. A run ends with its own script (run.sh finish, away.sh off)."
 }
 
@@ -184,7 +210,6 @@ if [ ! -f "$mark.unattended" ]; then
       slug="${mark##*/team-}"
       away_sh="$(cd "$(dirname "$0")/../agent-team" && pwd)/away.sh"
       away_deny() { guard_on "$1" || return 0; [ -z "$stc_run" ] || echo "guard: $2" >> "${stc_run%.run}.denied"; decide deny "$2" "${3:-}Away mode never does this while the '$1' guard is on: stop, list it under 'Parked for you', and disarm with: bash $away_sh off $slug"; }
-      argv=$(command_words "$cmd")
       matches "$MERGE" "$argv" && away_deny merge "merging a PR"
       matches "$API_MERGE" "$argv" && away_deny merge "merging a PR via the API"
       matches "${GH}pr$U${FLAGS}create$U" "$argv" && away_deny pr "opening a PR"
@@ -236,7 +261,7 @@ feeds_auto_triage() {
     [ -n "$call" ] || continue
     repo=$(LC_ALL=C sed -nE "s#.*$u(--repo|-R)(=|$u)?([^$u]+).*#\3#p" <<<"$call")
     [ -n "$repo" ] || ! LC_ALL=C grep -qE "${gh}api$u" <<<"$call" || repo=$(LC_ALL=C sed -nE "s#.*$u(https://api\.github\.com)?/?repos/([^/$u]+/[^/$u?]+).*#\2#p" <<<"$call")
-    case "$repo" in *'$'*) return 0 ;; ''|*'{'*|:*|*/:*) repo=$(origin_repo "$dir") ;; esac
+    case "$repo" in *'$'*) return 0 ;; ''|*'{'*|:*|*/:*) repo=$(while IFS= read -r d; do origin_repo "$d"; done <<<"$(command_dirs "$call" "$here")") ;; esac
     repo=${repo#*github.com/}
     named=$(tr "$u" '\n' <<<"$call" | LC_ALL=C sed -nE 's#^(https://github\.com/)?([^/[:space:]]+/[^/[:space:]]+)(/issues/[0-9]+)?$#\2#p')
     ! grep -qixF -- "$triaged" <<<"${repo%.git}"$'\n'"$named" || return 0
@@ -256,32 +281,40 @@ case "$tool" in
     stages_env_file && deny files "staging an .env file"
     matches "$MERGE" "$argv" && deny merge "merging a PR"
     matches "$API_MERGE" "$argv" && deny merge "merging a PR via the API"
-    matches "${GIT}(rebase|pull$U(.*$U)?(--rebase(=$WORD)?|-r))$U" "$argv" && { on_base_branch || ! relaxed rebase; } && deny rebase "rebasing (factory runs sync with git merge origin/<base>)"
-    while IFS= read -r push; do
-      [ -n "$push" ] || continue
-      push="$U${push#*"${U}push$U"}"
+    while IFS= read -r line; do
+      [ -n "$line" ] || continue
+      { on_base_branch "$line" || ! relaxed rebase; } && deny rebase "rebasing (factory runs sync with git merge origin/<base>)"
+    done < <(LC_ALL=C grep -E "${GIT}(rebase|pull$U(.*$U)?(--rebase(=$WORD)?|-r))$U" <<<"$argv")
+    while IFS= read -r line; do
+      [ -n "$line" ] || continue
+      push="$U${line#*"${U}push$U"}"
       matches "$U(--force$WORD|--mirror|-[a-zA-Z]*f[a-zA-Z]*|\+$WORD)$U" "$push" && deny push "force or mirror push"
       matches "($U|:|refs/heads/)(main|master|dev)$U" "$push" && deny push "pushing to a base branch"
-      on_base_branch && deny push "pushing while on a base branch"
+      push_on_base "$line"
     done < <(LC_ALL=C grep -E "$PUSH" <<<"$argv")
     guard_on rules || allow
-    repo_settings="$(git -C "$dir" rev-parse --show-toplevel 2>/dev/null)/.claude/settings.json"
-    [ -f "$repo_settings" ] || allow
-    while IFS=$'\t' read -r kind rule; do
-      body=${rule#Bash(}; body=${body%)}
-      while IFS= read -r seg; do
-        [ -n "$seg" ] && rule_matches "$body" "$seg" || continue
-        [ "$kind" = deny ] && deny rules "repo rule $rule in $repo_settings"
-        relaxed rules && continue
-        [ -f "$mark.away" ] && decide deny "repo rule $rule in $repo_settings needs a human, and the factory is in away mode" "Hard-stop and name it under 'Needs you' in the report."
-        if [ "$runtime" = codex ]; then
-          python3 "$(dirname "$0")/confirm.py" "$repo_settings" "$rule" "$dir" "$cmd" && exit 0
-          deny rules "approval declined or unavailable for repo rule $rule in $repo_settings"
-        fi
-        decide ask "repo rule $rule in $repo_settings" "The repo asks a human to approve this."
-      done < <(segments "$cmd")
-    done < <(jq -r '(.permissions.deny // [] | map("deny\t" + .)) + (.permissions.ask // [] | map("ask\t" + .))
-      | .[] | select(test("\tBash\\("))' "$repo_settings" 2>/dev/null)
+    checked=''
+    while IFS= read -r dir <&3; do
+      repo_settings="$(git -C "$dir" rev-parse --show-toplevel 2>/dev/null)/.claude/settings.json"
+      [ -f "$repo_settings" ] || continue
+      case "$checked" in *"|$repo_settings|"*) continue ;; esac
+      checked="$checked|$repo_settings|"
+      while IFS=$'\t' read -r kind rule; do
+        body=${rule#Bash(}; body=${body%)}
+        while IFS= read -r seg; do
+          [ -n "$seg" ] && rule_matches "$body" "$seg" || continue
+          [ "$kind" = deny ] && deny rules "repo rule $rule in $repo_settings"
+          relaxed rules && continue
+          [ -f "$mark.away" ] && decide deny "repo rule $rule in $repo_settings needs a human, and the factory is in away mode" "Hard-stop and name it under 'Needs you' in the report."
+          if [ "$runtime" = codex ]; then
+            python3 "$(dirname "$0")/confirm.py" "$repo_settings" "$rule" "$dir" "$cmd" && exit 0
+            deny rules "approval declined or unavailable for repo rule $rule in $repo_settings"
+          fi
+          decide ask "repo rule $rule in $repo_settings" "The repo asks a human to approve this."
+        done < <(segments "$cmd")
+      done < <(jq -r '(.permissions.deny // [] | map("deny\t" + .)) + (.permissions.ask // [] | map("ask\t" + .))
+        | .[] | select(test("\tBash\\("))' "$repo_settings" 2>/dev/null)
+    done 3<<<"$dirs"
     ;;
   Edit|Write|MultiEdit|NotebookEdit)
     case "$(basename "$path")" in .env*) deny files "editing $path" ;; esac

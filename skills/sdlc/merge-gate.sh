@@ -78,7 +78,10 @@ if [ -n "$repo" ] && [[ $sel =~ ^[0-9]+$ ]]; then
   pr="$(gh api "repos/$repo/pulls/$sel" --jq '{number,url:.html_url,headRefOid:.head.sha,baseRefName:.base.ref}' 2>/dev/null || true)"
 fi
 if [ -z "$pr" ]; then
-  pr="$(cd "$(target_dir "$cwd" "$cmd" "")" 2>/dev/null && gh pr view ${sel:+"$sel"} ${repo:+--repo "$repo"} --json number,url,headRefOid,baseRefName 2>/dev/null || true)"
+  dirs="$(command_dirs "${seg:-}" "$(line_dirs "$cwd" "$cmd" "$words")" | while IFS= read -r d; do git -C "$d" rev-parse --show-toplevel 2>/dev/null || echo "$d"; done | sort -u)"
+  [ "$(wc -l <<<"$dirs")" -le 1 ] || [ -n "$repo" ] || [[ $sel == http* ]] ||
+    deny "this line moves between directories, so the gate can't tell which repo's PR${sel:+ $sel} it merges. Merge in a Bash call of its own and name the repo: gh pr merge <N> --repo <owner/repo>."
+  pr="$(cd "$(head -1 <<<"$dirs")" 2>/dev/null && gh pr view ${sel:+"$sel"} ${repo:+--repo "$repo"} --json number,url,headRefOid,baseRefName 2>/dev/null || true)"
 fi
 [ -n "$pr" ] || deny "could not resolve the PR this merges (${repo:-no repo}${sel:+ $sel}); the gate can't check it."
 n="$(jq -r .number <<<"$pr")" head="$(jq -r .headRefOid <<<"$pr")" base="$(jq -r .baseRefName <<<"$pr")"
