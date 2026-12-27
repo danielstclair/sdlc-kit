@@ -84,8 +84,10 @@ G="${SDLC_GUARD_DIR:-/tmp/sdlc-guard}"
 session=""
 [ "$runtime" = claude ] && session="$(jq -r '.session_id // ""' <<<"$input")"
 has_run() { [ -f "$G/$(branch_key "$1").unattended" ] || [ -n "$(repo_marker "$1" '*.run' "$session")$(repo_marker "$1" 'team-*.away' "$session")" ]; }
-[ "$tool" != Bash ] || has_run "$dir" || dir=${cwd:-.}
-key="$(branch_key "$dir")"
+[ "$tool" != Bash ] || git -C "$dir" rev-parse --git-dir >/dev/null 2>&1 || dir=${cwd:-.}
+run_dir=$dir
+[ "$tool" != Bash ] || has_run "$dir" || run_dir=${cwd:-.}
+key="$(branch_key "$run_dir")"
 mark="$G/${key:-none}"
 argv=''
 
@@ -115,8 +117,9 @@ tampers() {
   local w kit="${SDLC_KIT_HOME:-$HOME/.claude/sdlc-kit}" dir place verb
   w=${argv//"$kit"/\$SDLC_KIT_HOME}; w=${w//"$G"/\$SDLC_GUARD_DIR}
   local guard="(${WORD}SDLC_GUARD_DIR\}?|($WORD/)?sdlc-guard)"
-  dir="$WORD(\.claude/sdlc-kit|SDLC_KIT_HOME\}?)(/guards)?|$guard"
-  place="(($dir)(/[^$U/]*[*?[]$WORD)?/?|($WORD/)?(sdlc-kit|${WORD}SDLC_KIT_HOME\}?)/guards/$WORD|$guard/${WORD}[.{,](unattended|run|away|switch|allow-push)([,}]$WORD)?)"
+  local kit_dir="$WORD(\.claude/sdlc-kit|SDLC_KIT_HOME\}?)(/guards)?"
+  dir="$kit_dir|$guard"
+  place="((($kit_dir)(/[^$U/]*[*?[]$WORD)?|$guard(/${WORD}[*?[]$WORD)?)/?|($WORD/)?(sdlc-kit|${WORD}SDLC_KIT_HOME\}?)/($WORD/)?guards/$WORD|$guard/${WORD}[.{,](unattended|run|away|switch|allow-push)([,}]$WORD)?)"
   verb="rm|rmdir|unlink|shred|mv|cp|ln|install|rsync|tee|truncate|chmod|chown|dd"
   matches "${U}[^${U}[:space:]]*>>?$U?$place$U|$U($WORD/)?($verb|touch)$U(.*$U)?(of=)?$place$U|$U($WORD/)?(sed|perl)$U(.*$U)?(-[a-zA-Z]*i$WORD|--in-place$WORD)$U(.*$U)?$place$U|$U($WORD/)?find$U(.*$U)?$place$U.*$U-(delete|exec|execdir|ok)$U" "$w" && return
   matches "$U(cd|pushd)$U($dir)/?$U" "$w" && matches ">|$U($WORD/)?($verb|sed|perl|find)$U" "$w"
@@ -167,14 +170,14 @@ if [ -n "$armed" ]; then
 fi
 
 if [ ! -f "$mark.unattended" ]; then
-  factory="$(repo_marker "$dir" 'factory-*.run' "$session")"
+  factory="$(repo_marker "$run_dir" 'factory-*.run' "$session")"
   [ -n "$factory" ] || [ "$tool" != Bash ] || factory="$(named_repo_marker "$cmd" "$session")"
   if [ -n "$factory" ]; then
     key="${factory##*/factory-}"; key="${key%.run}"
     mark="$G/$key"
   else
-    away="$(repo_marker "$dir" 'team-*.away' "$session")"
-    stc_run="$(repo_marker "$dir" 'stc-mode-*.run' "$session")"
+    away="$(repo_marker "$run_dir" 'team-*.away' "$session")"
+    stc_run="$(repo_marker "$run_dir" 'stc-mode-*.run' "$session")"
     [ -n "$away$stc_run" ] || allow
     if [ -n "$away" ] && [ "$tool" = Bash ]; then
       mark="${away%.away}"
@@ -193,7 +196,7 @@ if [ ! -f "$mark.unattended" ]; then
       }
       lone_push() {
         local allowed top
-        allowed="$(cat "$mark.allow-push" 2>/dev/null)" top="$(git -C "$dir" rev-parse --show-toplevel 2>/dev/null)"
+        allowed="$(cat "$mark.allow-push" 2>/dev/null)" top="$(git -C "$run_dir" rev-parse --show-toplevel 2>/dev/null)"
         [ -n "$allowed" ] && [[ $top != *[[:space:]]* ]] && grep -qE "push( +(-u|--set-upstream))? +origin +$allowed([[:space:];&|)]|\$)" <<<"$cmd" || return 0
         echo "One push is allowed, with only this in a Bash call of its own: \`git -C $top push -u origin $allowed\`. Anything else: "
       }

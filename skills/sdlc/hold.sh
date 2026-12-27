@@ -85,7 +85,7 @@ bound_runs() {
 
 push_args() {
   local list word skip='' args=''
-  IFS=$U read -ra list <<<"${1##*"${U}push$U"}"
+  IFS=$U read -ra list <<<"${1#*"${U}push$U"}"
   for word in ${list[@]+"${list[@]}"}; do
     if [ -n "$skip" ]; then skip=; continue; fi
     case "$word" in

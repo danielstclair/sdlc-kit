@@ -11,8 +11,8 @@ G="$SDLC_GUARD_DIR" K="$SDLC_KIT_HOME/guards" TAB=$'\t' NL=$'\n'
 fails=0
 trap 'rm -rf "$T"' EXIT
 
-mkdir -p "$T/bin" "$G" "$T/repo" "$T/away" "$T/norun"
-for r in repo away norun; do
+mkdir -p "$T/bin" "$G" "$T/repo" "$T/away" "$T/norun" "$T/base"
+for r in repo away norun base; do
   git -C "$T/$r" init -q -b main
   git -C "$T/$r" remote add origin https://github.com/example-org/demo-app.git
   git -C "$T/$r" -c user.name=t -c user.email=t@t commit -q --allow-empty -m init
@@ -60,6 +60,10 @@ denied "after an ANSI-C quoted apostrophe" "echo \$'it\\'s done'; gh pr merge 12
 denied "ANSI-C quoted gh" "\$'gh' pr merge 12"
 denied "bash -c with an ANSI-C string" "bash -c \$'gh pr merge 12'"
 denied "redirect attached to merge" 'gh pr merge>log'
+denied "&> attached to merge" 'gh pr merge&>log'
+denied "here-string attached to merge" 'gh pr merge<<<y'
+denied "after a newline in an ANSI-C string" "bash -c \$'set -e\\ngh pr merge 12'"
+denied "after a quote that follows \$\$" "echo \$\$'\\'; gh pr merge 12 #'"
 allowed "gh pr view" 'gh pr view 12'
 allowed "merge quoted in an echo" 'echo "gh pr merge 12"'
 allowed "merge in a commit message" 'git commit -m "follow up: gh pr merge later"'
@@ -85,6 +89,12 @@ allowed "push with -C" "git -C $T/repo push -u origin WEB-1"
 allowed "force push in a grep pattern" "grep 'git push --force' notes.md"
 allowed "force push in an echo" 'echo "git push --force origin main"'
 allowed "stash push" 'git stash push -m main'
+
+if [ "$(. "$PLUGIN/skills/sdlc/lib.sh"; . "$PLUGIN/skills/sdlc/hold.sh"; push_args "$(command_words 'git push origin other push')")" = "origin other push" ]; then
+  echo "ok    the asks hold reads every argument of a push that ends in a branch named push"
+else
+  echo "FAIL  the asks hold reads every argument of a push that ends in a branch named push"; fails=$((fails + 1))
+fi
 
 echo "# rebase"
 denied "rebase" 'git rebase main'
@@ -130,6 +140,8 @@ denied "find -delete in the marker dir" "find $G -name '*.unattended' -delete"
 denied "write a push allowance" "echo team/x > $G/team-x.allow-push"
 denied "redirect with >|" "echo off >| $K/merge"
 denied "rm markers by brace expansion" "rm -f $G/WEB-1.{unattended,run}"
+denied "rm markers by glob behind ./" "rm -f $G/./WEB-1.*"
+denied "rm switches by glob behind ./" "rm -f $SDLC_KIT_HOME/./guards/*"
 denied "redirect under a relative kit home" 'cd /tmp && echo off > sdlc-kit/guards/merge'
 denied "rm the run marker after a cd into another repo" "cd $T/norun && rm -f $G/WEB-1.unattended"
 allowed "test for the run marker" "[ -f $G/WEB-1.unattended ] && echo factory"
@@ -147,6 +159,15 @@ allowed "copy proofs by glob" "cp $SDLC_KIT_HOME/proofs/WEB-1/*.png out/"
 allowed "rm proofs by glob" "rm -f $SDLC_KIT_HOME/proofs/WEB-1/*.png"
 denied "rm the run marker under a relative guard dir" 'cd /tmp && rm sdlc-guard/WEB-1.unattended'
 bash "$SW" reset >/dev/null
+
+echo "# a repo with no run, from a run's checkout on its base branch"
+DIR="$T/base"
+git -C "$T/norun" switch -q -c feature
+git -C "$T/base" rev-parse --path-format=absolute --git-common-dir > "$G/factory-WEB-9.run"
+allowed "push of the other repo's branch" "git -C $T/norun push -u origin feature"
+allowed "push of the other repo's branch after a cd" "cd $T/norun && git push -u origin feature"
+denied "merge after a cd into the other repo" "cd $T/norun && gh pr merge 12"
+rm -f "$G/factory-WEB-9.run"
 
 echo "# away mode"
 DIR="$T/away"

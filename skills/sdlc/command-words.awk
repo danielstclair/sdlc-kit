@@ -71,7 +71,7 @@ function scan(line,  i, n, c, following, mode, skipped) {
     if (mode == "S") {
       if (c == "'") { pop(); if (raw()) add(c) } else add(c == "`" && !raw() ? "'" : c)
     } else if (mode == "A") {
-      if (c == "\\" && i < n) { add(raw() ? c following : following); i++ }
+      if (c == "\\" && i < n) { add(raw() ? c following : (following == "n" ? ";" : (following == "t" ? " " : following))); i++ }
       else if (c == "'") { pop(); if (raw()) add(c) }
       else add(c)
     } else if (c == "\\") {
@@ -87,7 +87,10 @@ function scan(line,  i, n, c, following, mode, skipped) {
       else if (c == "$" && following == "(") { push("P"); add("$("); i++ }
       else if (c == "`") { push("B"); add(c) }
       else add(c)
+    } else if (c == "$" && following == "$") {
+      add("$$"); i++
     } else if (substr(line, i, 3) == "<<<") {
+      if (mode == "N" && word ~ /[^0-9&<>]/) end_word()
       add("<<<"); i += 2
     } else if (c == "<" && following == "<" && (skipped = open_heredoc(substr(line, i)))) {
       i += skipped - 1
@@ -111,7 +114,10 @@ function scan(line,  i, n, c, following, mode, skipped) {
       add(c)
       if (c == ">" && following == "|") i++
     }
-    else if (c == "&" && (following == ">" || word ~ /[<>]$/)) add(c)
+    else if (c == "&" && (following == ">" || word ~ /[<>]$/)) {
+      if (word ~ /[^0-9&<>]/) end_word()
+      add(c)
+    }
     else if (c ~ /[;&|()]/) end_command()
     else add(c)
   }
