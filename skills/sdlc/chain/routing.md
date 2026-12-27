@@ -23,10 +23,8 @@ One row per skill in `skills/`. `test.sh` fails when a skill has no row.
 | sdlc | handoff | session | session | KEY, description, or several KEYs | `SDLC-HANDOFF:` |
 | agent-team | handoff | session | session | task, `--away` | brief, diff or findings |
 | create-ticket | handoff | session | session | description or KEY | KEY |
-| release | never | — | — | PR | type `/release <PR>` |
-| land | never | — | — | PRs | type `/land <PRs>` |
+| release | never | — | — | PRs | type `/release <PRs>`, or `/release --until-clean <PRs>` |
 | guards | never | — | — | on, off, reset | only the user switches guards |
-| stc-mode | never | — | — | — | deprecated alias, use `/sdlc chain` |
 
 ## Escalation
 

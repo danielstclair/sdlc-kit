@@ -87,7 +87,7 @@ Keep `confirmed` and `downgraded` findings. Count `dropped` for the report.
 
 > An earlier review of this PR left these high-severity findings open. Assume each is still open until the code proves otherwise. Lines may have moved: find the code each one describes in the source tree, read its callers and tests, and decide `resolved` (cite the `file:line` that fixes it) or `open`. When unsure, `open`. Return one line: `EARLIER: [{"i":0,"verdict":"","file":"","line":0,"why":""}]`.
 
-A caller (`land`) may also hand over earlier findings with ids, of any severity: check them the same way, on a full review too, and report each id with its verdict and evidence.
+A caller (`release --until-clean`) may also hand over earlier findings with ids, of any severity: check them the same way, on a full review too, and report each id with its verdict and evidence.
 
 Every one without a `resolved` verdict stays a finding of this review, at its own severity: it goes in the report, the counts, the marker and step 7's table.
 

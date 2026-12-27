@@ -707,16 +707,11 @@ for f in run.sh routing.md test.sh; do
 done
 check "chain run.sh keeps its subcommands" '[ "$(grep -cE "^  (on|off|dir|log|usage|report)\)" $PLUGIN/skills/sdlc/chain/run.sh)" = 6 ]'
 check "chain run.sh keeps the jsonl path" 'grep -qF "stc-mode-runs.jsonl" $PLUGIN/skills/sdlc/chain/run.sh'
-check "chain routing.md marks stc-mode as a never row" 'grep -qE "^\| stc-mode \| never \|" $PLUGIN/skills/sdlc/chain/routing.md'
+check "chain routing.md has no row for the removed stc-mode alias" '! grep -qE "^\| stc-mode \|" $PLUGIN/skills/sdlc/chain/routing.md'
 check "chain routing.md has no row for sdlc-factory" '! grep -qE "^\| sdlc-factory \|" $PLUGIN/skills/sdlc/chain/routing.md'
 check "nothing else references the old stc-mode scripts" '! git -C $PLUGIN grep -nIE "skills/stc-mode/(run\.sh|routing\.md|test\.sh)" -- . ":(exclude)CHANGELOG*" ":(exclude)skills/sdlc/test.sh" ":(exclude)skills/sdlc/chain/test.sh" ":(exclude)skills/stc-mode/test.sh" | grep .'
 
-SA="$PLUGIN/skills/stc-mode/SKILL.md"
-check "stc-mode holds only SKILL.md" '[ "$(ls -A $PLUGIN/skills/stc-mode)" = SKILL.md ]'
-check "stc-mode alias frontmatter" 'grep -qx "name: stc-mode" $SA && grep -qx "disable-model-invocation: true" $SA'
-check "stc-mode alias points at /sdlc chain and chain.md" 'grep -qF "/sdlc chain" $SA && grep -qF "../sdlc/chain.md" $SA'
-check "stc-mode alias is short" '[ "$(wc -l < $SA | tr -d " ")" -le 40 ]'
-check "stc-mode alias says it is deprecated" 'grep -qi "deprecated" $SA'
+check "the stc-mode alias skill is gone" '[ ! -e $PLUGIN/skills/stc-mode ]'
 
 missing_phrases() { while IFS= read -r p; do grep -qF -- "$p" "$1" 2>/dev/null || echo "$p"; done < "$2"; }
 phrases_in() { missing=$(missing_phrases "$1" "$2"); [ -z "$missing" ] || { sed "s/^/  missing: /" <<<"$missing"; return 1; }; }
@@ -843,7 +838,6 @@ check "evals/chain-never-auto exists with its prompt" '[ -f $EV/chain-never-auto
 check "evals/stc-mode-never-auto is gone" '[ ! -e $EV/stc-mode-never-auto ]'
 check "chain-never-auto keeps the engages grader" '[ -f $EV/chain-never-auto/graders/engages.md ]'
 check "chain-never-auto asserts no Read of skills/sdlc/chain.md" 'grep -l "tool: Read" $EV/chain-never-auto/graders/*.md | xargs grep -l "skills/sdlc/chain" | xargs grep -qE "^max: 0$"'
-check "chain-never-auto asserts no Skill sdlc-kit:stc-mode" 'grep -l "tool: Skill" $EV/chain-never-auto/graders/*.md | xargs grep -q "sdlc-kit:stc-mode"'
 check "chain-never-auto no longer greps the old stc-mode.md path" '! grep -rqE "skills/stc-mode" $EV/chain-never-auto'
 
 echo "# conflicts with the base branch"

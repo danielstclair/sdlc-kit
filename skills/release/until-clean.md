@@ -1,15 +1,8 @@
----
-name: land
-description: "Review each named PR with fixes until a round finds nothing medium or higher, then merge them in stack order. Asks nothing between your request and the report."
-argument-hint: "[PR…]"
-when_to_use: "Only when the user explicitly asks to review and fix PRs until they are clean AND then merge them (\"/land 12 13\", \"run each PR through review --fix until nothing medium is left, then merge\"). A bare \"land PR 12\" or \"merge PR 12\" is release; a review without a merge is review; getting CI green is check-pr. Never on your own initiative."
----
+# release --until-clean
 
-# Land PRs
+Read from [`release`](SKILL.md) when the user asks for `--until-clean`, or in words to review and fix the named PRs until nothing medium or higher is left and then merge them. Only on that explicit request: a bare "land PR 12" or "merge PR 12" is plain `release`, a review without a merge is `review`, getting CI green is `check-pr`. Never on your own initiative.
 
-On Codex, follow the [Codex runtime notes](../codex.md); on Antigravity, follow the [Antigravity runtime notes](../antigravity.md) for tool calls and skill paths.
-
-Review → fix → push, until a round is clean; then check, merge, next PR. `LAND` = `${CLAUDE_PLUGIN_ROOT}/skills/land/land.sh`: it keeps the rounds, the open findings and the limits, so take its answers and never count yourself. Run it from the repo, one Bash call each.
+Review → fix → push, until a round is clean; then check, merge, next PR. `LAND` = `${CLAUDE_PLUGIN_ROOT}/skills/release/land.sh`: it keeps the rounds, the open findings and the limits, so take its answers and never count yourself. Run it from the repo, one Bash call each.
 
 A line `stop: <why>` from any call ends that PR: it is not merged, neither are PRs stacked on it, and the others go on.
 
@@ -29,9 +22,9 @@ One PR at a time. Before round 1 bring in the base, `bash $LAND sync <N>` and th
 ### 3. Merge
 
 Per clean PR, in order:
-1. Stacked on another PR of this run → first wait for that one, then retarget this one or leave it out as [`release`](../release/SKILL.md#unattended) says; a conflict is `sync`'s to find. Then `bash $LAND sync <N>`, then `git -C <dir> push origin HEAD:<branch>`.
+1. Stacked on another PR of this run → first wait for that one, then retarget this one or leave it out as [**Unattended**](SKILL.md#unattended) says; a conflict is `sync`'s to find. Then `bash $LAND sync <N>`, then `git -C <dir> push origin HEAD:<branch>`.
 2. `bash $LAND gate <N>` in the background: it runs the repo's own checks on that commit and waits for GitHub's.
-3. `ready <head>` → load `sdlc-kit:release` with this PR ([one at a time](../release/SKILL.md#unattended)). Merged → `bash $LAND finish <N>`.
+3. `ready <head>` → steps 2 and 3 of [`SKILL.md`](SKILL.md) for this PR ([one at a time](SKILL.md#unattended)). Merged → `bash $LAND finish <N>`.
 
 Anything else a call prints:
 
@@ -45,7 +38,7 @@ Anything else a call prints:
 | `checks: …` | only `test` failed → `bash ${CLAUDE_PLUGIN_ROOT}/skills/deliver/retest.sh sort <dir> <base> <the log it names>`: every test `alone` → `gate` once more, not twice; a `both` test is not this PR's: file it as in [`deliver`](../deliver/SKILL.md#6-ship) step 6.7 and leave the PR out. Otherwise fix the failure as `implement` review mode does, commit, push, back to step 2 |
 | `ci: …` | `sdlc-kit:check-pr <N>` once, then step 2. No new commit from it → leave the PR out |
 
-After the last merge, the rest of `release` (steps 3b to 8) runs once for all of them.
+After the last merge, the rest of [`SKILL.md`](SKILL.md) (steps 3b to 8) runs once for all of them.
 
 ### 4. Report
 
@@ -53,4 +46,4 @@ After the last merge, the rest of `release` (steps 3b to 8) runs once for all of
 
 ## Unattended
 
-Asking for `land` is its only gate: from step 1 on, this is an [unattended run](../sdlc/autonomous.md#unattended-runs), and so is every skill it loads. After a compaction run `bash $LAND report`, then `start` again for each PR that is neither merged nor stopped: it keeps its count and says what is next. Never lower a severity to get to clean, never `--no-review`, never switch a guard off, never `land.sh start` a stopped PR again: that is the user's call.
+Asking for `--until-clean` is its only gate: from step 1 on, this is an [unattended run](../sdlc/autonomous.md#unattended-runs), and so is every skill it loads. After a compaction run `bash $LAND report`, then `start` again for each PR that is neither merged nor stopped: it keeps its count and says what is next. Never lower a severity to get to clean, never `--no-review`, never switch a guard off, never `land.sh start` a stopped PR again: that is the user's call.

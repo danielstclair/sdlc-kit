@@ -18,7 +18,7 @@ If you already have loose copies of any of these skills in `~/.claude/skills`, o
 
 sdlc-kit works with any stack. Test, lint, typecheck and build commands come from `commands` in the [sdlc config](#sdlc-config) when pinned, else `skills/implement/detect-commands.sh` discovers them from `AGENTS.md`/`CLAUDE.md`, CI workflows, then manifests (package.json + lockfile, Makefile, pyproject, Cargo, go.mod, Gradle/Maven, …).
 
-One full test run at a time per machine: the factory, `land`, `deliver` and `implement` start theirs through `skills/deliver/full-run.sh`, which waits up to an hour for its turn (`SDLC_FULL_RUN_WAIT`, in seconds), then says who has it and runs nothing. A run that dies gives its turn back at once. Run your own the same way: `bash <plugin root>/skills/deliver/full-run.sh run . "npm test"`. The command finds the first of 20 ports that belong to its checkout alone in `SDLC_TEST_PORT`; let your test servers listen there, and two checkouts never clash, even outside a full run (`full-run.sh port <dir>` prints it).
+One full test run at a time per machine: the factory, `release --until-clean`, `deliver` and `implement` start theirs through `skills/deliver/full-run.sh`, which waits up to an hour for its turn (`SDLC_FULL_RUN_WAIT`, in seconds), then says who has it and runs nothing. A run that dies gives its turn back at once. Run your own the same way: `bash <plugin root>/skills/deliver/full-run.sh run . "npm test"`. The command finds the first of 20 ports that belong to its checkout alone in `SDLC_TEST_PORT`; let your test servers listen there, and two checkouts never clash, even outside a full run (`full-run.sh port <dir>` prints it).
 
 ## Agents
 
@@ -247,7 +247,7 @@ Every skill has at least one routing eval; `behavior` cases check what a skill d
 | `pr-feedback` | `review-comments` | 100% |
 | `pre-review` | `pre-review-for-sous`, `generic-pre-review` | 100% |
 | `prove-it` | `prove-my-change`, `test-not-prove` (must not fire, must still answer) | 100% |
-| `land` (on explicit ask only) | `land-on-ask` (fires when asked to review, fix and merge), `land-never-auto` (must not fire on a question), `land-a-pr` (a bare "land PR N" is `release`) | new cases not yet run |
+| `release --until-clean` (on explicit ask only) | `land-on-ask` (`release` fires when asked to review, fix and merge), `land-never-auto` (must not fire on a question), `land-a-pr` (a bare "land PR N" is plain `release`, without `--until-clean`) | new cases not yet run |
 | `release` (on explicit ask only) | `release-on-ask` (fires when asked to merge), `release-never-auto` (must not fire on a status question), `green-then-merge` (must not fire) | new cases not yet run |
 | `review` | `review-my-diff`, `review-pr` | 100% (`review-pr` was 6 of 11 before 0.24.0's sharper trigger; 5 of 5 since) |
 | `sdlc` | `ticket-to-pr` | 100% |
