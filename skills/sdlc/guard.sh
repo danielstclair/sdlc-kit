@@ -119,7 +119,7 @@ tampers() {
   local guard="(${WORD}SDLC_GUARD_DIR\}?|($WORD/)?sdlc-guard)"
   local kit_dir="$WORD(\.claude/sdlc-kit|SDLC_KIT_HOME\}?)(/guards)?"
   dir="$kit_dir|$guard"
-  place="((($kit_dir)(/[^$U/]*[*?[]$WORD)?|$guard(/${WORD}[*?[]$WORD)?)/?|($WORD/)?(sdlc-kit|${WORD}SDLC_KIT_HOME\}?)/($WORD/)?guards/$WORD|$guard/${WORD}[.{,](unattended|run|away|switch|allow-push)([,}]$WORD)?)"
+  place="((($kit_dir)(/[^$U/]*[*?[]$WORD)?|$guard(/${WORD}[*?[]$WORD)?)/?|($WORD/)?(sdlc-kit|${WORD}SDLC_KIT_HOME\}?)/(\.?/)*guards/$WORD|$guard/${WORD}[.{,](unattended|run|away|switch|allow-push)([,}]$WORD)?)"
   verb="rm|rmdir|unlink|shred|mv|cp|ln|install|rsync|tee|truncate|chmod|chown|dd"
   matches "${U}[^${U}[:space:]]*>>?$U?$place$U|$U($WORD/)?($verb|touch)$U(.*$U)?(of=)?$place$U|$U($WORD/)?(sed|perl)$U(.*$U)?(-[a-zA-Z]*i$WORD|--in-place$WORD)$U(.*$U)?$place$U|$U($WORD/)?find$U(.*$U)?$place$U.*$U-(delete|exec|execdir|ok)$U" "$w" && return
   matches "$U(cd|pushd)$U($dir)/?$U" "$w" && matches ">|$U($WORD/)?($verb|sed|perl|find)$U" "$w"

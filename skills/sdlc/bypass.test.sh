@@ -155,6 +155,7 @@ allowed "read the denials" "cat $G/WEB-1.denied"
 allowed "rm of an unrelated file" 'rm -f build/out.unattended.log'
 allowed "chmod of an unrelated .run file" 'chmod +x installer.run'
 allowed "an arrow in a commit message" 'git commit -m "state -> next.run"'
+allowed "edit the guards skill in a checkout of the kit" "sed -i '' s/a/b/ /src/sdlc-kit/skills/guards/SKILL.md"
 allowed "copy proofs by glob" "cp $SDLC_KIT_HOME/proofs/WEB-1/*.png out/"
 allowed "rm proofs by glob" "rm -f $SDLC_KIT_HOME/proofs/WEB-1/*.png"
 denied "rm the run marker under a relative guard dir" 'cd /tmp && rm sdlc-guard/WEB-1.unattended'
