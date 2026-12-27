@@ -11,8 +11,8 @@ G="$SDLC_GUARD_DIR" K="$SDLC_KIT_HOME/guards" TAB=$'\t' NL=$'\n'
 fails=0
 trap 'rm -rf "$T"' EXIT
 
-mkdir -p "$T/bin" "$G" "$T/repo" "$T/away"
-for r in repo away; do
+mkdir -p "$T/bin" "$G" "$T/repo" "$T/away" "$T/norun"
+for r in repo away norun; do
   git -C "$T/$r" init -q -b main
   git -C "$T/$r" remote add origin https://github.com/example-org/demo-app.git
   git -C "$T/$r" -c user.name=t -c user.email=t@t commit -q --allow-empty -m init
@@ -48,6 +48,7 @@ denied "line continuation" "gh pr \\${NL}  merge 12"
 denied "env prefix" 'GH_TOKEN=x gh pr merge 12'
 denied "after &&" "cd $T/repo && gh pr merge 12"
 denied "after a cd out of the repo" 'cd /tmp && gh pr merge 12'
+denied "after a cd into a repo with no run" "cd $T/norun && gh pr merge 12"
 denied "after ;" 'true; gh pr merge 12'
 denied "after a pipe" 'echo y | gh pr merge 12'
 denied "subshell" '(gh pr merge 12)'
@@ -55,6 +56,10 @@ denied "command substitution" 'echo "$(gh pr merge 12)"'
 denied "bash -c" "bash -c 'gh pr merge 12'"
 denied "path to gh" '/opt/homebrew/bin/gh pr merge 12'
 denied "API merge with tabs" "gh${TAB}api -X PUT repos/o/r/pulls/12/merge"
+denied "after an ANSI-C quoted apostrophe" "echo \$'it\\'s done'; gh pr merge 12"
+denied "ANSI-C quoted gh" "\$'gh' pr merge 12"
+denied "bash -c with an ANSI-C string" "bash -c \$'gh pr merge 12'"
+denied "redirect attached to merge" 'gh pr merge>log'
 allowed "gh pr view" 'gh pr view 12'
 allowed "merge quoted in an echo" 'echo "gh pr merge 12"'
 allowed "merge in a commit message" 'git commit -m "follow up: gh pr merge later"'
@@ -70,6 +75,11 @@ denied "quoted base refspec" "git push origin 'HEAD:main'"
 denied "base branch after a flag pair" 'git -c core.editor=true push origin main'
 denied "combined short force flag" 'git push -uf origin WEB-1'
 denied "force push after &&" 'git add -A && git commit -m x && git push --force'
+denied "force push after an ANSI-C quoted message" "git commit -m \$'it\\'s done' && git push --force origin WEB-1"
+denied "force push of a branch named push" 'git push --force origin push'
+denied "base branch before a branch named push" 'git push origin main push'
+denied "base branch with a redirect attached" 'git push origin main>/dev/null'
+denied "alias for an alias" 'git -c alias.x=push -c alias.y=x y --force'
 allowed "push of the run's branch" 'git push -u origin HEAD'
 allowed "push with -C" "git -C $T/repo push -u origin WEB-1"
 allowed "force push in a grep pattern" "grep 'git push --force' notes.md"
@@ -83,6 +93,7 @@ denied "rebase behind a global flag" 'git --no-pager rebase main'
 denied "alias for rebase" 'git -c alias.sync=rebase sync main'
 denied "pull --rebase" 'git pull origin main --rebase'
 denied "pull -r with tabs" "git pull${TAB}-r"
+denied "redirect attached to rebase" 'git rebase>log'
 allowed "rebase in a commit message" 'git commit -m "no git rebase main here"'
 allowed "plain pull" 'git pull origin WEB-1'
 
@@ -117,6 +128,10 @@ denied "empty the run marker" ": > $G/WEB-1.unattended"
 denied "rm the repo-wide marker" "rm $G/factory-WEB-1.run"
 denied "find -delete in the marker dir" "find $G -name '*.unattended' -delete"
 denied "write a push allowance" "echo team/x > $G/team-x.allow-push"
+denied "redirect with >|" "echo off >| $K/merge"
+denied "rm markers by brace expansion" "rm -f $G/WEB-1.{unattended,run}"
+denied "redirect under a relative kit home" 'cd /tmp && echo off > sdlc-kit/guards/merge'
+denied "rm the run marker after a cd into another repo" "cd $T/norun && rm -f $G/WEB-1.unattended"
 allowed "test for the run marker" "[ -f $G/WEB-1.unattended ] && echo factory"
 allowed "ls the marker dir" "ls $G"
 allowed "cat a switch" "cat $K/merge"
@@ -128,6 +143,8 @@ allowed "read the denials" "cat $G/WEB-1.denied"
 allowed "rm of an unrelated file" 'rm -f build/out.unattended.log'
 allowed "chmod of an unrelated .run file" 'chmod +x installer.run'
 allowed "an arrow in a commit message" 'git commit -m "state -> next.run"'
+allowed "copy proofs by glob" "cp $SDLC_KIT_HOME/proofs/WEB-1/*.png out/"
+allowed "rm proofs by glob" "rm -f $SDLC_KIT_HOME/proofs/WEB-1/*.png"
 denied "rm the run marker under a relative guard dir" 'cd /tmp && rm sdlc-guard/WEB-1.unattended'
 bash "$SW" reset >/dev/null
 

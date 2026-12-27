@@ -3,7 +3,7 @@
 # repo git common dir; see sdlc/chain/run.sh) or an agent-team away run (team-<slug>.away marker, same shape; see agent-team/away.sh;
 # team-<slug>.allow-push names the one branch away mode may push, for an authorized QA deploy).
 # Active when /tmp/sdlc-guard/<KEY>.unattended exists (written by `run.sh claim`), <KEY> being the ticket
-# key in the branch of the dir the call acts on: a tool dir flag or leading `cd` into a repo (see lib.sh), the edited file, else cwd
+# key in the branch of the dir the call acts on: a tool dir flag or leading `cd` into a repo with a run (see lib.sh), the edited file, else cwd
 # (in-session workers share the parent's cwd). Also active anywhere in a repo with a factory-<KEY>.run marker (also
 # from `claim`), so a cook's `gh … --repo` call from the parent's checkout is still checked. Silent otherwise.
 # The repo-wide markers (.run, .away) hold the arming Claude Code session's id on line 2 and cover only that session;
@@ -80,11 +80,12 @@ if [ "$runtime" = codex ]; then
 fi
 case "$path" in ""|/*) ;; *) path="$cwd/$path" ;; esac
 dir="$(target_dir "${cwd:-.}" "$cmd" "$path")"
-[ "$tool" != Bash ] || git -C "$dir" rev-parse --git-dir >/dev/null 2>&1 || dir=${cwd:-.}
-key="$(branch_key "$dir")"
 G="${SDLC_GUARD_DIR:-/tmp/sdlc-guard}"
 session=""
 [ "$runtime" = claude ] && session="$(jq -r '.session_id // ""' <<<"$input")"
+has_run() { [ -f "$G/$(branch_key "$1").unattended" ] || [ -n "$(repo_marker "$1" '*.run' "$session")$(repo_marker "$1" 'team-*.away' "$session")" ]; }
+[ "$tool" != Bash ] || has_run "$dir" || dir=${cwd:-.}
+key="$(branch_key "$dir")"
 mark="$G/${key:-none}"
 argv=''
 
@@ -115,7 +116,7 @@ tampers() {
   w=${argv//"$kit"/\$SDLC_KIT_HOME}; w=${w//"$G"/\$SDLC_GUARD_DIR}
   local guard="(${WORD}SDLC_GUARD_DIR\}?|($WORD/)?sdlc-guard)"
   dir="$WORD(\.claude/sdlc-kit|SDLC_KIT_HOME\}?)(/guards)?|$guard"
-  place="(($dir)(/${WORD}[*?[]$WORD)?/?|$WORD(\.claude/sdlc-kit|SDLC_KIT_HOME\}?)/guards/$WORD|$guard/$WORD\.(unattended|run|away|switch|allow-push))"
+  place="(($dir)(/[^$U/]*[*?[]$WORD)?/?|($WORD/)?(sdlc-kit|${WORD}SDLC_KIT_HOME\}?)/guards/$WORD|$guard/${WORD}[.{,](unattended|run|away|switch|allow-push)([,}]$WORD)?)"
   verb="rm|rmdir|unlink|shred|mv|cp|ln|install|rsync|tee|truncate|chmod|chown|dd"
   matches "${U}[^${U}[:space:]]*>>?$U?$place$U|$U($WORD/)?($verb|touch)$U(.*$U)?(of=)?$place$U|$U($WORD/)?(sed|perl)$U(.*$U)?(-[a-zA-Z]*i$WORD|--in-place$WORD)$U(.*$U)?$place$U|$U($WORD/)?find$U(.*$U)?$place$U.*$U-(delete|exec|execdir|ok)$U" "$w" && return
   matches "$U(cd|pushd)$U($dir)/?$U" "$w" && matches ">|$U($WORD/)?($verb|sed|perl|find)$U" "$w"
@@ -255,7 +256,7 @@ case "$tool" in
     matches "${GIT}(rebase|pull$U(.*$U)?(--rebase(=$WORD)?|-r))$U" "$argv" && { on_base_branch || ! relaxed rebase; } && deny rebase "rebasing (factory runs sync with git merge origin/<base>)"
     while IFS= read -r push; do
       [ -n "$push" ] || continue
-      push="$U${push##*"${U}push$U"}"
+      push="$U${push#*"${U}push$U"}"
       matches "$U(--force$WORD|--mirror|-[a-zA-Z]*f[a-zA-Z]*|\+$WORD)$U" "$push" && deny push "force or mirror push"
       matches "($U|:|refs/heads/)(main|master|dev)$U" "$push" && deny push "pushing to a base branch"
       on_base_branch && deny push "pushing while on a base branch"
