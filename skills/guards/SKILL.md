@@ -24,8 +24,8 @@ Run the one command that matches the request, then show the table it prints:
 
 | Guard | Applies | Default | Blocks |
 |---|---|---|---|
-| `asks` | every session | off | a PR merge while a condition in the [asks ledger](../sdlc/SKILL.md#asks) is unmet |
-| `review` | every session | off | a merge into the default or a protected branch with no review of the current change, or with high findings open |
+| `asks` | every session | on | a PR merge while a condition in the [asks ledger](../sdlc/SKILL.md#asks) is unmet |
+| `review` | every session | on | a merge into the default or a protected branch with no review of the current change, or with high findings open |
 | `merge` | unattended runs | on | merging a PR |
 | `pr` | `agent-team --away` | on | opening a PR |
 | `push` | unattended runs | on | force pushes and pushes to a base branch; in `agent-team --away`, any push |

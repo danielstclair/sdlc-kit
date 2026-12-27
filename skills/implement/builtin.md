@@ -15,7 +15,7 @@ Steps: `plan` (implement 5), `tdd` (implement 8), `pr` (deliver 5), `review` (im
 | `plan` | `superpowers:writing-plans` | [Plan](#plan) |
 | `tdd` | `mattpocock-skills:tdd` | [TDD](#tdd) |
 | `pr` | `mattpocock-skills:pr` | [PR body](#pr-body) |
-| `review` | none | the two-axis review in `implement` step 9.5 |
+| `review` | none | the three-axis review in `implement` step 9.5 |
 
 A configured or default skill supplies structure only. The gates in `implement` and `deliver` stay as written, and a skill's own save-to-file or hand-off steps are skipped. A `review` skill is run without questions, in an unattended run and outside one, and returns findings as `file:line — problem — fix — evidence`, one per line, or `none`; `implement` step 9.5 verifies each before applying it.
 

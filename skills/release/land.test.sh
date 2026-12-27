@@ -38,8 +38,8 @@ app checkout -q -b main; mkdir -p "$T/app/.claude"
 echo '{"tracker":"file","commands":{"test":"! test -f broken"}}' > "$T/app/.claude/sdlc.json"
 echo base > "$T/app/shared"; app add -A; app commit -qm init; app push -q origin main
 
-land() { local cmd=$1; shift; bash "$PLUGIN/skills/land/land.sh" "$cmd" "$@" --dir "$T/app" 2>"$T/err"; }
-start() { bash "$PLUGIN/skills/land/land.sh" start "$T/app" "$1" "review, fix and merge" 2>"$T/err"; }
+land() { local cmd=$1; shift; bash "$PLUGIN/skills/release/land.sh" "$cmd" "$@" --dir "$T/app" 2>"$T/err"; }
+start() { bash "$PLUGIN/skills/release/land.sh" start "$T/app" "$1" "review, fix and merge" 2>"$T/err"; }
 asks() { bash "$PLUGIN/skills/sdlc/asks.sh" "$@"; }
 pr() {
   local at; at=$(app rev-parse HEAD)
@@ -197,7 +197,7 @@ state_of() { jq -r "$2" "$SDLC_KIT_HOME/land/org_app_$1.json"; }
 die_during_add() {
   printf '#!/bin/sh\nkill -9 "$(ps -o ppid= -p $PPID | tr -d " ")" $PPID\n' > "$T/hooks/post-checkout"; chmod +x "$T/hooks/post-checkout"
   app config core.hooksPath "$T/hooks"
-  bash -c 'bash "$0" start "$1" "$2" words; exit 0' "$PLUGIN/skills/land/land.sh" "$T/app" "$1" >/dev/null 2>&1
+  bash -c 'bash "$0" start "$1" "$2" words; exit 0' "$PLUGIN/skills/release/land.sh" "$T/app" "$1" >/dev/null 2>&1
   app config --unset core.hooksPath
 }
 mkdir -p "$T/hooks"
@@ -213,7 +213,7 @@ check "nor one git still knows as the checkout, and main stays where it was" '[ 
 pr 24; app worktree add -q --detach "$T/app/.claude/worktrees/b24"; mv "$T/app/.claude/worktrees/b24" "$T/away"; start 24 >/dev/null 2>&1; mv "$T/away" "$T/app/.claude/worktrees/b24"
 check "a checkout of somebody else that is away for the moment stays known to git" 'git -C "$T/app/.claude/worktrees/b24" rev-parse HEAD >/dev/null'
 pr 25; git init -q -b main "$T/super"; git -C "$T/super" -c protocol.file.allow=always submodule add -q "$(app remote get-url origin)" sub; git -C "$T/super/sub" checkout -q b25
-check "a branch checked out in a submodule is used there" '[ "$(bash "$PLUGIN/skills/land/land.sh" start "$T/super/sub" 25 words | jq -r .dir)" = "$T/super/sub" ]'
+check "a branch checked out in a submodule is used there" '[ "$(bash "$PLUGIN/skills/release/land.sh" start "$T/super/sub" 25 words | jq -r .dir)" = "$T/super/sub" ]'
 pr 23; start 23 >/dev/null; land report >/dev/null; f="$SDLC_KIT_HOME/land/org_app_23.json"; jq '.starting = true' "$f" > "$T/s" && cp "$T/s" "$f"
 echo wip > "$(wt 23)/wip"; app worktree lock --reason mine "$(wt 23)"; start 23 >/dev/null 2>&1
 check "a checkout the user locked is not taken away" '[ -f "$(wt 23)/wip" ]'

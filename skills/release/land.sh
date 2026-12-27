@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The state and limits of /land, one PR at a time, in $SDLC_KIT_HOME/land/<owner>_<repo>_<N>.json. It never pushes.
+# The state and limits of release --until-clean, one PR at a time, in $SDLC_KIT_HOME/land/<owner>_<repo>_<N>.json. It never pushes.
 #   land.sh start <repo dir> <N> "<the user's words>" → finds or makes the checkout of the PR's branch and records the merge
 #       ask; an unfinished PR goes on where it was, a stopped one starts over. Prints {dir, branch, base, new, dirty, round, open, next}:
 #       new = not set up yet, dirty = has uncommitted files, next = the step to go on with: review, fix, push, conflict or merge

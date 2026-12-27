@@ -5,7 +5,7 @@
 #   2. the `review` guard is on, the PR merges into the repo's default branch or a protected branch, and no review marker
 #      (review/reviewed.sh) covers the PR's current head over the whole range since the merge base, or the same
 #      change (patch-id) at an earlier head, as after a rebase.
-# Both are off until the user switches them on (guards/guards.sh). With either on it fails closed: a merge whose PR can't
+# Both are on until the user switches them off (guards/guards.sh). With either on it fails closed: a merge whose PR can't
 # be resolved is denied. Silent for every other command. SDLC_MERGE_GATE=off in the client's environment turns both off
 # for that session.
 

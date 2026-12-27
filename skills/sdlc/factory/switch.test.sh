@@ -253,11 +253,12 @@ check "waits for a required review" 'f merge | grep -q "waiting POT-10 .*REVIEW_
 good_pr; echo '[{"bucket":"pending"}]' > "$T/checks.json"
 check "waits for checks" 'f merge | grep -q "waiting POT-10 .*checks: pending"'
 good_pr; echo '{"words":"never merge","kind":"prohibition","actions":["merge"],"targets":["org/pots"]}' | bash "$PLUGIN/skills/sdlc/asks.sh" add >/dev/null
+bash "$PLUGIN/skills/guards/guards.sh" off asks >/dev/null
 check "obeys a recorded prohibition with the asks guard off" 'f merge | grep -q "never merge" && ! grep -q "org/pots" $T/merges.log 2>/dev/null'
 rm -rf "$SDLC_KIT_HOME/asks"
 bash "$PLUGIN/skills/guards/guards.sh" on review >/dev/null
-check "obeys the review guard" 'f merge | grep -q "waiting POT-10"'
-bash "$PLUGIN/skills/guards/guards.sh" reset >/dev/null
+check "the review guard asks for a review instead of merging" 'f merge | grep -q "^review POT-10 .*has no review of its current head" && ! grep -q "org/pots" $T/merges.log 2>/dev/null'
+bash "$PLUGIN/skills/guards/guards.sh" off review >/dev/null
 check "merges a ready PR once, pinned to its head" 'f merge | grep -q "^merged POT-10" && f merge | wc -l | grep -qx " *0" && [ "$(grep -c "pull/3\|3 --repo org/pots.*aaa1" $T/merges.log)" = 1 ]'
 
 echo "# a background session that changed process"
