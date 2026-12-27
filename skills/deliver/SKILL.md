@@ -53,8 +53,8 @@ Any command or the trace red → diagnose each failure to a root cause (file:lin
 
 ### 4b. Self-review
 
-One review per diff. With a ticket key, `bash ${CLAUDE_PLUGIN_ROOT}/skills/sdlc/patch-id.sh <DIR> <base> check <KEY>`:
-- `same` and `git -C <DIR> status --porcelain -- ':(top,exclude).sdlc'` is empty → `implement` step 9.5 reviewed this exact diff on the axes of `review standard` and applied every verified finding: its review stands, with no findings open, and no review runs here. The script's answer decides, never your memory of the session.
+One review per diff. With a ticket key, `bash ${CLAUDE_PLUGIN_ROOT}/skills/sdlc/patch-id.sh <DIR> <base> check <KEY> reviewed`:
+- `same` and `git -C <DIR> status --porcelain -- ':(top,exclude).sdlc'` is empty → `implement` step 9.5 reviewed this exact diff on the axes of `review standard` and found nothing to fix (`implement` records this id only then, and no `refresh` moves it): its review stands, with no findings open, and no review runs here. The script's answer decides, never your memory of the session.
 - Otherwise (`none`, `changed`, uncommitted changes, or no ticket key) → load `sdlc-kit:review` (Skill tool) with `standard` against `<DIR>`'s branch (no target, so it diffs from the merge-base, uncommitted changes included). Run its commands with `git -C <DIR>`. Done when its `REVIEW:` line prints.
 
 Step 6.6 records either one for `release`.
@@ -71,7 +71,7 @@ Ticket key only; runs after every fix, so the PR's Proof section covers what shi
 ### 5. PR preview
 
 All green and reviewed → show in one message:
-- Self-review findings from step 4b (or "self-review clean"; a reused review: "reviewed in `implement` 9.5, findings applied").
+- Self-review findings from step 4b (or "self-review clean"; a reused review: "reviewed in `implement` 9.5, clean").
 - Commit message for uncommitted changes (only if `git status --porcelain -- ':(top,exclude).sdlc'` is non-empty; file tickets under `.sdlc/` are never committed), per the `commit-messages` skill.
 - PR title: `[KEY] <summary>` (no key → plain summary).
 - PR body: fill the repo's `.github/PULL_REQUEST_TEMPLATE*` (if any) using the `pr` step per [`builtin.md`](../implement/builtin.md) (configured skill, else `mattpocock-skills:pr` when it is in the session's skill list, else the builtin PR body); link the ticket when a key exists (tracker per `bash ${CLAUDE_PLUGIN_ROOT}/skills/sdlc/tracker.sh <DIR> <KEY>`): Jira `<site>/browse/<KEY>`, the site from the ticket URL, the Atlassian MCP's `getAccessibleAtlassianResources` or `acli jira auth status`; Linear the issue's `url` from `get_issue`; GitHub (`GH-<n>`) a `Closes #<n>` line, no URL; Sous the bare `<KEY>` (naming it links the PR in Sous), no URL; file (`LOCAL-<n>`) the bare `<KEY>`, no URL, since the ticket file is local.
