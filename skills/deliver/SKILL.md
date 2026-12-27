@@ -53,7 +53,11 @@ Any command or the trace red → diagnose each failure to a root cause (file:lin
 
 ### 4b. Self-review
 
-Load `sdlc-kit:review` (Skill tool) with `standard` against `<DIR>`'s branch (no target, so it diffs from the merge-base, uncommitted changes included). Run its commands with `git -C <DIR>`. It runs even when `implement` step 9.5 reviewed the diff: 9.5 has no correctness axis and no severities, and step 6.6 records this review for `release`. Done when its `REVIEW:` line prints.
+One review per diff. With a ticket key, `bash ${CLAUDE_PLUGIN_ROOT}/skills/sdlc/patch-id.sh <DIR> <base> check <KEY>`:
+- `same` and `git -C <DIR> status --porcelain -- ':(top,exclude).sdlc'` is empty → `implement` step 9.5 reviewed this exact diff on the axes of `review standard` and applied every verified finding: its review stands, with no findings open, and no review runs here. The script's answer decides, never your memory of the session.
+- Otherwise (`none`, `changed`, uncommitted changes, or no ticket key) → load `sdlc-kit:review` (Skill tool) with `standard` against `<DIR>`'s branch (no target, so it diffs from the merge-base, uncommitted changes included). Run its commands with `git -C <DIR>`. Done when its `REVIEW:` line prints.
+
+Step 6.6 records either one for `release`.
 
 A `high`-severity finding → treat it like a red check: offer (AskUserQuestion: "Run /implement fix mode on the review findings?" yes / ship anyway / stop) and, after a fix, restart at step 3; the fix follows the repo's changelog convention, as [review mode](../implement/modes/review.md) says. Other findings carry into the step 5 preview.
 
@@ -67,7 +71,7 @@ Ticket key only; runs after every fix, so the PR's Proof section covers what shi
 ### 5. PR preview
 
 All green and reviewed → show in one message:
-- Self-review findings from step 4b (or "self-review clean").
+- Self-review findings from step 4b (or "self-review clean"; a reused review: "reviewed in `implement` 9.5, findings applied").
 - Commit message for uncommitted changes (only if `git status --porcelain -- ':(top,exclude).sdlc'` is non-empty; file tickets under `.sdlc/` are never committed), per the `commit-messages` skill.
 - PR title: `[KEY] <summary>` (no key → plain summary).
 - PR body: fill the repo's `.github/PULL_REQUEST_TEMPLATE*` (if any) using the `pr` step per [`builtin.md`](../implement/builtin.md) (configured skill, else `mattpocock-skills:pr` when it is in the session's skill list, else the builtin PR body); link the ticket when a key exists (tracker per `bash ${CLAUDE_PLUGIN_ROOT}/skills/sdlc/tracker.sh <DIR> <KEY>`): Jira `<site>/browse/<KEY>`, the site from the ticket URL, the Atlassian MCP's `getAccessibleAtlassianResources` or `acli jira auth status`; Linear the issue's `url` from `get_issue`; GitHub (`GH-<n>`) a `Closes #<n>` line, no URL; Sous the bare `<KEY>` (naming it links the PR in Sous), no URL; file (`LOCAL-<n>`) the bare `<KEY>`, no URL, since the ticket file is local.
@@ -85,7 +89,7 @@ Chained = `implement` step 10 committed this branch in this session (its plan ap
 3. `gh pr list --repo <org/name> --head <branch> --state open --json url --jq '.[0].url'`. A URL → that PR already exists (an earlier run of this ticket): capture it and skip to step 7.
 4. `gh pr create --repo <org/name> --head <branch> --base <base> [--draft when chained] --title "<title>" --body-file - <<'EOF'` with the body on stdin (no temp file: `.git/` and `.claude/` writes are refused as sensitive), as its own Bash call. Capture the PR URL.
 5. With a `KEY` whose tracker (`tracker.sh <DIR> <KEY>`) is `sous`: `mcp__sous__link_pull_request` (`task: <KEY>`, `pr: <url>`). Bookkeeping: a failure is a note, not a stop.
-6. Record the step 4b review on the PR, so `release` needs no review of its own, with the high findings still open after 4b's fixes: `bash ${CLAUDE_PLUGIN_ROOT}/skills/review/reviewed.sh mark <org/name> <N> standard <headRefOid> <merge base sha> - <<'EOF'` with those findings as one JSON array on stdin (`[{"file":"","line":0,"issue":""}]`, `[]` when none), then `EOF` (`headRefOid` from `gh pr view <N> --repo <org/name> --json headRefOid`; merge base from `gh api repos/<org/name>/compare/<base>...<headRefOid> --jq .merge_base_commit.sha`).
+6. Record the step 4b review on the PR (a reused `implement` 9.5 review too, with `[]`), so `release` needs no review of its own, with the high findings still open after 4b's fixes: `bash ${CLAUDE_PLUGIN_ROOT}/skills/review/reviewed.sh mark <org/name> <N> standard <headRefOid> <merge base sha> - <<'EOF'` with those findings as one JSON array on stdin (`[{"file":"","line":0,"issue":""}]`, `[]` when none), then `EOF` (`headRefOid` from `gh pr view <N> --repo <org/name> --json headRefOid`; merge base from `gh api repos/<org/name>/compare/<base>...<headRefOid> --jq .merge_base_commit.sha`).
 7. Medium and low findings left from step 4b never hold the release, and only the ones worth doing become tickets: spawn a fresh `sdlc-kit:verifier` (description `follow-ups <N>`) with `mode: follow-ups`, the PR URL, `<DIR>` and those findings, and pipe its final message into `bash ${CLAUDE_PLUGIN_ROOT}/skills/deliver/follow-ups.sh file <org/name> <N> --board <DIR>` (`<<'EOF'` … `EOF`). It opens one small issue per finding worth doing, puts it on the repo's project board when there is one, and comments the rest on the PR. `tracker.sh` names a tracker other than `github` → `--print` in place of `--board <DIR>`, and create the printed tickets there, with the labels it prints (a label the tracker refuses → without it); add `--follow-up` as well when this PR's own ticket carries `review-follow-up` or says `Raised in #<n>.` under Context. None left → skip. Bookkeeping: a failure or a guard's denial is a note, not a stop.
 
 ### 7. Watch CI

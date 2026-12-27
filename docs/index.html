@@ -405,7 +405,7 @@ footer .wrap { display: flex; justify-content: space-between; gap: 16px; flex-wr
         <div class="body">
           <div class="head"><h3>Deliver</h3><span class="tag auto">automatic</span></div>
           <div class="skill">deliver</div>
-          <p>Runs the repo's own tests, lint and typecheck, does a standard review, then commits, pushes and opens the PR.</p>
+          <p>Runs the repo's own tests, lint and typecheck, does a standard review unless <code>implement</code> already reviewed the same diff, then commits, pushes and opens the PR.</p>
           <ul>
             <li>Finds commands from <code>AGENTS.md</code>/<code>CLAUDE.md</code>, CI workflows, then manifests: any stack works</li>
             <li>Adds a Proof section to the PR: how the change was exercised, per acceptance criterion</li>

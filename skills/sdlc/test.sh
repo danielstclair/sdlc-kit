@@ -827,7 +827,7 @@ Step 8.3: a test that contradicts its AC → hard stop (ticket ambiguous)
 Step 8 testless: manual-only ACs go under Manual checks
 Any other AC with no possible automated test → hard stop
 Step 9.5: a configured `skills.review` skill asks nothing and returns its findings as `file:line — problem — fix — evidence`
-no configured skill → the two reviewers
+no configured skill → the three reviewers
 Step 9.6: prove-it runs under its own `## Unattended` section; a second `pass: false` → hard stop with the findings and evidence dir
 Step 10: commit, then return to the calling run
 without offering `/deliver`
@@ -852,6 +852,7 @@ check "check-pr tests and reviews a resolved conflict before the push" 'grep -F 
 
 echo "# cases to try"
 check "the Spec reviewer and the expediter try the same list" '[ -z "$(cd $PLUGIN && grep -LF "\${CLAUDE_PLUGIN_ROOT}/skills/review/cases.md" skills/implement/SKILL.md agents/expo.md .claude-plugin/agents/expo.md)" ]'
+check "deliver reuses implement's review only on patch-id.sh's answer, on review standard's axes" 'sed -n "/^### 4b/,/^### 4c/p" $PLUGIN/skills/deliver/SKILL.md | grep -F "patch-id.sh <DIR> <base> check <KEY>" | grep -qvF proof && sed -n "/^### 4b/,/^### 4c/p" $PLUGIN/skills/deliver/SKILL.md | grep -F "\`none\`, \`changed\`, uncommitted changes, or no ticket key" | grep -qF "\`standard\`" && [ "$(grep -cE "^   - \*\*(Correctness|Spec|Standards)\*\*" $PLUGIN/skills/implement/SKILL.md)" = 3 ]'
 printf '%s\n' "**Two of the same:**" "**A different order:**" "**None:**" "**Already finished:**" "**Half-typed text:**" > "$T/fx.cases"
 check "it names the five cases" 'phrases_in $PLUGIN/skills/review/cases.md $T/fx.cases'
 
