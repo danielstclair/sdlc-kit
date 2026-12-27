@@ -6,11 +6,7 @@ guard_switches() { echo "${SDLC_KIT_HOME:-$HOME/.claude/sdlc-kit}/guards"; }
 
 guard_profile() { cat "$(guard_switches)/profile" 2>/dev/null || echo relaxed; }
 
-guard_on() {
-  local value
-  value="$(cat "$(guard_switches)/$1" 2>/dev/null)"
-  case "$1" in asks|review) [ "$value" = on ] ;; *) [ "$value" != off ] ;; esac
-}
+guard_on() { [ "$(cat "$(guard_switches)/$1" 2>/dev/null)" != off ]; }
 
 # Directory a tool call acts on. In-session sdlc-factory workers share the parent session's cwd,
 # so the repo comes from a tool's dir flag (`git -C`, `npm --prefix`, `yarn --cwd`, `cargo --manifest-path`, …),

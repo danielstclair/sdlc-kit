@@ -499,8 +499,8 @@ footer .wrap { display: flex; justify-content: space-between; gap: 16px; flex-wr
       </div>
       <div class="start-row">
         <h3>Guards to switch on or off</h3>
-        <button class="copy" data-copy='/guards on review'><b>/guards on review</b><span class="hint">copy</span></button>
-        <p><code>review</code> blocks merging unreviewed changes into protected branches. <code>asks</code> blocks merges that miss a condition you set. Both start off. <code>push</code>, <code>rebase</code>, <code>merge</code> and <code>files</code> limit unattended runs and start on. <code>/guards</code> lists them all.</p>
+        <button class="copy" data-copy='/guards off review'><b>/guards off review</b><span class="hint">copy</span></button>
+        <p><code>review</code> blocks merging unreviewed changes into protected branches. <code>asks</code> blocks merges that miss a condition you set. Both start on. <code>push</code>, <code>rebase</code>, <code>merge</code> and <code>files</code> limit unattended runs and start on too. <code>/guards</code> lists them all.</p>
       </div>
     </div>
     <p class="muted start-note">Commands are shown by their short names. In Claude Code the full name is <code>/sdlc-kit:sdlc</code>, and the other skills follow the same pattern. In Codex, pick the skill from the <code>$</code> picker.</p>
@@ -627,9 +627,9 @@ footer .wrap { display: flex; justify-content: space-between; gap: 16px; flex-wr
       <div class="guard"><span class="x">✕</span><span>No pushes to <b>main</b>, <b>master</b> or <b>dev</b></span></div>
       <div class="guard"><span class="x">✕</span><span>No edits to <b>.env*</b> files, and none to CI workflows unless the ticket points at them. Away factory runs may edit CI workflows, unless you set <code>/guards strict</code></span></div>
       <div class="guard"><span class="x">✕</span><span>Proofs never touch <b>production</b>; QA deploys need the repo's or your permission</span></div>
-      <div class="guard"><span class="x">✕</span><span>Switch on the <b>review</b> guard and no session merges to the default or a protected branch without a review of the current change</span></div>
+      <div class="guard"><span class="x">✕</span><span>With the <b>review</b> guard on (the default), no session merges to the default or a protected branch without a review of the current change</span></div>
       <div class="guard"><span class="ok">✓</span><span>An <b>asks ledger</b> keeps your instructions word for word and checks their conditions before a merge or release</span></div>
-      <div class="guard"><span class="ok">✓</span><span>Every guard has a <b>switch</b>: <code>/guards on review</code>, <code>/guards off all</code></span></div>
+      <div class="guard"><span class="ok">✓</span><span>Every guard has a <b>switch</b>: <code>/guards off review</code>, <code>/guards off all</code></span></div>
       <div class="guard"><span class="ok">✓</span><span><b>Permission prompts</b> still come to you</span></div>
       <div class="guard"><span class="ok">✓</span><span><b>Hard stops</b> notify you with the blocker and a suggested fix</span></div>
     </div>

@@ -38,26 +38,30 @@ denied() { grep -q '"deny"'; }
 allowed() { [ -z "$(cat)" ]; }
 
 echo "# defaults"
-check "merge-time guards start off, run guards start on" '[ "$(state asks)$(state review)" = offoff ] && [ "$(state merge)$(state pr)$(state push)$(state rebase)$(state files)$(state rules)" = onononononon ]'
-check "an attended merge passes without a GitHub call" 'gate | allowed && [ ! -e $T/gh-called ]'
+check "every guard starts on with no switch file" '[ ! -e $T/kit/guards ] && [ "$(state asks)$(state review)" = onon ] && [ "$(state merge)$(state pr)$(state push)$(state rebase)$(state files)$(state rules)" = onononononon ]'
+check "an unreviewed attended merge is denied, naming the review and the switch" 'gate | grep "/sdlc-kit:review" | grep -q "/sdlc-kit:guards"'
+check "an explicit off is respected, without a GitHub call" 'sw off asks review >/dev/null && rm -f $T/gh-called && gate | allowed && [ ! -e $T/gh-called ]'
+check "an explicit on is respected" 'sw on asks review >/dev/null && [ "$(cat $T/kit/guards/review)" = on ] && gate | denied'
+check "SDLC_MERGE_GATE=off passes with both on" 'SDLC_MERGE_GATE=off gate | allowed'
+sw reset >/dev/null
 check "run guards stay silent with no run armed" 'run "git push --force" | allowed && run "git rebase main" | allowed'
 
 echo "# switching"
 check "off all / on all" 'sw off all >/dev/null && ! sw status | awk "{print \$2}" | grep -qx on && sw on all >/dev/null && ! sw status | awk "{print \$2}" | grep -qx off'
-check "reset goes back to the defaults" 'sw reset >/dev/null && [ "$(state asks)$(state push)" = offon ]'
-check "several at once" 'sw on asks review >/dev/null && [ "$(state asks)$(state review)" = onon ]'
-check "an unknown guard is refused and changes nothing" 'sw reset >/dev/null; ! sw on review nope 2>/dev/null && [ "$(state review)" = off ]'
+check "reset goes back to the defaults" 'sw reset >/dev/null && [ ! -e $T/kit/guards/asks ] && [ "$(state asks)$(state push)" = onon ]'
+check "several at once" 'sw off asks review >/dev/null && [ "$(state asks)$(state review)$(state merge)" = offoffon ]'
+check "an unknown guard is refused and changes nothing" 'sw reset >/dev/null; ! sw off review nope 2>/dev/null && [ "$(state review)" = on ]'
 check "bad usage exits 2" 'sw sideways 2>/dev/null; [ $? = 2 ] && { sw on 2>/dev/null; [ $? = 2 ]; }'
 
 check "a profile clears the switches it decides, and only those" 'sw on rebase files rules review >/dev/null; sw strict >/dev/null; [ ! -e $T/kit/guards/rebase ] && [ ! -e $T/kit/guards/files ] && [ ! -e $T/kit/guards/rules ] && [ "$(state review)" = on ]'
 check "reset goes back to the relaxed profile" 'sw status | grep -q "^profile strict" && sw reset | grep -q "^profile relaxed"'
 
 echo "# merge-time guards are independent"
-sw on review >/dev/null
+sw off asks >/dev/null
 check "review alone denies an unreviewed merge" 'gate | grep -q "no review"'
 echo '{"words":"never merge","kind":"prohibition","actions":["merge"]}' | bash "$PLUGIN/skills/sdlc/asks.sh" add --dir "$T/repo" >/dev/null
 check "review alone ignores the ledger" 'gate | grep -q "no review" && ! gate | grep -q "never merge"'
-sw reset >/dev/null; sw on asks >/dev/null
+sw reset >/dev/null; sw off review >/dev/null
 check "asks alone denies on the ledger" 'gate | grep -q "never merge"'
 sw reset >/dev/null
 
