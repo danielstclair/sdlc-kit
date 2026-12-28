@@ -304,14 +304,24 @@ rm -f "$G"/*.denied
 allowed "a rebase in the relaxed away run alone" 'git rebase origin/main'
 denied "a rebase in the other run alone" "git -C $T/second rebase origin/main"
 rm -f "$G"/*.denied
-sent_back "a rebase in the other run after a plain command" "git fetch && git -C $T/second rebase origin/main"
-sent_back "a rebase in the other run after a -C into the first" "git -C $T/repo status; git -C $T/second rebase origin/main"
-sent_back "a force push in the other run" "git status; git -C $T/second push --force"
-sent_back "a merge" "git -C $T/second status; gh pr merge 12"
-sent_back "a push from an away run" "git status; git -C $T/away push -u origin team/x"
-sent_back "a PR from an away run" "git -C $T/repo status; cd $T/away && gh pr create --fill"
-sent_back "a command the other run's repo asks about" "git status; git -C $T/second commit -m x"
-sent_back "a command the other run's repo denies" "git status; cd $T/second && npm publish"
+stopped() {
+  if run "$3" | grep -q "hard-stop\|Away mode never" && [ "$(ls "$G"/*.denied 2>/dev/null)" = "$G/$2.denied" ]; then echo "ok    denied and logged to $2: $1"; else echo "FAIL  denied and logged to $2: $1"; fails=$((fails + 1)); fi
+  rm -f "$G"/*.denied
+}
+stopped "a rebase in the other run after a plain command" WEB-4 "git fetch && git -C $T/second rebase origin/main"
+stopped "a rebase in the other run after a -C into the first" WEB-4 "git -C $T/repo status; git -C $T/second rebase origin/main"
+stopped "a force push in the other run" WEB-4 "git status; git -C $T/second push --force"
+stopped "an .env file staged in the other run" WEB-4 "git status; git -C $T/second add .env"
+stopped "a merge" WEB-1 "git -C $T/second status; gh pr merge 12"
+stopped "a push from an away run" team-x "git status; git -C $T/away push -u origin team/x"
+stopped "a command the other run's repo denies" WEB-4 "git status; cd $T/second && npm publish"
+sent_back "a PR that could be from an away run" "git -C $T/second push -u origin HEAD; cd $T/away && gh pr create --fill"
+sent_back "a rebase in each run" "git rebase origin/main; git -C $T/second rebase origin/main"
+asks "a command the other run's repo asks about" "git status; git -C $T/second commit -m x"
+allowed "a piped push in the other repo's run" "git -C $T/second push -u origin HEAD 2>&1 | tail -5"
+allowed "a push in the other repo's run, then an echo" "git -C $T/second push -u origin HEAD && echo pushed"
+allowed "a rebase in the relaxed away run, seen from the other" "git rebase origin/main; git -C $T/second status"
+allowed "a push in the other repo's run, then a PR" "git -C $T/second push -u origin HEAD && gh pr create --repo example-org/demo-app --head WEB-4 --fill"
 allowed "unguarded commands in both runs" "git status; git -C $T/second status"
 allowed "a guarded command only quoted" "git -C $T/second status; echo 'git push --force'"
 
@@ -329,7 +339,7 @@ for w in wt2 wt3; do
   allowed "a push in $w, then a PR that names its repo" "git -C $T/$w push -u origin HEAD && gh pr create --repo example-org/demo-app --head x --fill"
 done
 sent_back "a push in each run" "git -C $T/wt2 push -u origin HEAD; git -C $T/wt3 push -u origin HEAD"
-sent_back "a push in the second run after a cd into the first" "cd $T/wt2 && git status; git -C $T/wt3 push -u origin HEAD"
+allowed "a push in the second run after a cd into the first" "cd $T/wt2 && git status; git -C $T/wt3 push -u origin HEAD"
 allowed "unguarded commands in each run" "git -C $T/wt2 status; git -C $T/wt3 status"
 denied "a force push in the second run after a plain command" "npm test; git -C $T/wt3 push --force"
 if [ -s "$G/WEB-3.denied" ] && [ ! -e "$G/WEB-2.denied" ]; then

@@ -14,7 +14,7 @@
 # Each check belongs to a named guard (merge, pr, push, rebase, files, rules) that guards/guards.sh switches on or off;
 # a run can't switch its own guards off.
 # Runs the switched-on factory queued are also held to the user's asks, whatever the switches say: see hold.sh.
-# A line that touches more than one run and holds a guarded command is sent back to be split, since each run has its own settings and log.
+# A line whose guarded commands act on more than one run is sent back to be split, since each run has its own settings and log.
 # Every denial but one that asks for another form of the command is appended to /tmp/sdlc-guard/<KEY>.denied so `run.sh finish` can name it.
 # Workers run under the parent session's settings, so the target repo's own .claude/settings.json
 # Bash deny/ask rules are enforced here (`git -C x commit` counts as `git commit`); with <KEY>.away (factory away mode)
@@ -93,27 +93,47 @@ if [ "$tool" = Bash ]; then
   here=$(line_dirs "$dir" "$cmd" "$argv")
   dirs=$(while IFS= read -r line; do command_dirs "$line" "$here"; done <<<"$argv" | awk '!seen[$0]++')
 fi
+MERGE="${GH}pr$U${FLAGS}merge$U"
+API_MERGE="${GH}api$U.*pulls/[0-9]+/merge"
+REBASE="${GIT}(rebase|pull$U(.*$U)?(--rebase(=$WORD)?|-r))$U"
+# kind, git common dir, run and directory of the run a directory belongs to: its own ticket, a factory run the checkout
+# only shares, or a run that covers the whole repo.
 run_id() {
-  local k m kind=own
+  local k m='' kind=own
   k=$(branch_key "$1")
   if [ ! -f "$G/$k.unattended" ]; then
-    k=''
-    for m in 'factory-*.run' 'team-*.away' 'stc-mode-*.run'; do
-      m=$(repo_marker "$1" "$m" "$session")
-      if [ -n "$m" ]; then k=${m##*/factory-}; k=${k%.run}; break; fi
+    for kind in shared:factory- whole:stc-mode- whole:team-; do
+      m=$(repo_marker "$1" "${kind#*:}*.$([ "$kind" = whole:team- ] && echo away || echo run)" "$session")
+      [ -z "$m" ] || break
     done
-    [ -n "$k" ] || return 0
-    case "$m" in */factory-*) kind=shared ;; esac
+    [ -n "$m" ] || return 0
+    k=${m##*/}; k=${k%.*}; k=${k#factory-}; kind=${kind%:*}
   fi
   printf '%s\t%s\t%s\t%s\n' "$kind" "$(git -C "$1" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" "$k" "$1"
 }
-# A checkout with no ticket of its own only borrows a factory marker, so a ticket worktree of the same repo on the line decides instead.
-runs=$(while IFS= read -r d; do [ -z "$d" ] || run_id "$d"; done <<<"$dirs" | awk -F'\t' '
+# The runs that a guarded command on the line acts on. Opening a PR is only guarded in a run that covers the whole repo.
+guarded_runs() {
+  local check line d
+  for check in "merge $MERGE|$API_MERGE" "pr ${GH}pr$U${FLAGS}create$U" "push $PUSH" "rebase $REBASE" "files ${GIT}add$U(.*[$U/])?\.env"; do
+    guard_on "${check%% *}" || continue
+    while IFS= read -r line; do
+      [ -n "$line" ] || continue
+      while IFS= read -r d; do printf '%s\t%s\n' "${check%% *}" "$d"; done <<<"$(command_dirs "$line" "$here")"
+    done <<<"$(LC_ALL=C grep -E -- "${check#* }" <<<"$argv")"
+  done | awk -F'\t' 'NR == FNR { kind[$4] = $1; row[$4] = $0; next } ($2 in row) && ($1 != "pr" || kind[$2] == "whole") && !seen[$2]++ { print row[$2] }' <(echo "$runs") -
+}
+all_runs=$(while IFS= read -r d; do [ -z "$d" ] || run_id "$d"; done <<<"$dirs")
+# A checkout that only shares a factory run gives way to a ticket worktree of the same repo on the line.
+runs=$(awk -F'\t' '
   { line[NR] = $0; if ($1 == "own") owned[$2] = 1 }
-  END { for (i = 1; i <= NR; i++) { split(line[i], f, "\t"); if (f[1] == "own" || !(f[2] in owned)) print line[i] } }')
+  END { for (i = 1; i <= NR; i++) { split(line[i], f, "\t"); if (f[1] == "own" || !(f[2] in owned)) print line[i] } }' <<<"$all_runs")
 run_dir=$dir several_runs=''
+if [ "$(cut -f3 <<<"$runs" | sort -u | wc -l)" -gt 1 ]; then
+  acting=$(guarded_runs)
+  [ "$(cut -f3 <<<"$acting" | sort -u | wc -l)" -le 1 ] || several_runs=1
+  [ -z "$acting" ] || runs=$acting$'\n'$runs
+fi
 [ -z "$runs" ] || run_dir=$(head -1 <<<"$runs" | cut -f4-)
-[ "$(cut -f3 <<<"$runs" | sort -u | wc -l)" -le 1 ] || several_runs=1
 key="$(branch_key "$run_dir")"
 mark="$G/${key:-none}"
 
@@ -129,15 +149,14 @@ decide() {
 }
 split_runs() {
   mark=''
-  decide deny "$1 on a line that touches more than one run" "Not a hard stop: send each run's commands as a Bash call of its own, with \`git -C <dir>\` or a leading \`cd <dir> &&\`. A command that names no directory counts for the session's own."
+  decide deny "guarded commands on a line that act on more than one run" "Not a hard stop: send each run's commands as a Bash call of its own, with \`git -C <dir>\` or a leading \`cd <dir> &&\`. A command that names no directory counts for the session's own."
 }
 deny() {
   guard_on "$1" || return 0
-  [ -z "$several_runs" ] || split_runs "$2"
   decide deny "$2" "Unattended runs never do this while the '$1' guard is on: hard-stop and name it under 'Needs you' in the report."
 }
 
-relaxed() { [ -z "$several_runs" ] && [ -f "$mark.unattended" ] && [ -f "$mark.away" ] && [ "$(guard_profile)" = relaxed ] && [ "$(cat "$(guard_switches)/$1" 2>/dev/null)" != on ]; }
+relaxed() { [ -f "$mark.unattended" ] && [ -f "$mark.away" ] && [ "$(guard_profile)" = relaxed ] && [ "$(cat "$(guard_switches)/$1" 2>/dev/null)" != on ]; }
 on_base_branch() {
   local d found=1
   off_base=''
@@ -154,9 +173,6 @@ push_on_base() {
 stages_env_file() {
   LC_ALL=C grep -E "${GIT}add$U" <<<"$argv" | tr "$U" '\n' | grep -E '(^|/)\.env' | grep -qvE '\.(example|sample|template|dist)$'
 }
-MERGE="${GH}pr$U${FLAGS}merge$U"
-API_MERGE="${GH}api$U.*pulls/[0-9]+/merge"
-REBASE="${GIT}(rebase|pull$U(.*$U)?(--rebase(=$WORD)?|-r))$U"
 tidy() {
   local name="([^/$U.][^/$U]*|\.[^/$U.][^/$U]*|\.\.[^/$U]+)"
   LC_ALL=C sed -E ":a
@@ -228,12 +244,7 @@ if [ -n "$armed" ]; then
 fi
 [ "$tool" = Bash ] || ! has_run "${cwd:-.}" || keep_markers
 
-if [ -n "$several_runs" ]; then
-  for check in "merge $MERGE|$API_MERGE" "pr ${GH}pr$U${FLAGS}create$U" "push $PUSH" "rebase $REBASE"; do
-    guard_on "${check%% *}" && matches "${check#* }" "$argv" || continue
-    split_runs "a guarded command"
-  done
-fi
+[ -z "$several_runs" ] || split_runs
 if [ ! -f "$mark.unattended" ]; then
   factory="$(repo_marker "$run_dir" 'factory-*.run' "$session")"
   [ -n "$factory" ] || [ "$tool" != Bash ] || factory="$(named_repo_marker "$cmd" "$session")"
@@ -269,6 +280,15 @@ if [ ! -f "$mark.unattended" ]; then
     if [ -n "$stc_run" ]; then mark="${stc_run%.run}"; else mark="${away%.away}"; fi
   fi
 fi
+
+# The mark of the run a directory belongs to, else the line's.
+rule_mark() {
+  local k
+  k=$(awk -F'\t' -v dir="$1" '
+    NR == FNR { if ($1 == "own" && !($2 in owned)) owned[$2] = $3; next }
+    $4 == dir { print ($1 == "shared" && ($2 in owned)) ? owned[$2] : $3; exit }' <(echo "$all_runs") <(echo "$all_runs"))
+  if [ -n "$k" ]; then echo "$G/$k"; else echo "$line_mark"; fi
+}
 
 approves_for_factory() {
   local u=$'\x1f' words word="[^"$'\x1f'"]*" flags write api
@@ -332,7 +352,7 @@ case "$tool" in
       push_on_base "$line"
     done < <(LC_ALL=C grep -E "$PUSH" <<<"$argv")
     guard_on rules || allow
-    ask_rule=''
+    ask_rule='' line_mark=$mark
     while IFS= read -r part <&4; do
       seg=$(segments "$part")
       [ -n "$seg" ] || continue
@@ -345,16 +365,17 @@ case "$tool" in
         while IFS=$'\t' read -r kind rule; do
           body=${rule#Bash(}; body=${body%)}
           rule_matches "$body" "$seg" || continue
+          mark=$(rule_mark "$dir")
           [ "$kind" = deny ] && deny rules "repo rule $rule in $repo_settings"
           relaxed rules && continue
-          [ -n "$ask_rule" ] || { ask_rule=$rule; ask_settings=$repo_settings; ask_dir=$dir; }
+          [ -f "$mark.away" ] && decide deny "repo rule $rule in $repo_settings needs a human, and the factory is in away mode" "Hard-stop and name it under 'Needs you' in the report."
+          [ -n "$ask_rule" ] || { ask_rule=$rule; ask_settings=$repo_settings; ask_dir=$dir; ask_mark=$mark; }
         done < <(jq -r '(.permissions.deny // [] | map("deny\t" + .)) + (.permissions.ask // [] | map("ask\t" + .))
           | .[] | select(test("\tBash\\("))' "$repo_settings" 2>/dev/null)
       done 3< <(while IFS= read -r line; do command_dirs "$line" "$here"; done <<<"$(command_words "$part")" | awk '!seen[$0]++')
     done 4< <(split_segments "$cmd")
     [ -n "$ask_rule" ] || allow
-    [ -z "$several_runs" ] || split_runs "repo rule $ask_rule in $ask_settings"
-    [ -f "$mark.away" ] && decide deny "repo rule $ask_rule in $ask_settings needs a human, and the factory is in away mode" "Hard-stop and name it under 'Needs you' in the report."
+    mark=$ask_mark
     if [ "$runtime" = codex ]; then
       python3 "$(dirname "$0")/confirm.py" "$ask_settings" "$ask_rule" "$ask_dir" "$cmd" && exit 0
       deny rules "approval declined or unavailable for repo rule $ask_rule in $ask_settings"
