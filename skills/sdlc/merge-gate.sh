@@ -12,6 +12,7 @@
 set -uo pipefail
 . "$(dirname "$0")/lib.sh"
 here="$(cd "$(dirname "$0")" && pwd)"
+. "$here/hold.sh"
 
 runtime="${1:-claude}"
 allow() {
@@ -44,26 +45,32 @@ Stop and tell the user what is unmet. Only the user can override: they switch th
   exit 0
 }
 
+words="$(command_words "$cmd")"
 stripped="$(sed -E "s/\"[^\"]*\"/Q/g; s/'[^']*'/Q/g" <<<"$cmd")"
 repo="" sel=""
+api_merge="$U(https?://[^/$U]+)?/?repos/([^/$U]+/[^/$U]+)/pulls/([0-9]+)/merge([?]$WORD)?$U"
 if [[ $stripped =~ repos/([^/[:space:]]+/[^/[:space:]]+)/pulls/([0-9]+)/merge ]]; then
   repo=${BASH_REMATCH[1]} sel=${BASH_REMATCH[2]}
+elif seg="$(LC_ALL=C grep -m1 -E "${GH}api$U(.*$U)?${api_merge#"$U"}" <<<"$words")" && [[ $seg =~ $api_merge ]]; then
+  repo=${BASH_REMATCH[2]} sel=${BASH_REMATCH[3]}
 elif [[ $stripped =~ merge\.sh[\"\']?[[:space:]]+([^[:space:]]+/[^[:space:]]+)[[:space:]]+([0-9]+)[[:space:]]+--head ]]; then
   repo=${BASH_REMATCH[1]} sel=${BASH_REMATCH[2]}
-elif grep -qE 'gh +pr +merge' <<<"$stripped"; then
-  seg="$(grep -oE 'gh +pr +merge[^;&|]*' <<<"$stripped" | head -1)"
-  prev=""
-  read -ra toks <<<"${seg#*merge}"
+elif seg="$(LC_ALL=C grep -m1 -E "${GH}pr$U${FLAGS}merge$U" <<<"$words")"; then
+  prev="" past=""
+  IFS=$U read -ra toks <<<"${seg#*"gh$U"}"
   for tok in "${toks[@]}"; do
     case "$prev" in --repo|-R) repo=$tok ;; esac
     case "$tok" in
       --repo=*) repo=${tok#--repo=} ;;
+      -R?*) repo=${tok#-R} ;;
       -*) ;;
-      *) case "$prev" in --repo|-R|-t|--subject|-b|--body|-F|--body-file|--match-head-commit|-A|--author-email) ;; *) [ -n "$sel" ] || sel=$tok ;; esac ;;
+      *) case "$prev" in --repo|-R|-t|--subject|-b|--body|-F|--body-file|--match-head-commit|-A|--author-email) ;; *)
+        if [ -z "$past" ]; then [ "$tok" != merge ] || past=1; elif [ -z "$sel" ]; then sel=$tok; fi ;;
+      esac ;;
     esac
     prev=$tok
   done
-elif grep -qE 'gh +api +graphql' <<<"$stripped" && grep -qE 'mergePullRequest|enqueuePullRequest' <<<"$cmd"; then
+elif matches "${GH}api$U(.*$U)?graphql$U" "$words" && grep -qE 'mergePullRequest|enqueuePullRequest' <<<"$cmd"; then
   deny "a GraphQL merge can't be checked against the asks ledger or a review. Merge with gh pr merge <N> --repo <owner/repo> instead."
 else
   allow
@@ -75,7 +82,10 @@ if [ -n "$repo" ] && [[ $sel =~ ^[0-9]+$ ]]; then
   pr="$(gh api "repos/$repo/pulls/$sel" --jq '{number,url:.html_url,headRefOid:.head.sha,baseRefName:.base.ref}' 2>/dev/null || true)"
 fi
 if [ -z "$pr" ]; then
-  pr="$(cd "$(target_dir "$cwd" "$cmd" "")" 2>/dev/null && gh pr view ${sel:+"$sel"} ${repo:+--repo "$repo"} --json number,url,headRefOid,baseRefName 2>/dev/null || true)"
+  dirs="$(command_dirs "${seg:-}" "$(line_dirs "$cwd" "$cmd" "$words")" | while IFS= read -r d; do git -C "$d" rev-parse --show-toplevel 2>/dev/null || echo "$d"; done | sort -u)"
+  [ "$(wc -l <<<"$dirs")" -le 1 ] || [ -n "$repo" ] || [[ $sel == http* ]] ||
+    deny "this line moves between directories, so the gate can't tell which repo's PR${sel:+ $sel} it merges. Merge in a Bash call of its own and name the repo: gh pr merge <N> --repo <owner/repo>."
+  pr="$(cd "$(head -1 <<<"$dirs")" 2>/dev/null && gh pr view ${sel:+"$sel"} ${repo:+--repo "$repo"} --json number,url,headRefOid,baseRefName 2>/dev/null || true)"
 fi
 [ -n "$pr" ] || deny "could not resolve the PR this merges (${repo:-no repo}${sel:+ $sel}); the gate can't check it."
 n="$(jq -r .number <<<"$pr")" head="$(jq -r .headRefOid <<<"$pr")" base="$(jq -r .baseRefName <<<"$pr")"

@@ -25,6 +25,49 @@ target_dir() {
   echo "${d:-.}"
 }
 
+line_dirs() {
+  local cwd=$1 u=$'\x1f' lead=$'^[[:space:]]*cd[[:space:]]+[^[:space:];&|()<>]+[[:space:]]*(&&|;|\n)' keep='' out='' t base found
+  [[ $2 =~ $lead ]] || keep=1
+  ! LC_ALL=C grep -qE "$u(popd$u|(cd|pushd)$u\$|(-C|--prefix|--cwd|--dir|--directory|--manifest-path)${u}[^$u]*[\$\`])" <<<"$3" || keep=1
+  while IFS= read -r t; do
+    t=${t/#\~/$HOME} found=''
+    case "$t" in
+      -|*[\$\`]*) ;;
+      /*) ! git -C "$t" rev-parse --git-dir >/dev/null 2>&1 || { out="$out$t"$'\n'; found=1; } ;;
+      *) while IFS= read -r base; do
+          [ -n "$base" ] && git -C "$base/$t" rev-parse --git-dir >/dev/null 2>&1 || continue
+          out="$out$base/$t"$'\n'; found=1
+        done <<<"$cwd"$'\n'"$out" ;;
+    esac
+    [ -n "$found" ] || keep=1
+  done < <(LC_ALL=C sed -nE "s/.*$u(cd|pushd)$u((-[LPe@]+|--)$u)*([^$u]+)$u.*/\4/p" <<<"$3")
+  [ -z "$keep" ] && [ -n "$out" ] || out="$out$cwd"
+  awk 'NF && !seen[$0]++' <<<"$out"
+}
+
+command_dirs() {
+  local u=$'\x1f' flags='--prefix|--cwd|--dir|--directory|--manifest-path' list w prev='' own='' base d out=''
+  ! LC_ALL=C grep -qE "$u([^$u]*/)?(git|pnpm|make|go)$u" <<<"$1" || flags="$flags|-C"
+  ! LC_ALL=C grep -qE "$u([^$u]*/)?gradlew$u" <<<"$1" || flags="$flags|-p"
+  ! LC_ALL=C grep -qE "$u([^$u]*/)?mvnw?$u" <<<"$1" || flags="$flags|-f"
+  IFS=$u read -ra list <<<"$1"
+  for w in ${list[@]+"${list[@]}"}; do
+    if [[ $prev =~ ^($flags)$ ]]; then
+      w=${w/#\~/$HOME}
+      case "$w" in /*) own=$w ;; *) own="${own:+$own/}$w" ;; esac
+    fi
+    prev=$w
+  done
+  case "$own" in ''|*[\$\`]*) echo "$2"; return ;; /*) base='' ;; *) base=$2 ;; esac
+  while IFS= read -r d; do
+    d="${d:+$d/}$own"
+    [ -d "$d" ] || d=$(dirname "$d")
+    ! git -C "$d" rev-parse --git-dir >/dev/null 2>&1 || out="$out$d"$'\n'
+  done <<<"$base"
+  [ -n "$out" ] || out=$2
+  awk 'NF && !seen[$0]++' <<<"$out"
+}
+
 main_checkout() {
   local top git_dir common_dir worktree
   top=$(git -C "$1" rev-parse --show-toplevel 2>/dev/null) || { echo "$1"; return; }
@@ -70,17 +113,38 @@ rule_matches() {
   [[ $c == $p || $c == $p" "* ]]
 }
 
+split_segments() {
+  local s=${1%%$'\n'*} nl=$'\n'
+  s=${s//&&/$nl}; s=${s//||/$nl}; s=${s//;/$nl}; s=${s//|/$nl}
+  echo "$s"
+}
+
 # Each segment of the command's first line, with tool dir flags (`git -C <dir>`, `npm --prefix <dir>`, …)
 # and a wrapping `(cd <dir> && …)` subshell dropped,
 # so repo rules like `git commit *` still match how sdlc workers write commands.
 # ponytail: splits on && || ; | only; quoted operators and subshells are not parsed.
 segments() {
-  local s=${1%%$'\n'*} nl=$'\n'
-  s=${s//&&/$nl}; s=${s//||/$nl}; s=${s//;/$nl}; s=${s//|/$nl}
-  sed -E 's/^[ (]+//; s/[ )]+$//
+  split_segments "$1" | sed -E 's/^[ (]+//; s/[ )]+$//
     s/^(git|pnpm|make|go) +-C +[^ ]+/\1/; s/^pnpm +--dir +[^ ]+/pnpm/; s/^npm +--prefix +[^ ]+/npm/
     s/^(yarn|bun) +--cwd +[^ ]+/\1/; s/^uv +--directory +[^ ]+/uv/
-    s/^((\.\/)?gradlew) +-p +[^ ]+/\1/; s/^((\.\/)?mvnw?) +-f +[^ ]+/\1/' <<<"$s"
+    s/^((\.\/)?gradlew) +-p +[^ ]+/\1/; s/^((\.\/)?mvnw?) +-f +[^ ]+/\1/'
+}
+
+command_words() {
+  local u=$'\x1f' words
+  words=$(LC_ALL=C awk -f "$(dirname "${BASH_SOURCE[0]}")/command-words.awk" <<<"$1" 2>/dev/null) || words="$u${1//[[:space:]]/$u}$u"
+  LC_ALL=C awk -F"$u" -v OFS="$u" '{
+    typed = $0
+    for (changed = pass = 1; changed && pass < NF; pass++) {
+      changed = 0
+      for (i = 3; i < NF; i++) if ($(i - 1) == "-c" && match(tolower($i), /^alias\.[^=]+=!?/)) {
+        name = substr($i, 7, index($i, "=") - 7); value = substr($i, RLENGTH + 1); gsub(/[ \t]+/, OFS, value)
+        for (j = i + 1; j < NF; j++) if (tolower($j) == tolower(name) && $j != value) { $j = value; changed = 1 }
+      }
+    }
+    print typed
+    if ($0 != typed) print
+  }' <<<"$words"
 }
 
 repo_marker() {
