@@ -126,7 +126,7 @@ all_runs=$(while IFS= read -r d; do [ -z "$d" ] || run_id "$d"; done <<<"$dirs")
 # A checkout that only shares a factory run gives way to a ticket worktree of the same repo on the line.
 runs=$(awk -F'\t' '
   { line[NR] = $0; if ($1 == "own") owned[$2] = 1 }
-  END { for (i = 1; i <= NR; i++) { split(line[i], f, "\t"); if (f[1] == "own" || !(f[2] in owned)) print line[i] } }' <<<"$all_runs")
+  END { for (i = 1; i <= NR; i++) { split(line[i], f, "\t"); if (f[1] != "shared" || !(f[2] in owned)) print line[i] } }' <<<"$all_runs")
 run_dir=$dir several_runs=''
 if [ "$(cut -f3 <<<"$runs" | sort -u | wc -l)" -gt 1 ]; then
   acting=$(guarded_runs)

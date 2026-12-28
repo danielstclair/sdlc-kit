@@ -322,6 +322,12 @@ allowed "a piped push in the other repo's run" "git -C $T/second push -u origin 
 allowed "a push in the other repo's run, then an echo" "git -C $T/second push -u origin HEAD && echo pushed"
 allowed "a rebase in the relaxed away run, seen from the other" "git rebase origin/main; git -C $T/second status"
 allowed "a push in the other repo's run, then a PR" "git -C $T/second push -u origin HEAD && gh pr create --repo example-org/demo-app --head WEB-4 --fill"
+git -C "$T/away" worktree add -q "$T/away-ticket" -b WEB-5
+touch "$G/WEB-5.unattended"
+stopped "a PR from an away run with a ticket worktree of its repo on the line" team-x "cd $T/away && gh pr create --fill && git -C $T/away-ticket status"
+stopped "a push from an away run with a ticket worktree of its repo on the line" team-x "cd $T/away && git push -u origin team/x && git -C $T/away-ticket status"
+allowed "a push in a ticket worktree of the away run's repo" "git -C $T/away-ticket push -u origin HEAD 2>&1 | tail -5"
+rm -f "$G/WEB-5.unattended"
 allowed "unguarded commands in both runs" "git status; git -C $T/second status"
 allowed "a guarded command only quoted" "git -C $T/second status; echo 'git push --force'"
 
