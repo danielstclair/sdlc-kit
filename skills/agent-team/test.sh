@@ -128,6 +128,7 @@ agent consultant opus high "Read, Grep, Glob, WebSearch, WebFetch" "DECISION:" p
 agent scout haiku low "Read, Grep, Glob, Bash" "file:line" flash
 agent prover sonnet high "Read, Grep, Glob, Bash, Write, Edit, mcp__playwright__browser_navigate, mcp__playwright__browser_snapshot, mcp__playwright__browser_click, mcp__playwright__browser_type, mcp__playwright__browser_take_screenshot, mcp__playwright__browser_close" "PROVE-IT:" inherit
 agent scoper opus high "Read, Bash" "SCOPE:" pro
+agent design-critic opus high "Read, mcp__playwright__browser_navigate, mcp__playwright__browser_navigate_back, mcp__playwright__browser_snapshot, mcp__playwright__browser_click, mcp__playwright__browser_type, mcp__playwright__browser_press_key, mcp__playwright__browser_hover, mcp__playwright__browser_select_option, mcp__playwright__browser_resize, mcp__playwright__browser_emulate_media, mcp__playwright__browser_evaluate, mcp__playwright__browser_wait_for, mcp__playwright__browser_take_screenshot, mcp__playwright__browser_close" "DESIGN-CRITIC:" pro
 for a in cook expo; do
   check "$a: Claude and Antigravity bodies match" 'diff -u <(body_in "$PLUGIN/.claude-plugin/agents/'"$a"'.md") <(body_in "$PLUGIN/agents/'"$a"'.md") >/dev/null'
 done

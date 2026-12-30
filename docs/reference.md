@@ -256,7 +256,7 @@ Every skill has at least one routing eval; `behavior` cases check what a skill d
 | `review` | `review-my-diff`, `review-pr` | 100% (`review-pr` was 6 of 11 before 0.24.0's sharper trigger; 5 of 5 since) |
 | `sdlc` | `ticket-to-pr` | 100% |
 | `taste-test` | `audit-user-journey` | 100% (3 runs, 0.30.0) |
-| `design-loop` | `grade-my-design`; `audit-user-journey` also checks it does not fire on a UX audit | new case not yet run |
+| `design-loop` | `grade-my-design`; `audit-user-journey` also checks it does not fire on a UX audit | 100% (3 runs each) |
 | `sdlc` factory mode (typed-only) | `factory-never-auto` (must not fire, must still answer), `tell-factory-run` (a message in plain words reaches a run) | 100% |
 | `sdlc pick` (typed-only) | `pick-never-auto` (must not fire, must still answer) | 100% (3 runs) |
 | `sdlc` chain mode (typed-only) | `chain-never-auto` (must not fire, must still answer) | 100% |

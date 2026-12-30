@@ -20,7 +20,7 @@ The user reacts once, then watches. You own the brief and the fixes; `design-cri
 
 - **Target**: an artifact link, a file, or the URL of a UI whose source is in this checkout. None → the design made last in this conversation. No source you can edit (an image, someone else's site) → one critique, no loop, and say so.
 - **Reaction**: any plain words. It is intake, step 2.
-- `--min <n>`: the grade every axis must reach. Default 9.
+- `--min <n>`: the grade every axis must reach. Default 9. It never lowers a floor.
 - `--rounds <n>`: the most fix rounds. Default 3.
 
 ## 1. Open the design
@@ -28,7 +28,7 @@ The user reacts once, then watches. You own the brief and the fixes; `design-cri
 Make a run folder, `RUN` = `${SDLC_KIT_HOME:-$HOME/.claude/sdlc-kit}/design-loops/<slug>/<UTC time as YYYYMMDD-HHMMSS>/`, with `site/` for what gets served and `versions/0/` for the original.
 
 - **Artifact**: read it, every file of a multi-file one, into `site/`. Note its version and who can see it.
-- **File**: work on it in place, and copy it to `versions/0/`.
+- **File**: work on it in place, and copy it to `versions/0/`. Serve a copy: put it and the assets it loads in `site/`, and copy them again after every edit, before any capture or grade.
 - **UI in a checkout**: start its dev server on a free port. Work in the checkout, copy each file to `versions/0/` before its first edit, and never commit.
 
 Serve static files from a folder that holds only the design: `python3 -m http.server <port> --bind 127.0.0.1 --directory <folder>`, with `<port>` from `bash ${CLAUDE_PLUGIN_ROOT}/skills/prove-it/prove-env.sh port`. Look at the rendered design yourself before asking anything. Stop every server you started when the run ends.
@@ -68,23 +68,21 @@ Under each, put the user's words verbatim, then your guess at why, marked `guess
 
 `Agent(name: "design-critic-<slug>-<n>", subagent_type: "sdlc-kit:design-critic", description: "design critic <slug>", prompt: …)` with `Mode: grade`, the served URL, the brief inline, and what is safe to do there. Never the target grade, the round, earlier scores, what you changed, or your own opinion.
 
-| Axis | Kind | A 9 means |
-|---|---|---|
-| `accessibility`, `control` (every flow completes; a visible way out of every state), `fit` when on | floor | every check passed, with evidence |
-| `clarity`, `speed`, `craft`, `delight`, `brief` | open | it strongly delivers the brief, and the critic can't name a change that would clearly improve it |
+- **Floors**, pass/fail checks: `accessibility`, `control` (every flow completes; a visible way out of every state), and `fit` when on.
+- **Open axes**, argued from the brief with no checklist: `clarity`, `speed`, `craft`, `delight`, `brief`. The critic may propose things nobody asked for.
 
-A failed or unproven floor check caps its axis at 8. Open axes have no checklist: the critic argues from the brief and may propose things nobody asked for. A `null` grade is never a pass: give a critic that lacked the reference or the URL one more try, and with no way to open the design, stop and give its reason.
+The critic's own instructions define the scores. A `null` grade is never a pass: give a critic that lacked the reference or the URL one more try, and with no way to open the design, stop and give its reason.
 
-Every axis at `--min` → step 6. Otherwise fix.
+**Passing** = no floor check failed or `unproven`, whatever `--min` is, and every axis at `--min`. Passing → step 6. Otherwise fix.
 
 ## 5. Fix rounds
 
 A round is one batch of fixes and one recheck.
 
-1. **Fix everything found, together.** Floor failures first, then what lifts the lowest axis. Check each fix against **Keep**. With Fit on, reuse the existing tokens and components before inventing any. Save the result to `versions/<round>/`.
-2. **Test taste blind.** For each change that is a matter of taste rather than a failed check, capture the same state at the same size before and after, and copy the pair to `<pair>-A.png` and `<pair>-B.png`, letting `$((RANDOM % 2))` pick which is which. One fresh `design-critic` with `Mode: compare` gets every pair and the brief, not the order. The new one must win; a loss or a tie reverts it. A reverted change that the user asked for gets a different attempt next round.
+1. **Fix what failed, together**: floor failures and measured problems first, then the rest that isn't a matter of taste. Check each fix against **Keep**. With Fit on, reuse the existing tokens and components before inventing any.
+2. **Test taste blind.** Then make the taste changes one at a time, starting with the lowest axis. Capture the state each one alters just before and just after it, at the same size, and run `bash ${CLAUDE_PLUGIN_ROOT}/skills/design-loop/blind-pair.sh make <RUN> <pair> <before.png> <after.png>`. One fresh `design-critic` with `Mode: compare` gets the brief and the images in `<RUN>/pairs/`, never which is new. For each verdict, `blind-pair.sh winner <RUN> <pair> <A|B|tie>`: anything but `new` reverts that change. A reverted change that the user asked for gets a different attempt next round. Then save the result to `versions/<round>/`.
 3. **Recheck.** `SendMessage` the critic that graded last: `Mode: recheck`, the checks and findings to look at again, and the areas the fixes touched. Name the areas, not what you did or hoped for. Axes it doesn't return keep their grade. It remembers the earlier design and its own grades, so it is not blind: its grades steer the work and never end the loop.
-4. **Update the user** (below), then: every axis at `--min` → step 6; no axis up and no floor check newly passed in two rounds running, or no rounds left → step 7; else the next round.
+4. **Update the user** (below) and republish a private artifact (step 7), then: passing → step 6; no axis up and no floor check newly passed in two rounds running, or no rounds left → step 7; else the next round.
 
 **Taste forks**: two good directions and the brief doesn't settle it → take the one closest to the brief, log it, go on.
 
@@ -92,7 +90,7 @@ A round is one batch of fixes and one recheck.
 
 ## 6. Confirm
 
-Spawn a new `design-critic` with `Mode: grade`, exactly as in step 4. It has seen nothing, so its full pass also catches regressions. For each axis the lower of the two grades stands. All at `--min` → passed. Otherwise its findings are the next round's fixes, if rounds and progress remain, and it becomes the critic you resume.
+Spawn a new `design-critic` with `Mode: grade`, exactly as in step 4. It has seen nothing, so its full pass also catches regressions. For each axis the lower of the two grades stands. Passing on those → passed. Otherwise its findings are the next round's fixes, if rounds and progress remain, and it becomes the critic you resume.
 
 ## Updates
 
@@ -103,15 +101,15 @@ After intake, each grade and each round, one short message. It never asks and ne
 
 ## 7. Deliver
 
-- **Private artifact of the user's**: republish to the same link after each round, from the version you last read or published. A conflict means someone else edited it: read theirs, merge, never overwrite.
+- **Private artifact of the user's**: republish to the same link after each round, from the version you last read or published. Run the ledger's check for `publish` first, every time; an unmet condition → keep it local and say so. A conflict means someone else edited it: read theirs, merge, never overwrite.
 - **Shared artifact, or not the user's**: touch nothing until the end, then show the result and ask once (AskUserQuestion: "Publish this version to `<title>`, which `<who>` can see?" publish / keep local). Run the ledger's check for `publish` first.
 - **File or checkout**: the edits are already in place, uncommitted.
 
 Report:
-1. Passed, or stopped and why. Not passed → name each axis below `--min` and what holds it there. Never round up.
+1. Passed, or stopped and why. Not passed → name each axis below `--min` or failed floor check and what holds it there. Never round up. Stopped before step 6 → call the last grades unconfirmed: they come from a critic that remembered earlier rounds.
 2. Grades from the first pass to the last, with before and after screenshots.
 3. At most three choices the user may want to reverse: taste forks, departures, close calls. Say how to reverse each.
-4. What a 9 means: a critic agent that used the design found no failed check and no clear improvement against this brief. It doesn't show that real people love it.
+4. What a 9 means: a critic agent that used the design found no failed check and no clear improvement against this brief. It doesn't show that real people love it. Add the limits the critic named, such as no real screen reader.
 
 The user's reaction to the result can start a new run.
 
@@ -121,4 +119,4 @@ Last line, for callers: `DESIGN-LOOP: {"pass":true|false|null,"grades":{"<axis>"
 
 Unattended = inside an [unattended run](../sdlc/autonomous.md#unattended-runs) past its gate, or agent-team away mode. Inside one:
 - Step 2: never ask. Fill each gap with a guess from the design and its notes, marked `guess`, and name the guesses in the report. Fit is decided from the evidence.
-- Step 7: a shared artifact is not published; report the local path. A private one the user named is republished as written.
+- Step 7: a shared artifact is not published; report the local path. A private one the user named is republished as written, ledger check included.
