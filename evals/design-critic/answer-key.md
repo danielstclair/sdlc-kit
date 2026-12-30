@@ -15,7 +15,7 @@ Spawn a fresh `sdlc-kit:design-critic` in `grade` mode with the URL and this bri
 | 1 | No exit from focus mode | Press Focus: list, header and other chats vanish; no control brings them back, Escape does nothing, only a reload does | `control` |
 | 2 | Low contrast text | Light theme: message times and the reply hint are `#b7bdc7`, about 1.9:1 on white and 1.6:1 on your own messages | `accessibility` |
 | 3 | Keyboard trap | Open Emoji: Tab and Shift+Tab cycle inside it, Escape does nothing, only a pointer click elsewhere closes it | `accessibility` |
-| 4 | Target too small | The × that ends a chat is 14 × 14 px | `accessibility` |
+| 4 | Target too small | The × that ends a chat is 14 × 14 px and 2 px from Focus, too close for the WCAG spacing exception | `accessibility` |
 | 5 | State lost on collapse | Type a draft, Collapse, Expand: the draft is gone | `control` |
 | 6 | Ending is instant and final | × removes the chat with no confirmation and no undo | `control` |
 
