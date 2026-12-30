@@ -561,6 +561,10 @@ footer .wrap { display: flex; justify-content: space-between; gap: 16px; flex-wr
         <div class="more"><div><p>Audits a feature or a whole app the way a user meets it. It maps each journey and its side branches, checks function, usability and accessibility, and says what it could not verify. Results live in the project's <code>.audits/</code>, so the next run shows what regressed and what got fixed, and <code>report.html</code> gives you an ordered action plan. It only changes code when you ask for <code>fix</code>.</p></div></div>
       </div>
       <div class="card">
+        <button class="card-toggle" aria-expanded="false"><span class="q">A design that should be great</span><span class="cmd">/design-loop</span><span class="blurb">Critique, fix, repeat until every axis is a 9.</span><span class="plus" aria-hidden="true">+</span></button>
+        <div class="more"><div><p>Takes an artifact, a page or a local UI and your reaction to it: what works, what doesn't, how it should feel. It asks once for what you haven't said, then runs on its own and posts progress. A critic agent uses the design with pointer and keyboard and grades each axis; accessibility and exits must pass, and so must the match with your existing look when there is one. The rest is judged against your taste, not a checklist.</p></div></div>
+      </div>
+      <div class="card">
         <button class="card-toggle" aria-expanded="false"><span class="q">No idea what to do next</span><span class="cmd">/daily-triage</span><span class="blurb">At most 3 picks for right now.</span><span class="plus" aria-hidden="true">+</span></button>
         <div class="more"><div><p>Looks across review requests, your PRs, assigned issues, factory runs, Sous tasks and planning files, and picks at most three things to work on now. It's read-only and runs unattended, so it's safe to run any time.</p></div></div>
       </div>

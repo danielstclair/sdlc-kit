@@ -20,6 +20,7 @@ One row per skill in `skills/`. `test.sh` fails when a skill has no row.
 | pr-feedback | inline | session | session | PR URL or KEY | applied, skipped items |
 | review | inline | session | session | level, PR, branch or path | findings |
 | prove-it | inline | session | session | KEY or ACs, `--base`, `--allow-qa-deploy` | `PROVE-IT:` verdict, evidence dir |
+| design-loop | inline | session | session | artifact, file or URL, reaction, `--min`, `--rounds` | `DESIGN-LOOP:` grades, improved design |
 | sdlc | handoff | session | session | KEY, description, or several KEYs | `SDLC-HANDOFF:` |
 | agent-team | handoff | session | session | task, `--away` | brief, diff or findings |
 | create-ticket | handoff | session | session | description or KEY | KEY |

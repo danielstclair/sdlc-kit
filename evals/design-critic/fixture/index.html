@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Harbor chats</title>
+<style>
+  :root { color-scheme: light dark; --bg: #f5f6f8; --card: #ffffff; --text: #1d2430; --soft: #4d5768; --faint: #b7bdc7; --line: #7d8696; --accent: #1f5fbf; --on-accent: #ffffff; --mine: #e3edfb; }
+  @media (prefers-color-scheme: dark) { :root { --bg: #14181f; --card: #1d232d; --text: #eef1f6; --soft: #b5bdcb; --faint: #a3acbb; --line: #7f899a; --accent: #8db8ff; --on-accent: #10151d; --mine: #2a3a54; } }
+  * { box-sizing: border-box; }
+  body { margin: 0; min-height: 100vh; background: var(--bg); color: var(--text); font: 16px/1.5 system-ui, sans-serif; }
+  button, textarea { font: inherit; color: inherit; }
+  button { min-height: 36px; padding: 4px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); cursor: pointer; }
+  :focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+  .primary { border-color: var(--accent); background: var(--accent); color: var(--on-accent); }
+  .page { display: grid; grid-template-columns: 240px 1fr; min-height: 100vh; }
+  nav { padding: 20px 16px; border-right: 1px solid var(--line); }
+  h1 { margin: 0 0 16px; font-size: 20px; }
+  nav ul { display: grid; gap: 8px; margin: 0 0 16px; padding: 0; list-style: none; }
+  nav li button { width: 100%; text-align: left; }
+  main { display: grid; gap: 16px; align-content: start; padding: 20px; }
+  .chat { border: 1px solid var(--line); border-radius: 12px; background: var(--card); }
+  .chat header { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 12px 16px; }
+  .chat h2 { flex: 1; margin: 0; font-size: 17px; }
+  .chat .end { min-height: 0; width: 14px; height: 14px; padding: 0; border: 0; font-size: 12px; line-height: 14px; }
+  .log { display: grid; gap: 8px; padding: 0 16px 12px; }
+  .log p { justify-self: start; max-width: 60ch; margin: 0; padding: 8px 12px; border: 1px solid var(--line); border-radius: 10px; }
+  .log .mine { justify-self: end; border-color: transparent; background: var(--mine); }
+  .log time, .hint { display: block; color: var(--faint); font-size: 13px; }
+  form { position: relative; display: grid; gap: 8px; padding: 12px 16px 16px; }
+  label { font-size: 14px; color: var(--soft); }
+  textarea { width: 100%; min-height: 72px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); resize: vertical; }
+  .row { display: flex; align-items: center; gap: 8px; }
+  .row .hint { flex: 1; }
+  .emoji { display: flex; gap: 6px; padding: 8px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); }
+  .emoji button { min-width: 40px; min-height: 40px; padding: 0; }
+  .solo nav, .solo .chat:not(.current), .solo .chat header { display: none; }
+  .solo .page { grid-template-columns: 1fr; }
+  .solo .current { padding-top: 16px; }
+  .empty { color: var(--soft); }
+  [hidden] { display: none !important; }
+  @media (max-width: 640px) { .page { grid-template-columns: 1fr; min-height: 0; } nav { border-right: 0; border-bottom: 1px solid var(--line); } main { padding: 12px; } }
+</style>
+</head>
+<body>
+<div class="page">
+  <nav aria-label="Chats">
+    <h1>Harbor</h1>
+    <ul id="list"></ul>
+    <button id="new" class="primary" type="button">New chat</button>
+  </nav>
+  <main id="open"><p class="empty" id="empty" hidden>No open chats. Start one with New chat.</p></main>
+</div>
+<script>
+  const open = document.querySelector('#open');
+  const list = document.querySelector('#list');
+  const empty = document.querySelector('#empty');
+  let count = 0;
+
+  const make = (tag, props = {}, ...children) => {
+    const node = Object.assign(document.createElement(tag), props);
+    node.append(...children);
+    return node;
+  };
+
+  const message = ({ text, at, mine }) => make('p', { className: mine ? 'mine' : '' }, text, make('time', { textContent: at }));
+
+  const conversation = (chat) => {
+    const log = make('div', { className: 'log' }, ...chat.messages.map(message));
+    log.setAttribute('role', 'log');
+    log.setAttribute('aria-label', `Messages with ${chat.name}`);
+    const field = make('textarea', { id: `message-${chat.id}` });
+    const label = make('label', { htmlFor: field.id, textContent: `Message ${chat.name}` });
+    const picker = make('div', { className: 'emoji', hidden: true });
+    picker.setAttribute('role', 'group');
+    picker.setAttribute('aria-label', 'Emoji');
+    [['👍', 'Thumbs up'], ['🎉', 'Party'], ['🙏', 'Thanks'], ['😄', 'Smile']].forEach(([symbol, name]) => {
+      const pick = make('button', { type: 'button', textContent: symbol, onclick: () => { field.value += symbol; } });
+      pick.setAttribute('aria-label', name);
+      picker.append(pick);
+    });
+    picker.addEventListener('keydown', (event) => {
+      if (event.key !== 'Tab') return;
+      event.preventDefault();
+      const picks = [...picker.children];
+      const step = event.shiftKey ? -1 : 1;
+      picks[(picks.indexOf(document.activeElement) + step + picks.length) % picks.length].focus();
+    });
+    const emoji = make('button', { type: 'button', textContent: 'Emoji', onclick: () => { picker.hidden = false; picker.firstChild.focus(); } });
+    document.addEventListener('pointerdown', (event) => { if (!picker.contains(event.target)) picker.hidden = true; });
+    const send = make('button', { className: 'primary', textContent: 'Send' });
+    const form = make('form', {}, label, field, picker, make('div', { className: 'row' }, make('span', { className: 'hint', textContent: 'Replies usually arrive in a few minutes' }), emoji, send));
+    form.addEventListener('submit', (event) => {
+      event.preventDefault();
+      const text = field.value.trim();
+      if (!text) return field.focus();
+      const sent = { text, at: new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }), mine: true };
+      chat.messages.push(sent);
+      log.append(message(sent));
+      field.value = '';
+      field.focus();
+    });
+    return [log, form];
+  };
+
+  const add = (name, messages) => {
+    const chat = { id: ++count, name, messages };
+    const body = make('div', {}, ...conversation(chat));
+    const title = make('h2', { textContent: name });
+    const fold = make('button', { type: 'button', textContent: 'Collapse' });
+    fold.setAttribute('aria-expanded', 'true');
+    const setOpen = (isOpen) => {
+      if (isOpen === (fold.getAttribute('aria-expanded') === 'true')) return;
+      body.replaceChildren(...(isOpen ? conversation(chat) : []));
+      fold.textContent = isOpen ? 'Collapse' : 'Expand';
+      fold.setAttribute('aria-expanded', String(isOpen));
+    };
+    fold.onclick = () => setOpen(fold.textContent === 'Expand');
+    const focus = make('button', { type: 'button', textContent: 'Focus', onclick: () => {
+      setOpen(true);
+      panel.classList.add('current');
+      document.body.classList.add('solo');
+      body.querySelector('textarea').focus();
+    } });
+    const end = make('button', { type: 'button', className: 'end', textContent: '×', onclick: () => {
+      panel.remove();
+      entry.remove();
+      empty.hidden = Boolean(open.querySelector('.chat'));
+      document.querySelector('#new').focus();
+    } });
+    end.setAttribute('aria-label', `End chat with ${name}`);
+    const panel = make('section', { className: 'chat' }, make('header', {}, title, fold, focus, end), body);
+    panel.setAttribute('aria-label', name);
+    const entry = make('li', {}, make('button', { type: 'button', textContent: name, onclick: () => { setOpen(true); body.querySelector('textarea').focus(); } }));
+    open.append(panel);
+    list.append(entry);
+    empty.hidden = true;
+    return body;
+  };
+
+  document.querySelector('#new').onclick = () => add(`Chat ${count + 1}`, []).querySelector('textarea').focus();
+  add('Maya, Billing', [{ text: 'Hi, how can I help with your invoice?', at: '9:41 AM' }, { text: 'The March total looks too high.', at: '9:42 AM', mine: true }]);
+  add('Theo, Shipping', [{ text: 'Your parcel left the depot this morning.', at: '10:05 AM' }]);
+</script>
+</body>
+</html>

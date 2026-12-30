@@ -36,6 +36,9 @@ agent-team brigade (`agents/`, used by `/agent-team`; the session running it is 
 - `scout` (Haiku): read-only `file:line` lookups.
 - `prover` (Sonnet, Opus for risky changes): black-box proof of the change after the verifier passes; also run by `prove-it` and `implement` step 9.6. Works in a temporary home folder, never runs the installed app or network tools, and after 60 minutes reports what is proven and what isn't; an unattended run with unproven criteria ends needing you.
 
+`design-loop`:
+- `design-critic` (Opus; read-only): uses a rendered design with pointer and keyboard, measures accessibility, checks it against the taste brief and, with Fit on, the existing look, and scores each axis with evidence. Never told the target grade or earlier scores. A new one confirms the result. Check it against a page with planted flaws: [`evals/design-critic`](../evals/design-critic/answer-key.md).
+
 ## Hooks and guards
 
 Every guard has a switch, machine-wide and live from the next tool call: `/sdlc-kit:guards` shows them, `/sdlc-kit:guards off push rebase`, `on review`, `off all`, `relaxed`, `strict` and `reset` change them (or run `skills/guards/guards.sh` from a terminal). By default only the merge gate blocks an attended session: `asks` and `review` are on, and `merge`, `pr`, `push`, `rebase`, `files` and `rules` only act while an unattended run is armed. A run can't switch its own guards off. [What each one blocks](../skills/guards/SKILL.md).
@@ -137,6 +140,7 @@ Invoke skills directly with `/sdlc`, `/review`, `/check-pr`, and so on. Repo Bas
 - Grafana MCP (for `release`'s prod watch; without it `release` stops at CI)
 - Optional for `daily-triage`: the Sous app's `sous` CLI (on PATH or in `Sous.app`); without it, `daily-triage` ranks from `gh` (assigned issues), factory-mode runs, sessions and planning files
 - `python3` (`sdlc` factory mode serves its dashboard on `127.0.0.1:7433` with `python3 -m http.server` and opens it with `open` on macOS, `xdg-open` on Linux; `taste-test` runs its audit tool with it, standard library only). The shell scripts and tests run on macOS and Linux; Codex factory workers need macOS for the approval dialog
+- Playwright MCP (for `design-loop`'s critic; without a browser it grades nothing and says so)
 - Run from inside the target repo; `sdlc` preflight (`skills/sdlc/preflight.sh`) checks auth, warns on `defaultMode: plan`, and lists the repo's Bash `ask`/`deny` rules
 
 ## Trackers
@@ -252,6 +256,7 @@ Every skill has at least one routing eval; `behavior` cases check what a skill d
 | `review` | `review-my-diff`, `review-pr` | 100% (`review-pr` was 6 of 11 before 0.24.0's sharper trigger; 5 of 5 since) |
 | `sdlc` | `ticket-to-pr` | 100% |
 | `taste-test` | `audit-user-journey` | 100% (3 runs, 0.30.0) |
+| `design-loop` | `grade-my-design`; `audit-user-journey` also checks it does not fire on a UX audit | new case not yet run |
 | `sdlc` factory mode (typed-only) | `factory-never-auto` (must not fire, must still answer), `tell-factory-run` (a message in plain words reaches a run) | 100% |
 | `sdlc pick` (typed-only) | `pick-never-auto` (must not fire, must still answer) | 100% (3 runs) |
 | `sdlc` chain mode (typed-only) | `chain-never-auto` (must not fire, must still answer) | 100% |
