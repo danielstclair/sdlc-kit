@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Research a problem, decide what to work on, or audit an app as a user.">
+  <meta name="description" content="Research a problem, decide what to work on, audit an app as a user, or improve a design.">
   <title>Exploration &amp; triage · sdlc-kit</title>
   <link rel="stylesheet" href="guide.css">
 </head>
@@ -41,10 +41,10 @@
       <div class="intro">
         <p class="eyebrow">Documentation / Exploration &amp; triage</p>
         <h1>Exploration &amp; triage</h1>
-        <p class="lede">Research a problem, decide what to work on, or audit an app as a user.</p>
+        <p class="lede">Research a problem, decide what to work on, audit an app as a user, or improve a design.</p>
       </div>
       <p class="syntax">Examples use short commands. <a href="./#install">See how to invoke skills in your client.</a></p>
-      <nav class="jumps" aria-label="Skills on this page"><a href="#agent-team">/agent-team</a> <a href="#daily-triage">/daily-triage</a> <a href="#taste-test">/taste-test</a></nav>
+      <nav class="jumps" aria-label="Skills on this page"><a href="#agent-team">/agent-team</a> <a href="#daily-triage">/daily-triage</a> <a href="#taste-test">/taste-test</a> <a href="#design-loop">/design-loop</a></nav>
       <section aria-labelledby="agent-team">
         <h2 id="agent-team"><code>/agent-team</code></h2>
         <p>Coordinate specialists on a spike or a task that does not need a ticket or PR.</p>
@@ -84,6 +84,23 @@
           </tbody>
         </table>
         <p class="source-link"><a href="https://github.com/danielstclair/sdlc-kit/blob/main/skills/taste-test/SKILL.md">Full taste-test reference ↗</a></p>
+      </section>
+      <section aria-labelledby="design-loop">
+        <h2 id="design-loop"><code>/design-loop</code></h2>
+        <p>Improve a design until every axis passes. It asks for your reaction once, if you haven't given it, then runs on its own and posts progress.</p>
+        <table data-skill="design-loop">
+          <caption>/design-loop interface</caption>
+          <thead><tr><th scope="col">Input</th><th scope="col">Behavior</th></tr></thead>
+          <tbody>
+            <tr><th scope="row"><code>/design-loop &lt;artifact | file | URL&gt;</code></th><td>Critique the rendered design, fix it, and grade it again. A URL needs its source in this checkout.</td></tr>
+            <tr><th scope="row"><code>"reaction"</code></th><td>What works, what doesn't and how it should feel, in your words. Answers you gave the agent that made the design are reused.</td></tr>
+            <tr><th scope="row"><code>--min 9</code></th><td>The grade every axis must reach.</td></tr>
+            <tr><th scope="row"><code>--rounds 3</code></th><td>The most rounds of fixes. It also stops after two rounds without progress.</td></tr>
+          </tbody>
+        </table>
+        <p>Fit turns on by itself when the design belongs to something that exists, such as a design system or sibling screens, and checks that it looks like it belongs. Say you want a fresh look to leave it off.</p>
+        <p>A shared artifact is published only when you approve it. A 9 is a critic agent's grade, not proof that people love it.</p>
+        <p class="source-link"><a href="https://github.com/danielstclair/sdlc-kit/blob/main/skills/design-loop/SKILL.md">Full design-loop reference ↗</a></p>
       </section>
     </main>
   </div>
