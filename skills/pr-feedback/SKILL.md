@@ -127,7 +127,8 @@ Spawn a subagent (`subagent_type: "general-purpose"`, `model: "opus"`, descripti
   > 1. Is the claim factually true — does the bug/issue actually exist here?
   > 2. Is it stale — already fixed, or pointing at lines that have since changed?
   > 3. Does following it conflict with `CLAUDE.md`, repo conventions, or the ticket's intent? Is it scope creep (grep to confirm a "do it properly" target is actually used)?
-  > 4. Bug claims: when cheap, write a focused failing test that reproduces it and run it. Leave the test file in place and report its path. Do not change production code.
+  > 4. A person's design request on a screen this PR changes is `valid`, even where it changes the look, labels or layout the PR shipped: it is part of the spec. It contradicts an acceptance criterion → `needs-human`.
+  > 5. Bug claims: when cheap, write a focused failing test that reproduces it and run it. Leave the test file in place and report its path. Do not change production code.
   >
   > Return per item:
   > - **id**, **file:line**, **author**

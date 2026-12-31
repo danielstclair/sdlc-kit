@@ -25,7 +25,7 @@ Stop and surface the problem whenever a precondition fails.
 
 `git -C <DIR> fetch origin`. If `git -C <DIR> rev-list --count HEAD..origin/<base>` > 0: `git -C <DIR> merge --no-edit origin/<base>`. Never rebase, so a pushed branch never needs a force-push. Conflicts → for each file in `git -C <DIR> diff --name-only --diff-filter=U`, read both sides' intent (`git -C <DIR> log --oneline origin/<base> -- <file>`), keep both where compatible, else take upstream and reapply the branch's intent on top; never invent behavior. `git -C <DIR> diff --check` clean → `git -C <DIR> add <files>` and `git -C <DIR> commit --no-edit`. A conflict where both sides change one behavior incompatibly → `git -C <DIR> merge --abort`, stop and ask.
 
-After syncing, when there is a ticket key: `bash ${CLAUDE_PLUGIN_ROOT}/skills/sdlc/patch-id.sh <DIR> <base> check <KEY>`. `changed` (conflict resolution or later commits altered the branch's own diff) → re-run `implement` step 9.5 on it, however small the change looks (no judgment call on triviality; `refresh` is only for the kit's own fix commits and refuses until this `record`), commit any fixes it applies (`[<KEY>] address self-review findings`, body per its step 4), and record the new id (its step 5). `same` or `none` → the self-review verdict stands.
+After syncing, when there is a ticket key: `bash ${CLAUDE_PLUGIN_ROOT}/skills/sdlc/patch-id.sh <DIR> <base> check <KEY>`. `changed` (conflict resolution or later commits altered the branch's own diff) → re-run `implement` step 8.5 on it, however small the change looks (no judgment call on triviality; `refresh` is only for the kit's own fix commits and refuses until this `record`), commit any fixes it applies (`[<KEY>] address self-review findings`, body per its step 4), and record the new id (its step 5). `same` or `none` → the self-review verdict stands.
 
 ### 3. Local checks
 
@@ -44,7 +44,7 @@ Print the resolved commands (`<test> · <lint> · <typecheck>`) and run all thre
 git diff origin/<base>...HEAD --diff-filter=AM -- . | grep -E '^\+\+\+ b/.*(test|spec|Test)|^\+.*\bT<n>\b'
 ```
 
-A `T<n>` hit must follow a `+++ b/<test file>` header. No match → red, with diagnosis "T<n> (AC<m>) has no test". Manual `T#`s are not traced; list them in the PR body under **Manual checks**.
+A `T<n>` hit must follow a `+++ b/<test file>` header. No match → red, with diagnosis "T<n> (AC<m>) has no test". A `T#` with a `Visual: T<n> — <screenshot>` line in the branch's commit bodies (`git -C <DIR> log origin/<base>..HEAD --format=%B`) is proven by that screenshot and needs no test. Manual `T#`s are not traced; list them in the PR body under **Manual checks**.
 
 Done when every command and the trace has run (or been reused) and its result is recorded.
 
@@ -55,7 +55,7 @@ Any command or the trace red → diagnose each failure to a root cause (file:lin
 ### 4b. Self-review
 
 One review per diff. With a ticket key, `bash ${CLAUDE_PLUGIN_ROOT}/skills/sdlc/patch-id.sh <DIR> <base> check <KEY> reviewed`:
-- `same` and `git -C <DIR> status --porcelain -- ':(top,exclude).sdlc'` is empty → `implement` step 9.5 reviewed this exact diff on the axes of `review standard` and found nothing to fix (`implement` records this id only then, and no `refresh` moves it): its review stands, with no findings open, and no review runs here. The script's answer decides, never your memory of the session.
+- `same` and `git -C <DIR> status --porcelain -- ':(top,exclude).sdlc'` is empty → `implement` step 8.5 reviewed this exact diff on the axes of `review standard` and found nothing to fix (`implement` records this id only then, and no `refresh` moves it): its review stands, with no findings open, and no review runs here. The script's answer decides, never your memory of the session.
 - Otherwise (`none`, `changed`, uncommitted changes, or no ticket key) → load `sdlc-kit:review` (Skill tool) with `standard` against `<DIR>`'s branch (no target, so it diffs from the merge-base, uncommitted changes included). Run its commands with `git -C <DIR>`. Done when its `REVIEW:` line prints.
 
 Step 6.6 records either one for `release`.
@@ -72,11 +72,12 @@ Ticket key only; runs after every fix, so the PR's Proof section covers what shi
 ### 5. PR preview
 
 All green and reviewed → show in one message:
-- Self-review findings from step 4b (or "self-review clean"; a reused review: "reviewed in `implement` 9.5, clean").
+- Self-review findings from step 4b (or "self-review clean"; a reused review: "reviewed in `implement` 8.5, clean").
 - Commit message for uncommitted changes (only if `git status --porcelain -- ':(top,exclude).sdlc'` is non-empty; file tickets under `.sdlc/` are never committed), per the `commit-messages` skill.
 - PR title: `[KEY] <summary>` (no key → plain summary).
 - PR body: fill the repo's `.github/PULL_REQUEST_TEMPLATE*` (if any) using the `pr` step per [`builtin.md`](../implement/builtin.md) (configured skill, else `mattpocock-skills:pr` when it is in the session's skill list, else the builtin PR body); link the ticket when a key exists (tracker per `bash ${CLAUDE_PLUGIN_ROOT}/skills/sdlc/tracker.sh <DIR> <KEY>`): Jira `<site>/browse/<KEY>`, the site from the ticket URL, the Atlassian MCP's `getAccessibleAtlassianResources` or `acli jira auth status`; Linear the issue's `url` from `get_issue`; GitHub (`GH-<n>`) a `Closes #<n>` line, no URL; Sous the bare `<KEY>` (naming it links the PR in Sous), no URL; file (`LOCAL-<n>`) the bare `<KEY>`, no URL, since the ticket file is local.
 - PR body **Proof** section, from the latest `PROVE-IT:` verdict in this session or the newest run folder in the evidence dir (its `strategy.md` and `commands.log`): the commit it covers (`git -C <DIR> rev-parse --short HEAD` when it ran), strategy and its source, the commands run, pass / fail / skipped / unproven per AC (a partial proof opens the section with `Partial:` and the unproven ACs), and the evidence itself, laid out as prove-it step 8.1 says with `{{EVIDENCE}}` placeholders (visual states side by side as base, branch and diff), plus the list of files step 6.2 will upload. Nothing is pushed before the gate. Later fix commits (check-pr, pr-feedback) don't re-prove; the named commit tells reviewers what was proved. No proof ran → one line saying so and why.
+- `Visual:` and `Leftover:` lines from the branch's commit bodies: a **Visual checks** and a **Known leftovers** list in the PR body (none → no section).
 - Base branch.
 
 Chained = `implement` step 10 committed this branch in this session (its plan approval covers the PR). Chained → print the preview, open the PR as a **draft** in step 6.4, and say in the summary that `gh pr ready <N>` publishes it. Otherwise wait for one confirmation (AskUserQuestion: "Open this PR?" yes / edit / cancel). Edits requested → revise and re-show.
@@ -90,7 +91,7 @@ Chained = `implement` step 10 committed this branch in this session (its plan ap
 3. `gh pr list --repo <org/name> --head <branch> --state open --json url --jq '.[0].url'`. A URL → that PR already exists (an earlier run of this ticket): capture it and skip to step 7.
 4. `gh pr create --repo <org/name> --head <branch> --base <base> [--draft when chained] --title "<title>" --body-file - <<'EOF'` with the body on stdin (no temp file: `.git/` and `.claude/` writes are refused as sensitive), as its own Bash call. Capture the PR URL.
 5. With a `KEY` whose tracker (`tracker.sh <DIR> <KEY>`) is `sous`: `mcp__sous__link_pull_request` (`task: <KEY>`, `pr: <url>`). Bookkeeping: a failure is a note, not a stop.
-6. Record the step 4b review on the PR (a reused `implement` 9.5 review too, with `[]`), so `release` needs no review of its own, with the high findings still open after 4b's fixes: `bash ${CLAUDE_PLUGIN_ROOT}/skills/review/reviewed.sh mark <org/name> <N> standard <headRefOid> <merge base sha> - <<'EOF'` with those findings as one JSON array on stdin (`[{"file":"","line":0,"issue":""}]`, `[]` when none), then `EOF` (`headRefOid` from `gh pr view <N> --repo <org/name> --json headRefOid`; merge base from `gh api repos/<org/name>/compare/<base>...<headRefOid> --jq .merge_base_commit.sha`).
+6. Record the step 4b review on the PR (a reused `implement` 8.5 review too, with `[]`), so `release` needs no review of its own, with the high findings still open after 4b's fixes: `bash ${CLAUDE_PLUGIN_ROOT}/skills/review/reviewed.sh mark <org/name> <N> standard <headRefOid> <merge base sha> - <<'EOF'` with those findings as one JSON array on stdin (`[{"file":"","line":0,"issue":""}]`, `[]` when none), then `EOF` (`headRefOid` from `gh pr view <N> --repo <org/name> --json headRefOid`; merge base from `gh api repos/<org/name>/compare/<base>...<headRefOid> --jq .merge_base_commit.sha`).
 7. Medium and low findings left from step 4b never hold the release, and only the ones worth doing become tickets: spawn a fresh `sdlc-kit:verifier` (description `follow-ups <N>`) with `mode: follow-ups`, the PR URL, `<DIR>` and those findings, and pipe its final message into `bash ${CLAUDE_PLUGIN_ROOT}/skills/deliver/follow-ups.sh file <org/name> <N> --board <DIR>` (`<<'EOF'` … `EOF`). It opens one small issue per finding worth doing, puts it on the repo's project board when there is one, and comments the rest on the PR. `tracker.sh` names a tracker other than `github` → `--print` in place of `--board <DIR>`, and create the printed tickets there, with the labels it prints (a label the tracker refuses → without it); add `--follow-up` as well when this PR's own ticket carries `review-follow-up` or says `Raised in #<n>.` under Context. None left → skip. Bookkeeping: a failure or a guard's denial is a note, not a stop.
 
 ### 7. Watch CI
@@ -107,7 +108,7 @@ Unattended = inside an [unattended run](../sdlc/autonomous.md#unattended-runs) p
 - Step 2: resolve a conflict as written, then test and review the result: never reuse an earlier test run or skip the `changed` re-review. Both sides changed one behavior in ways that can't both hold, or you can't tell → `git -C <DIR> merge --abort` and hard stop naming the files and the two behaviors.
 - Step 3: use the resolved commands, no question.
 - Step 4: run `implement` fix mode with the diagnosis, no question; after `sdlc`'s `MAX_FIX_ATTEMPTS` red restarts → hard stop.
-- Step 4b: a `high`-severity finding runs `implement` fix mode with it, no question; it counts toward the same `MAX_FIX_ATTEMPTS`.
+- Step 4b: a `high`-severity finding runs `implement` fix mode with it, no question; it counts toward the same `MAX_FIX_ATTEMPTS`. In a `/sdlc chain` run, so does everything else under its [fix bar](../sdlc/chain.md#fix-bar), all in one batch.
 - Step 5: resolve the `pr` skill per [`builtin.md`](../implement/builtin.md) with no question (a missing named skill falls back to the builtin), print the preview, continue without waiting.
 - Step 6: push plainly, never force. Never `--draft`: an unattended PR opens ready. Right after `gh pr create` (or finding the existing PR): `bash ${CLAUDE_PLUGIN_ROOT}/skills/sdlc/stage.sh pr-open <KEY>`.
 - Step 7: the hook stays silent; invoke `/check-pr <url>`.

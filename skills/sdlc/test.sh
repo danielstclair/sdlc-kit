@@ -804,7 +804,7 @@ must equal its `headRefName`
 merge-base --is-ancestor <headRefOid> HEAD
 without `origin/`
 No plan gate
-Step 8 per item
+Step 8, all items as one [batch]
 `deliver` step 3's local checks (test + lint + typecheck)
 add to this branch's own fragment and never edit the changelog itself
 `[KEY] address PR review feedback`
@@ -855,7 +855,7 @@ Step 6: use the resolved test command
 Step 8.3: a test that contradicts its AC → hard stop (ticket ambiguous)
 Step 8 testless: manual-only ACs go under Manual checks
 Any other AC with no possible automated test → hard stop
-Step 9.5: a configured `skills.review` skill asks nothing and returns its findings as `file:line — problem — fix — evidence`
+Step 8.5: a configured `skills.review` skill asks nothing and returns its findings as `file:line — problem — fix — evidence`
 no configured skill → the three reviewers
 Step 9.6: prove-it runs under its own `## Unattended` section; a second `pass: false` → hard stop with the findings and evidence dir
 Step 10: commit, then return to the calling run
@@ -865,6 +865,28 @@ for m in fix review worktree unattended; do
   check "modes/$m.md keeps the $m section text" 'phrases_in $PLUGIN/skills/implement/modes/'"$m"'.md $T/fx.'"$m"
 done
 check "modes/unattended.md links the shared unattended-run definition" 'grep -qE "sdlc/(SKILL|autonomous)\.md#unattended-runs" $PLUGIN/skills/implement/modes/unattended.md'
+
+echo "# two passes"
+PA="$PLUGIN/skills/implement/passes.md"
+heading_line() { grep -nF "### $1. " "$IM" | head -1 | cut -d: -f1; }
+check "implement inspects before the full suite and proves last" '[ "$(heading_line 8)" -lt "$(heading_line 8.5)" ] && [ "$(heading_line 8.5)" -lt "$(heading_line 9)" ] && [ "$(heading_line 9)" -lt "$(heading_line 9.6)" ]'
+check "nothing points at the old self-review step number" '! grep -rnF "9.5" $PLUGIN/skills $PLUGIN/agents $PLUGIN/.claude-plugin/agents $PLUGIN/README.md --include="*.md"'
+cat > "$T/fx.passes" <<'EOF'
+its one-slice-at-a-time rule and its ban on writing all tests first don't apply here
+so they never start the inspectors of step 8.5
+What an agent would prefer is never spec
+the mockup decides how it looks, the AC what it does
+A red test, a failed typecheck, a failed proof, or an open Correctness or Spec finding is never a leftover
+start at step 8.5
+EOF
+check "passes.md keeps the rules an agent trips over" 'phrases_in $PA $T/fx.passes'
+check "implement, a resume and step 10 agree on the checkpoint line" '[ "$(grep -c "Checkpoint: pass 1" $IM)" = 2 ] && grep -qF "Checkpoint: pass 1" $PA'
+check "the AC trace accepts the Visual line passes.md defines" 'grep -qF "Visual: T<n> — <screenshot" $PA && sed -n "/^### 3[.]/,/^### 4[.]/p" $PLUGIN/skills/deliver/SKILL.md | grep -qF "Visual: T<n> — <screenshot"'
+for m in fix review; do
+  check "$m mode batches and skips the inspectors" 'grep -F "passes.md#batches" $PLUGIN/skills/implement/modes/'"$m"'.md | grep -qF "without step 8.5"'
+done
+check "chain fixes medium findings and low ones that change a file" 'sed -n "/^### Fix bar/,/^[*][*]Failure/p" $PLUGIN/skills/sdlc/chain.md > $T/fixbar && grep -qF "**High and medium:** always fixed" $T/fixbar && grep -F "**Low:** fixed when it affects the code or the documentation" $T/fixbar | grep -qF "changes a file in the repo"'
+check "review, deliver and implement defer to the chain fix bar" '[ -z "$(cd $PLUGIN/skills && grep -LF "chain.md#fix-bar" review/SKILL.md deliver/SKILL.md implement/passes.md)" ]'
 
 echo "# s-tier layout: chain-never-auto eval"
 EV="$PLUGIN/evals"

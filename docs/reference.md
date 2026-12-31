@@ -164,7 +164,9 @@ Repos that already use Jira keep working when `acli` is signed in; a repo with n
 
 1. `skills.<step>` in the [sdlc config](#sdlc-config): a skill name, or `builtin` for the kit's own short instructions in [`skills/implement/builtin.md`](../skills/implement/builtin.md). A named skill that is not in the session falls back to the builtin.
 2. Otherwise the default, when it is in the session's skill list: `plan` → `superpowers:writing-plans`, `tdd` → `mattpocock-skills:tdd`, `pr` → `mattpocock-skills:pr`.
-3. Otherwise the builtin. `review` has no default skill: absent means the kit's own two-reviewer pass.
+3. Otherwise the builtin. `review` has no default skill: absent means the kit's own three-reviewer pass.
+
+The order of work is the kit's own either way ([`passes.md`](../skills/implement/passes.md)): a TDD skill adds advice on good tests, not its loop.
 
 ```json
 { "skills": { "plan": "builtin", "tdd": "mattpocock-skills:tdd", "pr": "my-pr-skill", "review": "builtin" } }

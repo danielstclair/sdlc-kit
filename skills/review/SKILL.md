@@ -117,7 +117,7 @@ Show the reported findings as a numbered table (`# │ axis │ file:line │ se
 
 ## Unattended
 
-Unattended = inside an [unattended run](../sdlc/autonomous.md#unattended-runs) past its gate or `SDLC_UNATTENDED=1`. Step 7 prints the table and applies the defaults without waiting.
+Unattended = inside an [unattended run](../sdlc/autonomous.md#unattended-runs) past its gate or `SDLC_UNATTENDED=1`. Step 7 prints the table and applies the defaults without waiting; in a `/sdlc chain` run the defaults are its [fix bar](../sdlc/chain.md#fix-bar).
 
 ## Report line
 
