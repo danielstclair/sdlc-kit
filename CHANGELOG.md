@@ -4,6 +4,46 @@ All notable changes to sdlc-kit. Format follows [Keep a Changelog](https://keepa
 
 ## Unreleased
 
+## 0.37.0 - 2026-12-31
+
+### Added
+- `design-loop`: critiques an artifact, page or local UI and improves it until every axis is 9 or above. It reuses the reactions you already gave, asks once for the rest with options drawn from the design, then runs without you and posts progress. Accessibility and exits are pass/fail, and so is Fit, an optional check that the design belongs with your existing design system or screens; everything else is judged against your taste.
+- `design-critic` agent: uses the rendered design and grades it with evidence. `evals/design-critic` holds a page with planted flaws to test it on.
+
+### Changed
+- The Codex and Antigravity plugin descriptions list every skill, the Claude one adds `commit-messages`, and the Codex one names local markdown tickets.
+- The run guards and the merge gate match a command's parsed words, not its text: a merge, push, rebase or PR create named only inside a quoted message, an `echo` or a `grep` pattern is no longer denied.
+- During a run, a Bash command that leaves the repo with `cd <dir with no run> && …` is checked against the run of the session's working directory.
+- During a run, each command on a Bash line is judged against its own directory: its `-C <dir>` (or other dir flag) when it has one, otherwise every `cd`/`pushd` target on the line and the session's working directory. Only a line that starts with a plain `cd <repo> &&` (or `;`, or a newline) leaves the working directory out. A push that is denied only because the line moves between directories is sent back as "not a hard stop", with the `git -C <worktree> push` form to run on its own.
+- The merge gate looks a bare `gh pr merge <N>` up in the directory `gh` runs in, and denies it, asking for `--repo`, when the line could run it in more than one repo.
+- During a run, a line whose merges, pushes, rebases or PR creates act on more than one run is sent back as "not a hard stop", to be split into one Bash call per run. Other commands on the line do not count. A repo rule uses the settings and log of the run whose repo it belongs to.
+- The `asks` and `review` guards are on by default: in every session a PR merge is denied while a recorded ask is unmet, or, into the default or a protected branch, without a review of the current change. `/sdlc-kit:guards off asks review` switches them off; a guard you had already switched off stays off.
+- The factory asks for a review when the `review` guard holds a merge for want of one, instead of waiting for someone to notice.
+- `land` is now a mode of `release`: type `/sdlc-kit:release --until-clean [PR…]`. It does what `/sdlc-kit:land` did: reviews and fixes each PR until a round finds nothing medium or higher, then merges them in stack order, asking nothing between your request and the report. Unfinished runs carry over.
+- `sdlc` loads less per run: the guard, tracker, resume, epic and less common asks rules moved into side files it reads only when they apply.
+- Factory mode loads less per turn: the tick, messages, state, Codex notes, batch gate steps and the description of what the switched-on factory does by itself moved out of `factory.md` into files under `skills/sdlc/factory/`, read only when they apply.
+- `implement`, `deliver` and `check-pr`'s CI fixes follow the repo's own verification rules: the full suite is what the repo asks for on a change, a suite it says to hold off on never runs locally, and a feature's end-to-end test runs alone where the repo wants that.
+- One review per diff: `implement`'s self-review now has a Correctness reviewer beside Spec and Standards, all on Opus, and `deliver` reuses it in place of `review standard` when that review found nothing to fix, `patch-id.sh check` says the diff is still the same, whitespace included, and nothing is uncommitted. A review that led to a fix, a changed diff, a branch `implement` never reviewed, or a configured `skills.review` skill is reviewed by `deliver` as before.
+
+### Fixed
+- The run guards and the merge gate no longer miss `gh -R <repo> pr merge`, `gh pr --repo <repo> merge`, tabs or a line continuation between words, a quoted `gh`, a git alias given with `-c alias.<name>=…`, a quoted refspec such as `'HEAD:main'`, or a combined short flag such as `-uf`.
+- A run can no longer write, move or remove the guard switches (`$SDLC_KIT_HOME/guards`) or its markers in `/tmp/sdlc-guard` from Bash (`rm`, `mv`, `cp`, `tee`, `truncate`, `sed -i`, a redirect, `find -delete`); the kit's own scripts (`run.sh finish`, `away.sh off`, `guards.sh on`) still do.
+- A run can no longer get a push or rebase from a base branch past the guard by naming another repo first (`git -C <other repo> status; git push`, `(cd <other repo> && ls); git push`), nor skip the guard from a directory with no run by doing the same before a command in a run's worktree.
+- A command on a later line of a quoted or `$'…'` script (`bash -c $'# note\ngh pr merge 12'`) is no longer hidden by a comment on an earlier line.
+- The guard switches and run markers are also protected behind `//`, `/./`, a trailing `/.` and `name/../` in the path.
+- A script handed to a shell as `bash -ce '…'`, `bash -c -- '…'`, a here-string (`bash <<< '…'`), an `echo … | bash` pipe or a `trap`, and a `$(…)` on a line of an unquoted heredoc, are read as commands again.
+- A run can no longer change the guard switches or its markers with the Write or Edit tool.
+- An edit is judged against the run of the edited file's worktree again, not the session's working directory.
+- A repo's own Bash rules apply only to the commands that run in that repo, so `rm x; git -C <other repo> status` is no longer stopped by the other repo's rule.
+- The asks hold of a switched-on factory run sees a push made through `-c alias.<name>=push`, and an alias that shadows a git command (`-c alias.push=status push`) no longer hides the real one.
+- The merge gate checks an API merge whose path is quoted (`gh api -X PUT "repos/<owner>/<repo>/pulls/<N>/merge"`) and reads an attached `-R<owner/repo>`.
+- Reading a file after `cd` into the guard or kit directory with `2>/dev/null` on the line is no longer denied as tampering.
+- The `sdlc` and `commit-messages` descriptions no longer contain `<…>` placeholders, which the claude.ai plugin upload rejects as XML tags.
+
+### Removed
+- The `land` skill. Use `release --until-clean`.
+- The deprecated `stc-mode` alias. Use `/sdlc chain <task>`.
+
 ## 0.36.0 - 2026-12-25
 
 ### Added
