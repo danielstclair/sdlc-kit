@@ -91,7 +91,7 @@ Match existing code conventions in the repo (naming, structure, idioms of the su
 
 ### 9. Regression
 
-Run the **full** test suite. Start it with `bash ${CLAUDE_PLUGIN_ROOT}/skills/deliver/full-run.sh run <DIR> "<test>"`, as in [`deliver`](../deliver/SKILL.md#3-local-checks) step 3. Fix any regressions until green. Do not proceed to commit with a red suite. Record the commit/tree it ran green on; `deliver` step 3 reuses that result.
+Run the **full** test suite, meaning every suite the repo's own rules ask for on a change ([`test-command.md`](test-command.md)), plus the feature's own end-to-end test when the repo wants one. Start it with `bash ${CLAUDE_PLUGIN_ROOT}/skills/deliver/full-run.sh run <DIR> "<test>"`, as in [`deliver`](../deliver/SKILL.md#3-local-checks) step 3. Fix any regressions until green. Do not proceed to commit with a red suite. Record the commit/tree it ran green on; `deliver` step 3 reuses that result.
 
 ### 9.5. Self-review
 

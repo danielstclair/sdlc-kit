@@ -33,7 +33,8 @@ Also run by `implement` review mode before it commits.
 
 Resolve three commands — **test**, **lint**, **typecheck**:
 1. Reuse the commands `implement` step 6 resolved in this session; otherwise resolve them the same way, per [`implement/test-command.md`](../implement/test-command.md) (one `detect-commands.sh` call).
-2. Lint or typecheck still `null` → skip that check and say so.
+2. The repo's rules say what a change must pass and what to leave out ([`test-command.md`](../implement/test-command.md)); a suite they hold back is not a missing check. Say which one was left out, and by which line.
+3. Lint or typecheck still `null` → skip that check and say so.
 
 Print the resolved commands (`<test> · <lint> · <typecheck>`) and run all three. Run **test** as `bash ${CLAUDE_PLUGIN_ROOT}/skills/deliver/full-run.sh run <DIR> "<test>"`, in the background when it may take over ten minutes: one full run at a time on this machine, so it may wait for its turn first. Exit 75 = the turn never came and nothing ran: not a red check, run it again. Ask (AskUserQuestion: "Local checks?") only when no test command resolves. Exception: when `implement` step 9 ran the full test suite green in this session and no file changed since, reuse that result instead of rerunning **test**.
 
