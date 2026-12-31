@@ -100,7 +100,7 @@ Stop, run `bash ${CLAUDE_PLUGIN_ROOT}/skills/sdlc/stage.sh failed <KEY>`, run ph
 - A guard hook denial, or any other denied tool call (see Command rules)
 - Repo named in the ticket's Pointers is a different repo from this one. Compare IDs, not names, so renames pass: `gh api repos/<pointer repo> --jq .node_id` ≠ `gh api repos/<org/name of REPO> --jq .node_id` (`git -C <REPO> remote get-url origin` gives the name)
 - Baseline suite red (`implement` 7)
-- An AC with no possible automated test (`implement` 8's testless block; one only about appearance passes on a screenshot)
+- An AC with no possible automated test (`implement` 8's testless block; one only about [appearance](../implement/passes.md#mockup-check) passes on a screenshot)
 - Ticket ambiguous or contradicted by the code
 - Factory run on a ticket labelled `ready-for-human` (phase 1)
 - Merge conflict with base where both changes can't stand (`deliver` 2, `check-pr` autonomous sync)

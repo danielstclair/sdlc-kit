@@ -12,6 +12,7 @@ Read from [`../factory.md`](../factory.md) **State** only when you need what a p
 | `state.json` | everything above in one file; the dashboard reads it |
 | `history.jsonl` | tickets archived by `clear`, or automatically once `ready` (and neither in a merge queue nor being released), `done` or `cancelled` for more than `SDLC_FACTORY_CLEAR_AFTER` seconds (default 86400, one day); `needs-you` and `failed` runs stay queued for `retry` |
 | `repos.json` | `{"org/name": "/abs/path"}` cache for repo resolution |
+| `chain/<KEY>` | `/sdlc chain` handed this ticket over: `run.sh fix-bar <KEY>` prints `chain`, and its cook keeps to that fix bar. Queueing the key again clears it |
 | `max`, `lock`, `dashboard.url`, `dashboard.pid` | throttle, claim lock, live dashboard |
 | `messages.jsonl`, `inbox/<KEY\|chef>/` | every message both ways; those not answered yet (`.new` until a chef has read them) |
 | `intents.jsonl`, `release/<KEY>` | what each message meant for which run, with the words it rests on; the release announced for a run and when it is due |

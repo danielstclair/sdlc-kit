@@ -14,7 +14,7 @@ Slug: kebab-case summary of the task, at most 40 chars.
 
 Read [`routing.md`](chain/routing.md). Only its rows are callable, plus a skill from another plugin that the task names explicitly. Decide in this order and stop at the first match. A list of bugs with no ticket is always a chain, never a handoff.
 
-**Handoffs** run before any gate of chain's own, because each target has its own gate. Log the handoff with `bash $RUN log <slug> 1 <skill> handoff session handoff`, invoke the skill with the Skill tool, and let it run to the end. chain ends there: no Arm, no Finish. Tell `sdlc` (1) that the run came from chain, so its `deliver` and `implement` keep to the [fix bar](#fix-bar).
+**Handoffs** run before any gate of chain's own, because each target has its own gate. Log the handoff with `bash $RUN log <slug> 1 <skill> handoff session handoff`, invoke the skill with the Skill tool, and let it run to the end. chain ends there: no Arm, no Finish. The [fix bar](#fix-bar) goes along: tell `sdlc` (1) that the run came from chain; in factory mode (2), run `bash ${CLAUDE_PLUGIN_ROOT}/skills/sdlc/factory/run.sh fix-bar chain <KEY>…` with every key right after its enqueue step, so each cook finds it, in a later session too.
 1. One ticket, or a description of one feature, to a PR → `sdlc` with the key or description (its single-ticket run, [`SKILL.md`](SKILL.md)).
 2. Two or more tickets to PRs → `sdlc` with every key: Read [`factory.md`](factory.md) with them as items. Factory's gate phase approves each ticket.
 3. Exploratory or ticketless work that needs a tester and a verifier (a new feature with no ticket, a research question) → `agent-team` with the task, plus `--away` when the user said they'll be away.
@@ -72,7 +72,7 @@ After each step, log it: `bash $RUN log <slug> <n> <skill> <mode> <model> <outco
 
 Work goes the way of [`passes.md`](../implement/passes.md): make it work, then make it good. Steps that find problems run before the step that fixes them, and one fix step takes all their findings as one batch.
 
-A chain run fixes more than the siblings do by default. Of the findings that survive verification, inside the approved scope:
+A chain run, and an `sdlc` run or cook that chain handed its work to, fixes more than the siblings do by default. Of the findings that survive verification, inside the approved scope:
 - **High and medium:** always fixed, whatever the confidence.
 - **Low:** fixed when it affects the code or the documentation, meaning the fix changes a file in the repo (code, tests, config, docs, comments). Any other low finding, such as a remark, a question or an idea for later, is only reported.
 

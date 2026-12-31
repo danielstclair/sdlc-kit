@@ -19,7 +19,7 @@ Never use `EnterWorktree` (inside a subagent it refuses, or targets the parent s
 - Branch `<KEY>` exists → `git -C <MAIN> worktree add <WT> <KEY>`.
 - Otherwise → `git -C <MAIN> worktree add --no-track -b <KEY> <WT> origin/<base>`.
 
-Done when `git -C <WT> rev-parse --abbrev-ref HEAD` prints `<KEY>`.
+Done when `git -C <WT> rev-parse --abbrev-ref HEAD` prints `<KEY>`. `git -C <WT> log -1 --format=%B` has the line `Checkpoint: pass 1` → after W3, go on as [Resuming](../passes.md#resuming) says.
 
 ## W3. App setup
 

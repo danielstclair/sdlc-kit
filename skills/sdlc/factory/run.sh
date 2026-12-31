@@ -18,7 +18,7 @@ CHEF=sdlc-factory
 LABEL=factory-ready
 STRIKES=3
 SCOPE_AGE=259200
-mkdir -p "$H/stage" "$H/runs" "$H/logs" "$H/expo" "$H/scope" "$G"
+mkdir -p "$H/stage" "$H/runs" "$H/logs" "$H/expo" "$H/scope" "$H/chain" "$G"
 touch "$H/queue" "$H/history.jsonl"
 [ -f "$H/repos.json" ] || echo '{}' > "$H/repos.json"
 
@@ -527,6 +527,15 @@ expo_take() {
   mv "$f" "$H/expo/$1.taken.json"
 }
 
+fix_bar() {
+  if [ "$1" = chain ]; then
+    shift
+    (cd "$H/chain" && touch -- "$@")
+  elif [ -f "$H/chain/$1" ]; then
+    echo chain
+  fi
+}
+
 repo() {
   local want=$1 dir root g
   dir=$(jq -r --arg r "$want" '.[$r] // empty' "$H/repos.json")
@@ -559,7 +568,7 @@ enqueue_as() {
     mark_auto "$key" "$dir"
     printf '%s\t%s\t%s\n' "$key" "$dir" "$batch" >> "$H/queue"
     [ "$batch" != "$FACTORY" ] || is_auto "$key" || approve_asked "$key"
-    rm -f "$H/runs/$key.json" "$H/expo/$key".*
+    rm -f "$H/runs/$key.json" "$H/expo/$key".* "$H/chain/$key"
     forget_messages "$key"
     forget_release "$key"
     echo queued > "$H/stage/$key"
@@ -1098,6 +1107,7 @@ case "$cmd" in
   pass) pass "$@" ;;
   expo) expo "$@" ;;
   expo-take) expo_take "$@" ;;
+  fix-bar) fix_bar "$@" ;;
   dashboard) write_state; dashboard; cat "$H/dashboard.url" ;;
   status) status ;;
   retry) retry "$@" ;;
@@ -1132,5 +1142,5 @@ case "$cmd" in
   scope) scope "$@" ;;
   split) split_ticket "$@" ;;
   label) label "$@" ;;
-  *) echo "usage: run.sh enqueue KEY@DIR... | repo org/name | preflight DIR [KEY] | claim [--factory] [MAX] | pass KEY <cook-report | expo KEY <expo-report | expo-take KEY | finish KEY <report | dashboard | status | retry KEY | cancel KEY | clear | away [on|off] | on [MAX=n] [DIR...] | off [now] | settle | unwatch [DIR] | intake [KEY@DIR...] | automerge [on|off] | triage on|off [DIR] | decide [on|off] | escalate KEY | merge-blocked merge|intent|release WHY | park KEY QUESTION | park KEY --on KEY[,KEY...] | limit NOTICE | summary | split KEY@DIR | merge | recheck KEY | covers KEY ACTION TARGET | release KEY [--now] | intent KEY|chef release|hold|cancel|answer|unclear QUOTE | send KEY|chef TEXT | inbox [--factory] | wait [--factory] | say [--question] KEY|chef TEXT | messages [KEY] | resume KEY [TEXT] | backlog [DIR...] | scope KEY@DIR <scoper-report | label KEY@DIR..." >&2; exit 2 ;;
+  *) echo "usage: run.sh enqueue KEY@DIR... | repo org/name | preflight DIR [KEY] | claim [--factory] [MAX] | pass KEY <cook-report | expo KEY <expo-report | expo-take KEY | fix-bar [chain] KEY... | finish KEY <report | dashboard | status | retry KEY | cancel KEY | clear | away [on|off] | on [MAX=n] [DIR...] | off [now] | settle | unwatch [DIR] | intake [KEY@DIR...] | automerge [on|off] | triage on|off [DIR] | decide [on|off] | escalate KEY | merge-blocked merge|intent|release WHY | park KEY QUESTION | park KEY --on KEY[,KEY...] | limit NOTICE | summary | split KEY@DIR | merge | recheck KEY | covers KEY ACTION TARGET | release KEY [--now] | intent KEY|chef release|hold|cancel|answer|unclear QUOTE | send KEY|chef TEXT | inbox [--factory] | wait [--factory] | say [--question] KEY|chef TEXT | messages [KEY] | resume KEY [TEXT] | backlog [DIR...] | scope KEY@DIR <scoper-report | label KEY@DIR..." >&2; exit 2 ;;
 esac

@@ -45,7 +45,7 @@ Runs in step 8.5 when the change has UI and the ticket or the user gave mockups 
 
 One fresh subagent (`subagent_type: "general-purpose"`, `model: "opus"`, description `"Mockup check <KEY>"`) gets `DIR`, the mockups, the ACs, and how to start the app. It never edits `DIR`. It starts the app through `${CLAUDE_PLUGIN_ROOT}/skills/prove-it/prove-env.sh` (`port`, `home`, `run`), renders every screen, state and size the mockups show, and stops what it started. It returns one list, complete before anyone edits: `screen/state/size — mockup shows — build shows — screenshot`, or `none`. A line without a mockup to point at is an opinion: drop it.
 
-**Appearance-only items** (an AC, `T#` or finding about nothing but how something looks) need no automated test. Their proof is a screenshot of the finished build beside the mockup, or beside the old look when there is no mockup. List each in the step 10 commit body as `Visual: T<n> — <screenshot path>`; `deliver`'s AC trace accepts that line in place of a test.
+**Appearance-only items** (an AC, `T#` or finding about nothing but how something looks) need no automated test. Their proof is a screenshot of the finished code, with the mockup or the old look to compare. The step 9.6 prover takes both looks (`shots/base/` and `shots/branch/` in its run folder). No prover ran (`--no-prove`, fix and review mode) → take them yourself after the last fix, into a new `${SDLC_KIT_HOME:-$HOME/.claude/sdlc-kit}/proofs/<KEY, else the branch with / as ->/<UTC time as YYYYMMDD-HHMMSS>/` with the same two folders. List each in the step 10 commit body as `Visual: T<n> — <screenshot path>`; `deliver`'s AC trace accepts that line in place of a test.
 
 ## Fixing what pass 2 found
 
@@ -53,10 +53,10 @@ One fresh subagent (`subagent_type: "general-purpose"`, `model: "opus"`, descrip
 2. Then the other findings, in the same batch.
 3. Recheck only what failed or was touched: rerun each finding's test or repro, and render the changed screens again. Still open → one more batch. Two fix batches is the limit.
 
-After the second batch only these may be left over: a mockup mismatch that is purely cosmetic, or a Standards finding. List each in the commit body as `Leftover: <file:line or screen> — <problem>`; the run goes on. A red test, a failed typecheck, a failed proof, or an open Correctness or Spec finding is never a leftover: stop and report it. In a `/sdlc chain` run the [fix bar](../sdlc/chain.md#fix-bar) allows less.
+Every finding goes into a batch, whatever its severity. After the second one, only a cosmetic mockup mismatch or a medium or low finding may still be open. List each in the commit body as `Leftover: <file:line or screen> — <problem>`; the run goes on. A red test, a failed typecheck, a failed proof or an open high finding is never a leftover: stop and report it. In a `/sdlc chain` run the [fix bar](../sdlc/chain.md#fix-bar) allows less.
 
 New feedback from a person starts a new batch and a new count.
 
 ## Resuming
 
-The checkpoint commit has the body line `Checkpoint: pass 1`. `HEAD` carries it → pass 1 is done, whatever you remember: start at step 8.5 and keep any uncommitted work, which belongs to pass 2. Step 10 replaces that commit, so the line never ships.
+The checkpoint commit has the body line `Checkpoint: pass 1`. The last commit of branch `<KEY>` carries it → pass 1 of this ticket is done, whatever you remember (on any other branch it is another ticket's: leave that branch alone): keep any uncommitted work, which belongs to pass 2, run steps 2 and 6 for the ACs and the test command, then go to step 8.5. Skip the clean-tree check, the plan, the baseline and step 8: each would stop on work that is already under way or repeat it. Step 10 replaces that commit, so the line never ships.

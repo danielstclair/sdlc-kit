@@ -375,6 +375,9 @@ check "pass writes a file ticket from the main checkout as the ticket" 'grep -q 
 rm -r "$A/.sdlc"
 out=$(printf 'Two issues.\nEXPO: {"findings":[{"item":"plate.txt:1 — cold","kind":"defect","why":"w","fix":"f"},{"item":"AC2 untested","kind":"order","why":"w","fix":"f"}]}\n' | bash "$RUN" expo A-2)
 check "expo stores findings and moves to fixing-review" '[ "$out" = "A-2 expo: 2 findings" ] && [ "$(stage A-2)" = fixing-review ] && [ "$(run A-2 expo.findings)" = 2 ]'
+check "fix-bar prints nothing for a ticket chain never handed over" '[ -z "$(bash $RUN fix-bar A-2)" ] && bash $RUN fix-bar A-2'
+bash "$RUN" fix-bar chain A-2 B-10
+check "fix-bar remembers exactly the keys chain handed over" '[ "$(bash $RUN fix-bar A-2)" = chain ] && [ "$(bash $RUN fix-bar B-10)" = chain ] && [ -z "$(bash $RUN fix-bar B-1)" ]'
 check "expo-take hands findings over once" '[ "$(bash $RUN expo-take A-2 | jq length)" = 2 ] && [ "$(bash $RUN expo-take A-2)" = "[]" ]'
 out=$(echo 'EXPO: {"findings":[],"sensitive":[],"error":"grep for the callers of plate() failed twice: AC2 unchecked"}' | bash "$RUN" expo A-2)
 check "a search the expediter could not run is not a clean result" 'grep -q "0 findings (grep for the callers of plate() failed twice: AC2 unchecked)" <<<"$out" && run A-2 expo.error | grep -q "AC2 unchecked"'
@@ -395,7 +398,9 @@ bash "$RUN" clear >/dev/null
 check "clear archives the finished batch" '[ ! -s $SDLC_FACTORY_HOME/queue ] && [ "$(wc -l < $SDLC_FACTORY_HOME/history.jsonl)" -eq 4 ]'
 check "state.json carries history" '[ "$(jq ".history | length" $SDLC_FACTORY_HOME/state.json)" -eq 4 ]'
 H2="$T/factory2"
+SDLC_FACTORY_HOME=$H2 bash "$RUN" fix-bar chain GH-7
 SDLC_FACTORY_HOME=$H2 bash "$RUN" enqueue "GH-7@$A" "A-9@$A" >/dev/null
+check "queueing a key again clears the fix bar an earlier chain run left" '[ -z "$(SDLC_FACTORY_HOME=$H2 bash $RUN fix-bar GH-7)" ]'
 SDLC_FACTORY_HOME=$H2 bash "$RUN" status >/dev/null
 tkt() { jq -r ".tickets[] | select(.key == \"$1\") | .url" "$H2/state.json"; }
 check "state.json links GH-<n> to its issue; other keys unlinked" '[ "$(tkt GH-7)" = https://github.com/org/a/issues/7 ] && [ "$(tkt A-9)" = null ]'

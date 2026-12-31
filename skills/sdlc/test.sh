@@ -876,11 +876,21 @@ its one-slice-at-a-time rule and its ban on writing all tests first don't apply 
 so they never start the inspectors of step 8.5
 What an agent would prefer is never spec
 the mockup decides how it looks, the AC what it does
-A red test, a failed typecheck, a failed proof, or an open Correctness or Spec finding is never a leftover
-start at step 8.5
+A red test, a failed typecheck, a failed proof or an open high finding is never a leftover
+then go to step 8.5
 EOF
 check "passes.md keeps the rules an agent trips over" 'phrases_in $PA $T/fx.passes'
-check "implement, a resume and step 10 agree on the checkpoint line" '[ "$(grep -c "Checkpoint: pass 1" $IM)" = 2 ] && grep -qF "Checkpoint: pass 1" $PA'
+check "every step that writes, looks for or guards the checkpoint uses the same line" '[ "$(grep -c "Checkpoint: pass 1" $IM)" = 3 ] && [ -z "$(cd $PLUGIN/skills && grep -LF "Checkpoint: pass 1" implement/passes.md implement/modes/worktree.md prove-it/SKILL.md)" ]'
+check "a resume is recognized before the clean-tree check, and only on the branch of the ticket" 'sed -n "/^### 1[.] /,/^### 2/p" $IM | grep -F "git status --porcelain" | grep -F "Checkpoint: pass 1" | grep -qF "The current branch is \`<KEY>\`"'
+check "an existing branch is checked for the checkpoint once it is checked out" 'sed -n "/^### 4[.] /,/^### 5/p" $IM | grep -qF "look for the checkpoint"'
+check "evidence is uploaded for Visual checks without a proof too" 'grep -F "pr-evidence.sh" $PLUGIN/skills/deliver/SKILL.md | grep -qF "under **Visual checks**"'
+check "self-review findings carry the severity the leftover rule needs" 'grep -qF "file:line — severity — problem — fix — evidence" $IM'
+for m in fix review; do
+  check "$m mode goes on without a ticket key" 'grep -F "Ticket key = first" $PLUGIN/skills/implement/modes/'"$m"'.md | grep -qF "never stop to ask for it"'
+done
+check "a design request from a person is valid feedback" 'grep -F "design request" $PLUGIN/skills/pr-feedback/SKILL.md | grep -qF "is \`valid\`"'
+check "chain keeps a ticketless bug list" 'grep -qF "A list of bugs with no ticket is always a chain, never a handoff." $PLUGIN/skills/sdlc/chain.md'
+check "the chain fix bar reaches factory cooks" '[ -z "$(cd $PLUGIN && grep -LF "run.sh fix-bar" skills/sdlc/chain.md agents/cook.md .claude-plugin/agents/cook.md)" ]'
 check "the AC trace accepts the Visual line passes.md defines" 'grep -qF "Visual: T<n> — <screenshot" $PA && sed -n "/^### 3[.]/,/^### 4[.]/p" $PLUGIN/skills/deliver/SKILL.md | grep -qF "Visual: T<n> — <screenshot"'
 for m in fix review; do
   check "$m mode batches and skips the inspectors" 'grep -F "passes.md#batches" $PLUGIN/skills/implement/modes/'"$m"'.md | grep -qF "without step 8.5"'
