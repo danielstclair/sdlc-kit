@@ -1,6 +1,6 @@
 ---
 name: sdlc
-description: "The one front door: take a ticket, a description or an @file from ticket to reviewed PR with one approval gate, the ticket preview (plus the few questions listed under Hard stops). Then implement in a worktree, deliver, and fix CI and review feedback unattended. Typed with several tickets, runs them in parallel (factory mode); typed `chain <task>`, chains skills for one task; only research, a spike, or work the user says needs no ticket or no PR goes to agent-team. Local markdown, Jira, Linear, GitHub or Sous."
+description: "The one front door: take a ticket, a description or an @file from ticket to reviewed PR with one approval gate, the ticket preview (plus the few questions listed under Hard stops). Then implement in a worktree, deliver, and fix CI and review feedback unattended. Typed with several tickets, runs them in parallel (factory mode); typed `chain` and a task, chains skills for that task; only research, a spike, or work the user says needs no ticket or no PR goes to agent-team. Local markdown, Jira, Linear, GitHub or Sous."
 argument-hint: "[KEY | @ticket.md | EPIC-KEY | \"what to build\"] | [--away] [MAX=n] KEY[@/repo/path]... | on [MAX=n] [/repo/path...] | off [now] | merge on|off | decide on|off | triage on|off [/repo/path] | unwatch [/repo/path] | pick [n|KEY...|follow-ups] | tell KEY|chef \"text\" | release KEY | chain <task> | status | retry KEY | cancel KEY | clear | resume | away off"
 when_to_use:
   - /sdlc
