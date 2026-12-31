@@ -4,6 +4,9 @@ All notable changes to sdlc-kit. Format follows [Keep a Changelog](https://keepa
 
 ## Unreleased
 
+### Changed
+- `implement` and `deliver` follow the repo's own verification rules: the full suite is what the repo asks for on a change, a suite it says to hold off on never runs, and a feature's end-to-end test runs alone where the repo wants that.
+
 ## 0.36.0 - 2026-12-25
 
 ### Added
