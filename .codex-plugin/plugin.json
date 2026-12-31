@@ -1,6 +1,6 @@
 {
   "name": "sdlc-kit",
-  "version": "0.37.0",
+  "version": "0.37.1",
   "description": "Run local markdown, Jira, Linear, GitHub or Sous tickets from planning through implementation, CI, and PR review: sdlc, the one front door, and the skills it drives (create-ticket, fetch-ticket, implement, commit-messages, deliver, check-pr, pr-feedback, release, prove-it), agent-team for ticketless work, daily-triage, review, pre-review, taste-test, design-loop and guards.",
   "author": {
     "name": "danielstclair"

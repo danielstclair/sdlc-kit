@@ -2,7 +2,7 @@
   "$schema": "https://antigravity.google/schemas/v1/plugin.json",
   "name": "sdlc-kit",
   "displayName": "SDLC Kit",
-  "version": "0.37.0",
+  "version": "0.37.1",
   "description": "Ticket-to-reviewed-PR pipeline with enforced hooks, merge gate, asks ledger, and black-box verification: sdlc, the one front door, and the skills it drives (create-ticket, fetch-ticket, implement, commit-messages, deliver, check-pr, pr-feedback, release, prove-it), agent-team for ticketless work, daily-triage, review, pre-review, taste-test, design-loop and guards.",
   "suggestedPrompts": [
     "Run /sdlc on a ticket or description to take it to a reviewed PR",
