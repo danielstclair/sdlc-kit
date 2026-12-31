@@ -161,12 +161,12 @@ disarm() { rm -f "$G/$1.unattended" "$G/$1.allow-workflows" "$G/$1.away" "$G/$1.
 # archive key|batch LIST: moves the tickets whose key (or batch) is in the newline-separated LIST
 # from the queue to history.jsonl. Reads state.json, so call write_state first.
 archive() {
-  local field=$1 list=$2 col tmp dir key
+  local field=$1 members=$2 col tmp dir key
   [ "$field" = key ] && col=1 || col=3
   lock
   tmp=$(mktemp "$H/queue.XXXXXX")
-  LIST=$list awk -F'\t' -v c="$col" 'BEGIN { n = split(ENVIRON["LIST"], a, "\n"); for (i = 1; i <= n; i++) d[a[i]] = 1 } !($c in d)' "$H/queue" > "$tmp" \
-    && jq -c --arg f "$field" --arg l "$list" '.tickets[] | select(.[$f] as $x | $l | split("\n") | index($x))' "$H/state.json" >> "$H/history.jsonl" \
+  LIST=$members awk -F'\t' -v c="$col" 'BEGIN { n = split(ENVIRON["LIST"], a, "\n"); for (i = 1; i <= n; i++) d[a[i]] = 1 } !($c in d)' "$H/queue" > "$tmp" \
+    && jq -c --arg f "$field" --arg l "$members" '.tickets[] | select(.[$f] as $x | $l | split("\n") | index($x))' "$H/state.json" >> "$H/history.jsonl" \
     && mv "$tmp" "$H/queue"
   unlock
   for dir in "$H/inbox"/*/; do
