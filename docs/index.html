@@ -393,8 +393,8 @@ footer .wrap { display: flex; justify-content: space-between; gap: 16px; flex-wr
           <p>Writes code test-first in a fresh git worktree, so your main checkout stays untouched.</p>
           <ul>
             <li>Sets up the right Node version, deps and env files</li>
-            <li>Baseline tests → failing test → code → regression run</li>
-            <li>Reviews its own diff against the spec and the repo's standards</li>
+            <li>Makes it work: baseline → all failing tests → all the code</li>
+            <li>Makes it good: reviews its own diff against the spec, the repo's standards and the mockups, fixes everything in one batch, then runs the full suite</li>
             <li>Proves the change black-box with <code>prove-it</code>: a Playwright run with video, a workflow dry run, a local server or an approved QA deploy</li>
           </ul>
         </div>

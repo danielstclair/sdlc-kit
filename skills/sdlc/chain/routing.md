@@ -14,7 +14,7 @@ One row per skill in `skills/`. `test.sh` fails when a skill has no row.
 | taste-test | fork | sonnet | high | mode, feature or scope | `.audits/report.html`, findings |
 | pre-review | fork | sonnet | medium | owner/repo#N | `PRE-REVIEW:` brief |
 | commit-messages | inline | session | session | staged diff | commit message |
-| implement | inline | session | session | KEY, `--worktree` | branch, worktree, local commit |
+| implement | inline | session | session | KEY, `--worktree`; or a bug list for review mode | branch, worktree, local commit |
 | deliver | inline | session | session | worktree, base | PR URL, CI result |
 | check-pr | inline | session | session | PR URL | CI result, review items |
 | pr-feedback | inline | session | session | PR URL or KEY | applied, skipped items |
