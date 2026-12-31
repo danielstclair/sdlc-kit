@@ -712,6 +712,8 @@ for m in claude codex antigravity; do
   done
 done
 check "every manifest description names every skill that is not deprecated:$unlisted" '[ -z "$unlisted" ]'
+tagged=$(for sk in "$PLUGIN"/skills/*/SKILL.md; do fm "$sk" | grep -qE "^description:.*<[^>]+>" && basename "$(dirname "$sk")"; done | tr "\n" " ")
+check "no skill description has an XML-like tag, which the claude.ai plugin upload rejects: $tagged" '[ -z "$tagged" ]'
 check "agent-team SKILL.md calls stage.sh --recipe agent-team" 'grep -q "stage.sh" $PLUGIN/skills/agent-team/SKILL.md && grep -qF -- "--recipe agent-team" $PLUGIN/skills/agent-team/SKILL.md'
 
 echo "# s-tier layout: sdlc-factory removed"

@@ -1,6 +1,6 @@
 ---
 name: commit-messages
-description: "Commit message format for sdlc-kit flows (`implement`, `deliver`) and ticket-keyed repos. Subject `[TICKET-123] <summary>`, lines ≤ 80 chars, blank line before the body. The repo's own convention wins."
+description: "Commit message format for sdlc-kit flows (`implement`, `deliver`) and ticket-keyed repos. Subject `[TICKET-123] summary`, lines ≤ 80 chars, blank line before the body. The repo's own convention wins."
 ---
 
 # Commit messages
